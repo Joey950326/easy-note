@@ -72,9 +72,16 @@ export interface PlatformBoundary {
 export type SupportedPlatform = 'Bilibili' | 'YouTube'
 
 /** 平台会话只携带适配器产生的 opaque 状态，不接收或保存平台明文密码。 */
+export interface PlatformSessionContext {
+  /** Electron persist partition used by both platform browsing and controlled playback. */
+  readonly platform: SupportedPlatform
+  readonly partition: string
+}
+
 export interface PlatformSession {
   readonly platform: SupportedPlatform
   readonly session: string
+  readonly sessionContext?: PlatformSessionContext
   readonly expiresAt?: number
   readonly expired?: boolean
 }
@@ -111,7 +118,8 @@ export interface WorkspacePersistenceBoundary {
 
 export interface PlayerBoundary {
   readonly name: string
-  load(video: VideoReference): Promise<void>
+  /** Bound videos receive the platform's Electron partition; public videos omit it. */
+  load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void>
   play(): Promise<void>
   pause(): Promise<void>
   seek(seconds: number): Promise<void>

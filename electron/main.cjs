@@ -1,7 +1,6 @@
 const { app, BrowserWindow, dialog, ipcMain, safeStorage, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
-const { randomUUID } = require('node:crypto')
 const { loadExternalEnvironment } = require('./config.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
@@ -91,7 +90,11 @@ async function hasAuthenticatedPlatformCookie(platform, windowOrSession) {
 }
 
 function browserSession(platform) {
-  return { platform, session: `electron-platform-cookie:${platform}` }
+  return {
+    platform,
+    session: `electron-platform-cookie:${platform}`,
+    sessionContext: { platform, partition: platformPartition(platform) },
+  }
 }
 
 ipcMain.handle('easy-note:platform-browser:open', async (_event, platform) => {
@@ -325,6 +328,7 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
+      webviewTag: true,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   })

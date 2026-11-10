@@ -579,6 +579,42 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('heading', { name: '测试视频' })).toBeVisible()
   })
 
+  it('绑定平台会话上下文会传播到当前视频的受控播放器', async () => {
+    let receivedContext: unknown = null
+    const sessionContext = { platform: 'Bilibili' as const, partition: 'persist:easy-note-platform-bilibili' }
+    const services = {
+      ...createJourneyServices(),
+      platform: {
+        ...createJourneyServices().platform,
+        openVideo: async (url: string) => ({ url, title: '需要绑定会话的视频', platform: 'Bilibili', platformVideoId: 'BV1bound', platformContentId: '42' }),
+      },
+      player: {
+        ...createJourneyServices().player,
+        load: async (_video: unknown, context?: unknown) => { receivedContext = context },
+      },
+      platformBrowser: {
+        platforms: ['Bilibili', 'YouTube'],
+        open: async () => undefined,
+        login: async () => ({ platform: 'Bilibili' as const, session: 'opaque-fixture-session', sessionContext }),
+        selectVideo: async () => ({ url: 'https://www.bilibili.com/video/BV1bound', title: '需要绑定会话的视频', platform: 'Bilibili' }),
+        getSession: async () => null,
+        unbind: async () => undefined,
+      },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
+    expect(await screen.findByText(/已绑定/)).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '工作区' }))
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BV1bound' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('heading', { name: '需要绑定会话的视频' })).toBeVisible()
+    expect(receivedContext).toEqual(sessionContext)
+  })
+
   it('平台会话过期时提示重新登录且保留已有工作区数据', async () => {
     let expired = false
     const services = {
