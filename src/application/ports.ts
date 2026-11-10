@@ -57,6 +57,31 @@ export interface PlatformBoundary {
   getTranscript?(video: VideoReference, languagePreference?: string): Promise<TranscriptText>
 }
 
+export type SupportedPlatform = 'Bilibili' | 'YouTube'
+
+/** 平台会话只携带适配器产生的 opaque 状态，不接收或保存平台明文密码。 */
+export interface PlatformSession {
+  readonly platform: SupportedPlatform
+  readonly session: string
+  readonly expiresAt?: number
+  readonly expired?: boolean
+}
+
+export interface PlatformBrowserBoundary {
+  readonly platforms: readonly SupportedPlatform[]
+  open(platform: SupportedPlatform): Promise<void>
+  login(platform: SupportedPlatform): Promise<PlatformSession>
+  selectVideo(platform: SupportedPlatform): Promise<VideoReference>
+  getSession(platform: SupportedPlatform): Promise<PlatformSession | null>
+  unbind(platform: SupportedPlatform): Promise<void>
+}
+
+export interface PlatformSessionStore {
+  get(platform: SupportedPlatform): Promise<PlatformSession | null>
+  save(session: PlatformSession): Promise<void>
+  remove(platform: SupportedPlatform): Promise<void>
+}
+
 export interface WorkspacePersistenceBoundary {
   saveWorkspace(video: VideoReference, transcript: TranscriptText): Promise<void>
 }
@@ -82,4 +107,6 @@ export interface ApplicationServices {
   readonly player: PlayerBoundary
   readonly ai: AiServiceBoundary
   persistence?: WorkspacePersistenceBoundary
+  platformBrowser?: PlatformBrowserBoundary
+  platformSessionStore?: PlatformSessionStore
 }

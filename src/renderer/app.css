@@ -115,3 +115,13 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
 .settings-placeholder { max-width: 620px; margin-top: 28px; padding: 22px; border: 1px dashed #cbd7e3; border-radius: 12px; background: #fbfcfe; }
 .settings-placeholder h3 { margin: 0 0 12px; font-size: 17px; }
 .settings-placeholder p { margin: 7px 0; color: #718096; }
+.settings-placeholder h3 + h3 { margin-top: 24px; }
+.settings-platform-list, .platform-card-list { display: grid; gap: 10px; margin-top: 14px; }
+.settings-platform-row, .platform-card { display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 13px; border: 1px solid #e2eaf3; border-radius: 9px; background: white; }
+.settings-platform-row > span:first-child, .platform-card h3 { color: #1c2530; font-weight: 600; }
+.settings-platform-row > span:nth-child(2), .platform-card p { color: #718096; font-size: 13px; }
+.platform-browser-page { padding: 28px; }
+.browser-intro { color: #718096; }
+.platform-card h3 { margin: 0 0 5px; }
+.platform-card p { margin: 0; }
+.platform-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }

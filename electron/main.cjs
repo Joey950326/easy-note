@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, safeStorage } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -15,6 +15,53 @@ function loadEnvFile() {
 }
 
 loadEnvFile()
+
+const platformSessionFile = () => path.join(app.getPath('userData'), 'platform-sessions.json')
+const supportedPlatforms = new Set(['Bilibili', 'YouTube'])
+
+function readPlatformSessions() {
+  try {
+    const value = JSON.parse(fs.readFileSync(platformSessionFile(), 'utf8'))
+    return value && typeof value === 'object' ? value : {}
+  } catch {
+    return {}
+  }
+}
+
+function writePlatformSessions(value) {
+  fs.mkdirSync(path.dirname(platformSessionFile()), { recursive: true })
+  fs.writeFileSync(platformSessionFile(), JSON.stringify(value), { mode: 0o600 })
+}
+
+function decryptPlatformSession(platform) {
+  const encrypted = readPlatformSessions()[platform]
+  if (typeof encrypted !== 'string' || !safeStorage.isEncryptionAvailable()) return null
+  try {
+    return JSON.parse(safeStorage.decryptString(Buffer.from(encrypted, 'base64')))
+  } catch {
+    return null
+  }
+}
+
+ipcMain.handle('easy-note:platform-session:get', async (_event, platform) => {
+  if (!supportedPlatforms.has(platform)) throw new Error('不支持的平台')
+  return decryptPlatformSession(platform)
+})
+
+ipcMain.handle('easy-note:platform-session:save', async (_event, session) => {
+  if (!session || !supportedPlatforms.has(session.platform) || typeof session.session !== 'string' || !session.session) throw new Error('平台会话无效')
+  if (!safeStorage.isEncryptionAvailable()) throw new Error('系统安全存储不可用，无法保存平台会话')
+  const sessions = readPlatformSessions()
+  sessions[session.platform] = safeStorage.encryptString(JSON.stringify(session)).toString('base64')
+  writePlatformSessions(sessions)
+})
+
+ipcMain.handle('easy-note:platform-session:remove', async (_event, platform) => {
+  if (!supportedPlatforms.has(platform)) throw new Error('不支持的平台')
+  const sessions = readPlatformSessions()
+  delete sessions[platform]
+  writePlatformSessions(sessions)
+})
 
 ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => {
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim()
