@@ -22,7 +22,6 @@ const sessionFetch = async (input: string, init?: RequestInit, sessionContext?: 
   const bridge = sessionContext ? window.easyNote?.platformFetch : undefined
   if (!bridge || !sessionContext) return fetch(input, init)
   const result = await bridge(input, init, sessionContext)
-  if (result.status === 401 || result.status === 403) throw new Error('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留')
   const response = new Response(result.body, { status: result.status, headers: result.headers })
   Object.defineProperty(response, 'url', { value: result.url })
   return response

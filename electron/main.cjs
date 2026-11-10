@@ -86,6 +86,14 @@ const authenticatedCookieNames = {
   Bilibili: new Set(['SESSDATA', 'DedeUserID', 'bili_jct']),
   YouTube: new Set(['SID', 'HSID', 'SSID', 'SAPISID', '__Secure-3PSID', 'LOGIN_INFO']),
 }
+const platformHosts = {
+  Bilibili: ['bilibili.com', 'b23.tv'],
+  YouTube: ['youtube.com', 'youtu.be'],
+}
+const platformAuthenticationPathPrefixes = {
+  Bilibili: ['/x/passport-login/', '/x/web-interface/nav'],
+  YouTube: ['/youtubei/v1/account/', '/youtubei/v1/identity/', '/signin/'],
+}
 const expiredPlatforms = new Set()
 const platformSessionMonitors = new WeakSet()
 const platformAuthenticationError = '平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'
@@ -118,11 +126,47 @@ function isPlatformSessionExpired(platform) {
   return Boolean(stored?.expired || (stored?.expiresAt !== undefined && stored.expiresAt <= Date.now()))
 }
 
+function isPlatformUrl(platform, input) {
+  try {
+    const parsed = new URL(input)
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false
+    return platformHosts[platform].some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`))
+  } catch {
+    return false
+  }
+}
+
+function isPlatformAuthenticationEndpoint(platform, input) {
+  try {
+    const parsed = new URL(input)
+    return isPlatformUrl(platform, input) && platformAuthenticationPathPrefixes[platform].some((prefix) => prefix.endsWith('/') ? parsed.pathname.startsWith(prefix) : parsed.pathname === prefix)
+  } catch {
+    return false
+  }
+}
+
+function hasAuthenticationChallenge(headers) {
+  return Object.entries(headers || {}).some(([name, values]) => name.toLowerCase() === 'www-authenticate' && (Array.isArray(values) ? values.length > 0 : Boolean(values)))
+}
+
+function hasExplicitAuthenticationFailure(body) {
+  if (typeof body !== 'string' || !body) return false
+  if (/(?:\"code\"|\"status\")\s*:\s*-101\b/i.test(body)) return true
+  return /(?:登录已失效|会话已过期|认证已失效|账号未登录|LOGIN_REQUIRED|UNAUTHENTICATED|AUTHENTICATION_REQUIRED)/i.test(body)
+}
+
+function isPlatformAuthenticationFailure(platform, input, statusCode, headers, body) {
+  if (!isPlatformUrl(platform, input)) return false
+  if (hasExplicitAuthenticationFailure(body)) return true
+  if (statusCode !== 401 && statusCode !== 403) return false
+  return isPlatformAuthenticationEndpoint(platform, input) || hasAuthenticationChallenge(headers)
+}
+
 function monitorPlatformSession(platform, platformSession) {
-  if (!platformSession?.webRequest || platformSessionMonitors.has(platform)) return
+  if (!platformSession?.webRequest || platformSessionMonitors.has(platformSession)) return
   platformSessionMonitors.add(platformSession)
   platformSession.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, (details, callback) => {
-    if (details.statusCode === 401 || details.statusCode === 403) markPlatformSessionExpired(platform)
+    if (isPlatformAuthenticationFailure(platform, details.url, details.statusCode, details.responseHeaders)) markPlatformSessionExpired(platform)
     callback({})
   })
 }
@@ -145,7 +189,9 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
   const platformSession = session.fromPartition(sessionContext.partition)
   monitorPlatformSession(sessionContext.platform, platformSession)
   const response = await platformSession.fetch(input, init)
-  if (response.status === 401 || response.status === 403) {
+  const body = await response.text()
+  const headers = Object.fromEntries(response.headers.entries())
+  if (isPlatformAuthenticationFailure(sessionContext.platform, input, response.status, headers, body)) {
     markPlatformSessionExpired(sessionContext.platform)
     throw new Error(platformAuthenticationError)
   }
@@ -153,8 +199,8 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
     ok: response.ok,
     status: response.status,
     url: response.url,
-    headers: Object.fromEntries(response.headers.entries()),
-    body: await response.text(),
+    headers,
+    body,
   }
 })
 
