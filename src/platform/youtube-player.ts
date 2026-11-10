@@ -1,4 +1,4 @@
-import type { PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
 
 interface YouTubeIframeLike {
   src: string
@@ -39,7 +39,8 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.eventTarget?.addEventListener('message', this.handleMessage)
   }
 
-  async load(video: VideoReference): Promise<void> {
+  async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    if (sessionContext) throw new Error('绑定 YouTube 视频不能使用默认 iframe，请使用 Electron 平台会话播放器')
     if (video.platform !== 'YouTube' || !video.platformVideoId) throw new Error('YouTube 视频信息不完整，无法播放')
     this.loadedDuration = Math.max(0, video.duration ?? 0)
     this.playbackTime = 0

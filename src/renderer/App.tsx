@@ -235,7 +235,9 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     setLastQuestion('')
     setConversationError('')
     try {
-      await services.player.load(nextVideo)
+      const platform = supportedPlatforms.includes(nextVideo.platform as SupportedPlatform) ? nextVideo.platform as SupportedPlatform : null
+      const session = platform ? await readPlatformSession(services, platform) : null
+      await services.player.load(nextVideo, session?.sessionContext)
       const [playerDuration, nextCurrentTime] = await Promise.all([
         services.player.duration(),
         services.player.currentTime(),

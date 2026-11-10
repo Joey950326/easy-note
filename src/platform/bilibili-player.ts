@@ -1,4 +1,4 @@
-import type { PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
 
 type BilibiliFetch = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -38,7 +38,8 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
     this.apiBaseUrl = (options.apiBaseUrl ?? 'https://api.bilibili.com').replace(/\/$/, '')
   }
 
-  async load(video: VideoReference): Promise<void> {
+  async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    if (sessionContext) throw new Error('绑定 Bilibili 视频不能使用公共播放地址，请使用 Electron 平台会话播放器')
     if (!video.platformVideoId || !video.platformContentId) throw new Error('Bilibili 视频信息不完整，无法播放')
     const idQuery = video.platformVideoId.startsWith('av')
       ? `aid=${video.platformVideoId.slice(2)}`

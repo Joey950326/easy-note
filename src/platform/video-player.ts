@@ -1,6 +1,7 @@
-import type { PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
 import { BilibiliPublicPlayer } from './bilibili-player'
 import { YouTubePublicPlayer } from './youtube-player'
+import { ElectronSessionPlayer } from './electron-session-player'
 
 /** 根据当前视频选择平台播放器，同时保持工作区唯一的受控播放器边界。 */
 export class PublicVideoPlayer implements PlayerBoundary {
@@ -12,13 +13,18 @@ export class PublicVideoPlayer implements PlayerBoundary {
   constructor(
     private readonly bilibili: PlayerBoundary = new BilibiliPublicPlayer(),
     private readonly youtube: PlayerBoundary = new YouTubePublicPlayer(),
+    private readonly bilibiliSession: PlayerBoundary = new ElectronSessionPlayer(),
+    private readonly youtubeSession: PlayerBoundary = new ElectronSessionPlayer(),
   ) {}
 
-  async load(video: VideoReference): Promise<void> {
+  async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     this.activeTimeUpdateCleanup?.()
     this.activeTimeUpdateCleanup = null
-    this.active = video.platform.toLowerCase().includes('youtube') ? this.youtube : this.bilibili
-    await this.active.load(video)
+    const isYouTube = video.platform.toLowerCase().includes('youtube')
+    this.active = sessionContext
+      ? (isYouTube ? this.youtubeSession : this.bilibiliSession)
+      : (isYouTube ? this.youtube : this.bilibili)
+    await this.active.load(video, sessionContext)
     if (this.active.onTimeUpdate && this.timeUpdateListeners.size > 0) {
       this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
         this.timeUpdateListeners.forEach((listener) => listener(seconds))
