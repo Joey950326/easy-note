@@ -89,6 +89,32 @@ describe('YouTube 公共视频平台边界', () => {
     expect(calls).toEqual(['YouTube'])
   })
 
+  it('受控播放器读取 YouTube iframe 的实际播放时间事件并通知界面', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>()
+    const eventTarget = {
+      addEventListener: (_type: string, listener: (event: MessageEvent) => void) => { listeners.add(listener) },
+      removeEventListener: (_type: string, listener: (event: MessageEvent) => void) => { listeners.delete(listener) },
+    }
+    const player = new YouTubePublicPlayer({ eventTarget })
+    const updates: number[] = []
+    player.onTimeUpdate?.((time) => updates.push(time))
+    const video = {
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      title: 'YouTube Fixture',
+      platform: 'YouTube',
+      duration: 125,
+      platformVideoId: 'dQw4w9WgXcQ',
+    }
+
+    await player.load(video)
+    const event = { data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42, duration: 125 } }) } as MessageEvent
+    listeners.forEach((listener) => listener(event))
+
+    expect(await player.currentTime()).toBe(42)
+    expect(await player.duration()).toBe(125)
+    expect(updates).toEqual([42])
+  })
+
   it('受控播放器加载 YouTube iframe 并复用播放控制边界', async () => {
     const player = new YouTubePublicPlayer()
     const video = {

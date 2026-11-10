@@ -117,6 +117,8 @@ export interface PlayerBoundary {
   seek(seconds: number): Promise<void>
   currentTime(): Promise<number>
   duration(): Promise<number>
+  /** 播放器从实际媒体/iframe 收到当前位置事件时通知工作区。 */
+  onTimeUpdate?(listener: (seconds: number) => void): () => void
   mount?(container: HTMLElement): () => void
 }
 

@@ -4,7 +4,7 @@ import { EasyNoteApp } from './App'
 import type { ApplicationServices } from '../application/ports'
 import { PublicVideoPlatform } from '../platform/video-platform'
 import { PublicVideoPlayer } from '../platform/video-player'
-import { WindowPlatformBrowser } from '../platform/platform-browser'
+import { ElectronPlatformBrowser, WindowPlatformBrowser } from '../platform/platform-browser'
 
 const unavailableAi = {
   name: '未连接',
@@ -20,7 +20,9 @@ const services: ApplicationServices = {
   player: new PublicVideoPlayer(),
   ai: configuredAi,
   noteExport: window.easyNote?.noteExport,
-  platformBrowser: new WindowPlatformBrowser(),
+  platformBrowser: window.easyNote?.platformBrowser
+    ? new ElectronPlatformBrowser(window.easyNote.platformBrowser)
+    : new WindowPlatformBrowser(),
 }
 
 createRoot(document.getElementById('root')!).render(

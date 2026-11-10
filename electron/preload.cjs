@@ -10,6 +10,13 @@ contextBridge.exposeInMainWorld('easyNote', {
     save: (session) => ipcRenderer.invoke('easy-note:platform-session:save', session),
     remove: (platform) => ipcRenderer.invoke('easy-note:platform-session:remove', platform),
   },
+  platformBrowser: {
+    open: (platform) => ipcRenderer.invoke('easy-note:platform-browser:open', platform),
+    login: (platform) => ipcRenderer.invoke('easy-note:platform-browser:login', platform),
+    selectVideo: (platform) => ipcRenderer.invoke('easy-note:platform-browser:select', platform),
+    getSession: (platform) => ipcRenderer.invoke('easy-note:platform-browser:get-session', platform),
+    unbind: (platform) => ipcRenderer.invoke('easy-note:platform-browser:unbind', platform),
+  },
   noteExport: {
     exportMarkdown: (filename, content) => ipcRenderer.invoke('easy-note:markdown-export', { filename, content }),
   },

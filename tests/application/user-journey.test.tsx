@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
 import { YouTubePublicPlatform } from '../../src/platform/youtube'
+import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
+import { ElectronPlatformBrowser } from '../../src/platform/platform-browser'
 
 function createJourneyServices(): ApplicationServices {
   return {
@@ -280,6 +282,33 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByRole('button', { name: /00:04第二句/ })).toBeVisible()
   })
 
+  it('YouTube 实际播放时间事件会同步到工作区当前时间', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>()
+    const player = new YouTubePublicPlayer({
+      eventTarget: {
+        addEventListener: (_type, listener) => { listeners.add(listener) },
+        removeEventListener: (_type, listener) => { listeners.delete(listener) },
+      },
+    })
+    const services: ApplicationServices = {
+      ...createJourneyServices(),
+      platform: {
+        ...createJourneyServices().platform,
+        openVideo: async (url) => ({ url, title: '时间同步视频', platform: 'YouTube', duration: 125, platformVideoId: 'time-sync' }),
+      },
+      player,
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=time-sync' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '时间同步视频' })).toBeVisible()
+
+    listeners.forEach((listener) => listener({ data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 37, duration: 125 } }) } as MessageEvent))
+    await waitFor(() => expect(screen.getByText('当前时间：00:37')).toBeVisible())
+  })
+
   it('Bilibili 视频分析同时展示看点、视频笔记并支持时间戳跳转和失败重试', async () => {
     let currentTime = 0
     let analyzeCount = 0
@@ -517,17 +546,16 @@ describe('本地用户登录用户旅程', () => {
     const calls: string[] = []
     const services = {
       ...createJourneyServices(),
-      platformBrowser: {
-        platforms: ['Bilibili', 'YouTube'],
-        open: async (platform: string) => { calls.push(`open:${platform}`) },
-        login: async (platform: string) => { calls.push(`login:${platform}`); return { platform, session: 'opaque-fixture-session' } },
-        selectVideo: async (platform: string) => {
+      platformBrowser: new ElectronPlatformBrowser({
+        open: async (platform) => { calls.push(`open:${platform}`) },
+        login: async (platform) => { calls.push(`login:${platform}`); return { platform, session: 'opaque-fixture-session' } },
+        selectVideo: async (platform) => {
           calls.push(`select:${platform}`)
           return { url: 'https://www.bilibili.com/video/BV1selected', title: '浏览选择的视频', platform: 'Bilibili', duration: 120 }
         },
         getSession: async () => null,
         unbind: async () => undefined,
-      },
+      }),
     } as ApplicationServices
 
     render(<EasyNoteApp services={services} />)
@@ -750,8 +778,9 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('导出失败：保存位置不可用')
   })
 
-  it('应用重启后恢复最近工作区、分析结果和笔记对话且不自动播放', async () => {
+  it('应用重启后恢复最近工作区、分析结果和笔记对话且不连接播放器', async () => {
     let playCount = 0
+    let loadCount = 0
     let persisted: any = null
     const persistence = {
       saveWorkspace: async (video: any, transcript: any) => { persisted = { ...(persisted ?? {}), video, transcript } },
@@ -766,6 +795,7 @@ describe('本地用户登录用户旅程', () => {
     services.ai.analyze = async () => ({ highlights: [{ startTime: 12, title: '恢复看点', description: '恢复说明' }], note: { overview: '恢复概览', keyPoints: [], actionItems: [], summary: '恢复总结' } })
     services.ai.ask = async () => '恢复回答'
     services.player.play = async () => { playCount += 1 }
+    services.player.load = async () => { loadCount += 1 }
     services.persistence = persistence
 
     const firstRender = render(<EasyNoteApp services={services} />)
@@ -778,6 +808,7 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: '如何复习？' } })
     fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
     expect(await screen.findByText('恢复回答')).toBeVisible()
+    const loadCountBeforeRestart = loadCount
     firstRender.unmount()
 
     render(<EasyNoteApp services={services} />)
@@ -788,6 +819,7 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('恢复概览')).toBeVisible()
     expect(screen.getByText('恢复回答')).toBeVisible()
     expect(playCount).toBe(0)
+    expect(loadCount).toBe(loadCountBeforeRestart)
   })
 
   it('设置页清除本地数据后不再恢复工作区并删除平台会话', async () => {

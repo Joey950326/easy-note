@@ -1,6 +1,7 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, safeStorage, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+const { randomUUID } = require('node:crypto')
 const { loadExternalEnvironment } = require('./config.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
@@ -11,7 +12,120 @@ if (fs.existsSync(bundledPrismaEngine)) process.env.PRISMA_QUERY_ENGINE_LIBRARY 
 const platformSessionFile = () => path.join(app.getPath('userData'), 'platform-sessions.json')
 const workspaceDatabaseFile = () => path.join(app.getPath('userData'), 'easy-note.sqlite')
 const supportedPlatforms = new Set(['Bilibili', 'YouTube'])
+const platformHomepages = { Bilibili: 'https://www.bilibili.com/', YouTube: 'https://www.youtube.com/' }
+const platformBrowserWindows = new Map()
 let databasePromise
+
+function assertSupportedPlatform(platform) {
+  if (!supportedPlatforms.has(platform)) throw new Error('不支持的平台')
+}
+
+function platformPartition(platform) {
+  return `persist:easy-note-platform-${platform.toLowerCase()}`
+}
+
+function createPlatformBrowserWindow(platform) {
+  assertSupportedPlatform(platform)
+  const current = platformBrowserWindows.get(platform)
+  if (current && !current.window.isDestroyed()) {
+    current.window.show()
+    current.window.focus()
+    return current
+  }
+
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 960,
+    minHeight: 640,
+    title: `Easy Note - ${platform} 浏览`,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      partition: platformPartition(platform),
+    },
+  })
+  const state = { window, url: platformHomepages[platform], title: platform, closeWaiters: [] }
+  platformBrowserWindows.set(platform, state)
+  const updateUrl = (_event, url) => { state.url = url }
+  window.webContents.on('did-navigate', updateUrl)
+  window.webContents.on('did-navigate-in-page', updateUrl)
+  window.webContents.on('page-title-updated', (_event, title) => { if (title.trim()) state.title = title.trim() })
+  window.on('closed', () => {
+    platformBrowserWindows.delete(platform)
+    const snapshot = { url: state.url, title: state.title, window }
+    state.closeWaiters.splice(0).forEach((resolve) => resolve(snapshot))
+  })
+  window.loadURL(platformHomepages[platform]).catch(() => undefined)
+  return state
+}
+
+function waitForPlatformBrowserClose(platform) {
+  const state = createPlatformBrowserWindow(platform)
+  return new Promise((resolve) => state.closeWaiters.push(resolve))
+}
+
+function platformVideoFromUrl(platform, url, title) {
+  let parsed
+  try { parsed = new URL(url) } catch { throw new Error(`请选择有效的 ${platform} 视频页面`) }
+  const hostname = parsed.hostname.toLowerCase()
+  if (platform === 'YouTube' && (hostname === 'youtube.com' || hostname.endsWith('.youtube.com') || hostname === 'youtu.be')) {
+    const id = hostname === 'youtu.be' ? parsed.pathname.slice(1).split('/')[0] : parsed.searchParams.get('v') || parsed.pathname.match(/^\/(?:shorts|embed|live)\/([^/?]+)/)?.[1]
+    if (id) return { url, title: title || 'YouTube 视频', platform, platformVideoId: id }
+  }
+  if (platform === 'Bilibili' && (hostname === 'bilibili.com' || hostname.endsWith('.bilibili.com'))) {
+    const id = parsed.pathname.match(/^\/video\/([^/?]+)/)?.[1]
+    if (id) return { url, title: title || 'Bilibili 视频', platform, platformVideoId: id }
+  }
+  throw new Error(`当前页面不是可选择的 ${platform} 视频，请打开视频详情页后关闭浏览窗口确认`)
+}
+
+const authenticatedCookieNames = {
+  Bilibili: new Set(['SESSDATA', 'DedeUserID', 'bili_jct']),
+  YouTube: new Set(['SID', 'HSID', 'SSID', 'SAPISID', '__Secure-3PSID', 'LOGIN_INFO']),
+}
+
+async function hasAuthenticatedPlatformCookie(platform, windowOrSession) {
+  const cookies = await (windowOrSession.webContents ? windowOrSession.webContents.session : windowOrSession).cookies.get({})
+  return cookies.some((cookie) => authenticatedCookieNames[platform].has(cookie.name))
+}
+
+function browserSession(platform) {
+  return { platform, session: `electron-platform-cookie:${platform}` }
+}
+
+ipcMain.handle('easy-note:platform-browser:open', async (_event, platform) => {
+  createPlatformBrowserWindow(platform)
+})
+
+ipcMain.handle('easy-note:platform-browser:login', async (_event, platform) => {
+  createPlatformBrowserWindow(platform)
+  await waitForPlatformBrowserClose(platform)
+  const platformSession = session.fromPartition(platformPartition(platform))
+  if (!await hasAuthenticatedPlatformCookie(platform, platformSession)) throw new Error(`未检测到 ${platform} 登录状态，请在平台页面完成网页登录后再关闭窗口`)
+  return { ...browserSession(platform), session: `electron-platform-cookie:${platform}:${randomUUID()}` }
+})
+
+ipcMain.handle('easy-note:platform-browser:select', async (_event, platform) => {
+  const state = createPlatformBrowserWindow(platform)
+  const snapshot = await waitForPlatformBrowserClose(platform)
+  return platformVideoFromUrl(platform, snapshot.url, snapshot.title)
+})
+
+ipcMain.handle('easy-note:platform-browser:get-session', async (_event, platform) => {
+  assertSupportedPlatform(platform)
+  const platformSession = session.fromPartition(platformPartition(platform))
+  if (await hasAuthenticatedPlatformCookie(platform, platformSession)) return browserSession(platform)
+  return null
+})
+
+ipcMain.handle('easy-note:platform-browser:unbind', async (_event, platform) => {
+  assertSupportedPlatform(platform)
+  const state = platformBrowserWindows.get(platform)
+  if (state && !state.window.isDestroyed()) state.window.close()
+  const platformSession = session.fromPartition(platformPartition(platform))
+  await platformSession.clearStorageData({ storages: ['cookies', 'localstorage', 'serviceworkers'] })
+})
 
 async function database() {
   if (!databasePromise) {

@@ -6,6 +6,8 @@ import { YouTubePublicPlayer } from './youtube-player'
 export class PublicVideoPlayer implements PlayerBoundary {
   readonly name = 'Bilibili 与 YouTube 公共播放器'
   private active: PlayerBoundary | null = null
+  private activeTimeUpdateCleanup: (() => void) | null = null
+  private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
 
   constructor(
     private readonly bilibili: PlayerBoundary = new BilibiliPublicPlayer(),
@@ -13,8 +15,15 @@ export class PublicVideoPlayer implements PlayerBoundary {
   ) {}
 
   async load(video: VideoReference): Promise<void> {
+    this.activeTimeUpdateCleanup?.()
+    this.activeTimeUpdateCleanup = null
     this.active = video.platform.toLowerCase().includes('youtube') ? this.youtube : this.bilibili
     await this.active.load(video)
+    if (this.active.onTimeUpdate && this.timeUpdateListeners.size > 0) {
+      this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
+        this.timeUpdateListeners.forEach((listener) => listener(seconds))
+      })
+    }
   }
 
   async play(): Promise<void> {
@@ -35,6 +44,22 @@ export class PublicVideoPlayer implements PlayerBoundary {
 
   async duration(): Promise<number> {
     return this.active ? this.active.duration() : 0
+  }
+
+  onTimeUpdate(listener: (seconds: number) => void): () => void {
+    this.timeUpdateListeners.add(listener)
+    if (this.active?.onTimeUpdate && !this.activeTimeUpdateCleanup) {
+      this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
+        this.timeUpdateListeners.forEach((registered) => registered(seconds))
+      })
+    }
+    return () => {
+      this.timeUpdateListeners.delete(listener)
+      if (this.timeUpdateListeners.size === 0) {
+        this.activeTimeUpdateCleanup?.()
+        this.activeTimeUpdateCleanup = null
+      }
+    }
   }
 
   mount(container: HTMLElement): () => void {

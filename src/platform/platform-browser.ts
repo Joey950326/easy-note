@@ -1,5 +1,26 @@
 import type { PlatformBrowserBoundary, PlatformSession, SupportedPlatform, VideoReference } from '../application/ports'
 
+export interface ElectronPlatformBrowserBridge {
+  open(platform: SupportedPlatform): Promise<void>
+  login(platform: SupportedPlatform): Promise<PlatformSession>
+  selectVideo(platform: SupportedPlatform): Promise<VideoReference>
+  getSession(platform: SupportedPlatform): Promise<PlatformSession | null>
+  unbind(platform: SupportedPlatform): Promise<void>
+}
+
+/** 渲染层只调用主进程浏览会话边界；平台密码不会进入此接口。 */
+export class ElectronPlatformBrowser implements PlatformBrowserBoundary {
+  readonly platforms: readonly SupportedPlatform[] = ['Bilibili', 'YouTube']
+
+  constructor(private readonly bridge: ElectronPlatformBrowserBridge) {}
+
+  open(platform: SupportedPlatform) { return this.bridge.open(platform) }
+  login(platform: SupportedPlatform) { return this.bridge.login(platform) }
+  selectVideo(platform: SupportedPlatform) { return this.bridge.selectVideo(platform) }
+  getSession(platform: SupportedPlatform) { return this.bridge.getSession(platform) }
+  unbind(platform: SupportedPlatform) { return this.bridge.unbind(platform) }
+}
+
 const platformHomepages: Record<SupportedPlatform, string> = {
   Bilibili: 'https://www.bilibili.com/',
   YouTube: 'https://www.youtube.com/',

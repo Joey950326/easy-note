@@ -216,6 +216,11 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     return services.player.mount(playerMountRef.current)
   }, [services.player, video])
 
+  useEffect(() => {
+    if (!services.player.onTimeUpdate) return
+    return services.player.onTimeUpdate((seconds) => setCurrentTime(Math.max(0, seconds)))
+  }, [services.player])
+
   async function loadVideoReference(nextVideo: VideoReference) {
     setLoading(true)
     setError('')
@@ -272,15 +277,9 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
       setConversation(snapshot.conversation ?? [])
       setAnalysisPhase(snapshot.analysisResult ? 'complete' : 'idle')
       onVideoLoaded(snapshot.video)
-      try {
-        await services.player.load(snapshot.video)
-        const [playerDuration, nextCurrentTime] = await Promise.all([services.player.duration(), services.player.currentTime()])
-        if (!active) return
-        setDuration(Math.max(0, playerDuration || snapshot.video.duration || 0))
-        setCurrentTime(Math.max(0, nextCurrentTime))
-      } catch {
-        if (active) setDuration(Math.max(0, snapshot.video.duration || 0))
-      }
+      // 恢复仅展示已保存的工作区；失效资源必须由用户主动重新加载后才连接播放器。
+      setDuration(Math.max(0, snapshot.video.duration || 0))
+      setCurrentTime(0)
     }).catch(() => undefined)
     return () => { active = false }
   }, [initialVideo, onVideoLoaded, selectedVideo, services.persistence, services.player])
@@ -634,7 +633,7 @@ function PlatformBrowsePage({ services, onSelectedVideo }: {
   return <section className="settings-page platform-browser-page" aria-label="平台浏览页面">
     <p className="section-kicker">应用内视频浏览</p>
     <h2>平台浏览</h2>
-    <p className="browser-intro">在平台页面完成登录或发现视频，再将选中的视频加载到当前工作区。</p>
+    <p className="browser-intro">平台浏览窗口会复用本机登录会话。在窗口内完成网页登录或打开视频详情页后，关闭窗口即确认；关闭非视频页面会显示明确提示。</p>
     {error && <p className="video-error" role="alert">{error}</p>}
     <div className="platform-card-list">
       {supportedPlatforms.map((platform) => <article className="platform-card" key={platform}>
