@@ -3,8 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { EasyNoteApp } from './App'
 import type { ApplicationServices } from '../application/ports'
 import { LocalStorageWorkspacePersistence } from '../application/persistence'
-import { BilibiliPublicPlatform } from '../platform/bilibili'
-import { BilibiliPublicPlayer } from '../platform/bilibili-player'
+import { PublicVideoPlatform } from '../platform/video-platform'
+import { PublicVideoPlayer } from '../platform/video-player'
 
 const unavailableAi = {
   name: '未连接',
@@ -12,8 +12,8 @@ const unavailableAi = {
 }
 
 const services: ApplicationServices = {
-  platform: new BilibiliPublicPlatform(),
-  player: new BilibiliPublicPlayer(),
+  platform: new PublicVideoPlatform(),
+  player: new PublicVideoPlayer(),
   ai: unavailableAi,
   persistence: new LocalStorageWorkspacePersistence(),
 }

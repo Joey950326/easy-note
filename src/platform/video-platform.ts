@@ -1,0 +1,25 @@
+import type { PlatformBoundary, TranscriptText, VideoReference } from '../application/ports'
+import { BilibiliPublicPlatform } from './bilibili'
+import { YouTubePublicPlatform, isYouTubeVideoUrl } from './youtube'
+
+/** 将平台识别与字幕获取统一到工作区使用的公共视频边界。 */
+export class PublicVideoPlatform implements PlatformBoundary {
+  readonly name = 'Bilibili 与 YouTube 公共视频'
+
+  constructor(
+    private readonly bilibili: PlatformBoundary = new BilibiliPublicPlatform(),
+    private readonly youtube: PlatformBoundary = new YouTubePublicPlatform(),
+  ) {}
+
+  async openVideo(url: string): Promise<VideoReference> {
+    if (isYouTubeVideoUrl(url)) return this.youtube.openVideo(url)
+    if (url.toLowerCase().includes('bilibili.com') || url.toLowerCase().includes('b23.tv')) return this.bilibili.openVideo(url)
+    throw new Error('不支持的视频 URL，请使用 Bilibili 或 YouTube 公共视频链接')
+  }
+
+  async getTranscript(video: VideoReference): Promise<TranscriptText> {
+    const platform = video.platform.toLowerCase().includes('youtube') ? this.youtube : this.bilibili
+    if (!platform.getTranscript) throw new Error('当前平台暂不支持字幕')
+    return platform.getTranscript(video)
+  }
+}

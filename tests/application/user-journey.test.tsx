@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
+import { YouTubePublicPlatform } from '../../src/platform/youtube'
 
 function createJourneyServices(): ApplicationServices {
   return {
@@ -237,6 +238,46 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByRole('button', { name: /00:00第一段字幕/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /00:04第二段字幕/ })).toBeVisible()
     await waitFor(() => expect(saved).toEqual([{ video: 'Bilibili 测试视频', transcript: '第一段字幕\\n第二段字幕' }]))
+  })
+
+  it('加载 YouTube 公共视频后显示元数据、播放器和带时间信息的字幕', async () => {
+    const youtubePlatform = new YouTubePublicPlatform({
+      fetch: async (input) => {
+        if (input.includes('/oembed')) {
+          return new Response(JSON.stringify({ title: 'YouTube 测试视频' }), { status: 200 })
+        }
+        if (input.includes('youtube.com/watch')) {
+          return new Response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube 测试视频","lengthSeconds":"125"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>', { status: 200 })
+        }
+        return new Response('<text start="0" dur="4">第一句</text><text start="4" dur="5">第二句</text>', { status: 200 })
+      },
+    })
+    const services: ApplicationServices = {
+      ...createJourneyServices(),
+      platform: youtubePlatform,
+      player: {
+        name: 'YouTube 测试播放器',
+        load: async () => undefined,
+        play: async () => undefined,
+        pause: async () => undefined,
+        seek: async () => undefined,
+        currentTime: async () => 0,
+        duration: async () => 125,
+      },
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://www.youtube.com/watch?v=ytfixture' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('heading', { name: 'YouTube 测试视频' })).toBeVisible()
+    expect(screen.getByText('来源：YouTube')).toBeVisible()
+    expect(screen.getByText('时长：02:05')).toBeVisible()
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
+    expect(screen.getByRole('button', { name: /00:04第二句/ })).toBeVisible()
   })
 
   it('Bilibili 视频没有字幕时显示明确提示且不进入保存边界', async () => {

@@ -1,0 +1,108 @@
+import { describe, expect, it } from 'vitest'
+import { YouTubePublicPlatform, extractYouTubeVideoId, isYouTubeVideoUrl } from '../../src/platform/youtube'
+import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
+import { PublicVideoPlatform } from '../../src/platform/video-platform'
+import { PublicVideoPlayer } from '../../src/platform/video-player'
+import type { PlatformBoundary, PlayerBoundary } from '../../src/application/ports'
+
+function response(body: string, ok = true, contentType = 'text/html'): Response {
+  return new Response(body, { status: ok ? 200 : 404, headers: { 'content-type': contentType } })
+}
+
+describe('YouTube 公共视频平台边界', () => {
+  it('识别 watch、短链接和 Shorts 视频链接并拒绝其他平台', () => {
+    expect(extractYouTubeVideoId('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ')
+    expect(extractYouTubeVideoId('https://youtu.be/dQw4w9WgXcQ?t=12')).toBe('dQw4w9WgXcQ')
+    expect(extractYouTubeVideoId('https://www.youtube.com/shorts/dQw4w9WgXcQ')).toBe('dQw4w9WgXcQ')
+    expect(isYouTubeVideoUrl('https://www.bilibili.com/video/BV1fixture')).toBe(false)
+    expect(isYouTubeVideoUrl('not a url')).toBe(false)
+  })
+
+  it('通过可替换的页面和字幕接口加载元数据与带时间信息字幕', async () => {
+    const platform = new YouTubePublicPlatform({
+      fetch: async (input) => {
+        if (input.includes('/oembed')) return response(JSON.stringify({ title: 'YouTube Fixture' }), true, 'application/json')
+        if (input.includes('youtube.com/watch')) {
+          return response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube Fixture","lengthSeconds":"125"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>')
+        }
+        return response('<text start="0" dur="4">第一句 &amp; 说明</text><text start="4" dur="5">第二句</text>')
+      },
+    })
+
+    const video = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    const transcript = await platform.getTranscript(video)
+
+    expect(video).toMatchObject({ title: 'YouTube Fixture', platform: 'YouTube', duration: 125, platformVideoId: 'dQw4w9WgXcQ' })
+    expect(transcript).toEqual({
+      language: '中文',
+      text: '第一句 & 说明\n第二句',
+      cues: [
+        { startTime: 0, endTime: 4, text: '第一句 & 说明' },
+        { startTime: 4, endTime: 9, text: '第二句' },
+      ],
+    })
+  })
+
+  it('失效或不支持的链接返回明确错误', async () => {
+    const platform = new YouTubePublicPlatform({ fetch: async () => response('', false) })
+
+    await expect(platform.openVideo('https://www.youtube.com/watch?v=bad')).rejects.toThrow('无法识别的 YouTube 视频链接')
+    await expect(platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).rejects.toThrow('YouTube 视频不存在、私密或已失效')
+  })
+
+  it('公共视频没有字幕时返回明确错误', async () => {
+    const platform = new YouTubePublicPlatform({
+      fetch: async (input) => input.includes('/oembed')
+        ? response(JSON.stringify({ title: 'No captions' }), true, 'application/json')
+        : response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"No captions","lengthSeconds":"60"}};</script>'),
+    })
+    const video = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    await expect(platform.getTranscript(video)).rejects.toThrow('视频没有可用字幕')
+  })
+
+  it('YouTube 与 Bilibili 共用统一平台和播放器边界', async () => {
+    const youtube: PlatformBoundary = {
+      name: 'YouTube fixture',
+      openVideo: async (url) => ({ url, title: 'YouTube', platform: 'YouTube' }),
+      getTranscript: async () => ({ language: '中文', text: '字幕', cues: [{ startTime: 0, endTime: 1, text: '字幕' }] }),
+    }
+    const bilibili: PlatformBoundary = {
+      name: 'Bilibili fixture',
+      openVideo: async (url) => ({ url, title: 'Bilibili', platform: 'Bilibili' }),
+    }
+    const platform = new PublicVideoPlatform(bilibili, youtube)
+    expect((await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).platform).toBe('YouTube')
+    await expect(platform.getTranscript({ url: '', title: '', platform: 'YouTube' })).resolves.toMatchObject({ text: '字幕' })
+
+    const calls: string[] = []
+    const createPlayer = (name: string): PlayerBoundary => ({
+      name,
+      load: async () => { calls.push(name) },
+      play: async () => undefined,
+      pause: async () => undefined,
+      seek: async () => undefined,
+      currentTime: async () => 0,
+      duration: async () => 0,
+    })
+    const player = new PublicVideoPlayer(createPlayer('Bilibili'), createPlayer('YouTube'))
+    await player.load({ url: '', title: '', platform: 'YouTube' })
+    expect(calls).toEqual(['YouTube'])
+  })
+
+  it('受控播放器加载 YouTube iframe 并复用播放控制边界', async () => {
+    const player = new YouTubePublicPlayer()
+    const video = {
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      title: 'YouTube Fixture',
+      platform: 'YouTube',
+      duration: 125,
+      platformVideoId: 'dQw4w9WgXcQ',
+    }
+
+    await player.load(video)
+    expect(player.element.src).toContain('/embed/dQw4w9WgXcQ')
+    await player.seek(42)
+    expect(await player.currentTime()).toBe(42)
+    expect(await player.duration()).toBe(125)
+  })
+})
