@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, safeStorage, session } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -14,6 +14,7 @@ const workspaceDatabaseFile = () => path.join(app.getPath('userData'), 'easy-not
 const supportedPlatforms = new Set(['Bilibili', 'YouTube'])
 const platformHomepages = { Bilibili: 'https://www.bilibili.com/', YouTube: 'https://www.youtube.com/' }
 const platformBrowserWindows = new Map()
+const completeNoteWindows = new Set()
 let databasePromise
 
 function assertSupportedPlatform(platform) {
@@ -318,6 +319,44 @@ async function requestDeepSeek(input, mode) {
 
 ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => requestDeepSeek(input, 'analyze'))
 ipcMain.handle('easy-note:deepseek-ask', async (_event, input) => requestDeepSeek(input, 'ask'))
+
+function escapeHtml(value) {
+  return value.replace(/[&<>\"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' })[character])
+}
+
+function completeNoteWindowHtml({ video, markdown, filename }) {
+  const serializedMarkdown = JSON.stringify(markdown).replace(/</g, '\\u003c')
+  const serializedFilename = JSON.stringify(filename).replace(/</g, '\\u003c')
+  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>完整笔记 - ${escapeHtml(video.title)}</title><style>body{margin:0;padding:32px;color:#1c2530;background:#f4f7fa;font:16px/1.65 Arial,"Microsoft YaHei",sans-serif}main{max-width:900px;margin:0 auto;padding:28px;border:1px solid #dce8f5;border-radius:16px;background:#fff;box-shadow:0 24px 70px rgb(28 37 48 / 12%)}header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;border-bottom:1px solid #e2eaf3}h1{margin:0 0 20px;font-size:24px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}button{padding:9px 14px;border:1px solid #cbd7e3;border-radius:8px;color:#245c9e;background:#fff;font:inherit;cursor:pointer}button:hover{background:#edf5ff}.actions{display:flex;gap:8px;flex-wrap:wrap}.status{min-height:1.4em;color:#b42318;font-size:14px}</style></head><body><main><header><div><p>完整笔记</p><h1>${escapeHtml(video.title)}</h1></div><button type="button" onclick="window.close()">关闭</button></header><div class="actions"><button type="button" id="copy">复制完整笔记</button><button type="button" id="export">导出 Markdown</button></div><p class="status" id="status" role="alert"></p><pre id="content">${escapeHtml(markdown)}</pre></main><script>const markdown=${serializedMarkdown};const status=document.getElementById('status');document.getElementById('copy').onclick=async()=>{try{await window.easyNote.completeNote.copy(markdown);status.textContent='已复制'}catch(error){status.textContent='复制失败：'+(error.message||'当前环境不支持复制')}};document.getElementById('export').onclick=async()=>{try{await window.easyNote.completeNote.exportMarkdown(${serializedFilename},markdown);status.textContent='已导出'}catch(error){status.textContent='导出失败：'+(error.message||'无法保存 Markdown 文件')}}</script></body></html>`
+}
+
+ipcMain.handle('easy-note:complete-note:open', async (_event, input) => {
+  if (!input || !input.video || typeof input.video.title !== 'string' || typeof input.markdown !== 'string' || typeof input.filename !== 'string') throw new Error('完整笔记窗口内容无效')
+  const noteWindow = new BrowserWindow({
+    width: 980,
+    height: 760,
+    minWidth: 720,
+    minHeight: 520,
+    title: `完整笔记 - ${input.video.title}`,
+    webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') },
+  })
+  completeNoteWindows.add(noteWindow)
+  noteWindow.on('closed', () => completeNoteWindows.delete(noteWindow))
+  await noteWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(completeNoteWindowHtml(input))}`)
+})
+
+ipcMain.handle('easy-note:complete-note:copy', async (_event, { content }) => {
+  if (typeof content !== 'string') throw new Error('复制内容无效')
+  clipboard.writeText(content)
+})
+
+ipcMain.handle('easy-note:complete-note:export', async (event, { filename, content }) => {
+  if (typeof filename !== 'string' || !filename.trim() || typeof content !== 'string') throw new Error('Markdown 导出内容无效')
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const result = await dialog.showSaveDialog(owner, { title: '导出 Markdown 笔记', defaultPath: filename, filters: [{ name: 'Markdown', extensions: ['md'] }] })
+  if (result.canceled || !result.filePath) return
+  await fs.promises.writeFile(result.filePath, content, 'utf8')
+})
 
 function createWindow() {
   const window = new BrowserWindow({

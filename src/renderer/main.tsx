@@ -2,6 +2,7 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { EasyNoteApp } from './App'
 import type { ApplicationServices } from '../application/ports'
+import { ElectronCompleteNoteWindow } from '../platform/complete-note-window'
 import { PublicVideoPlatform } from '../platform/video-platform'
 import { PublicVideoPlayer } from '../platform/video-player'
 import { ElectronPlatformBrowser, WindowPlatformBrowser } from '../platform/platform-browser'
@@ -20,6 +21,9 @@ const services: ApplicationServices = {
   player: new PublicVideoPlayer(),
   ai: configuredAi,
   noteExport: window.easyNote?.noteExport,
+  completeNoteWindow: window.easyNote?.completeNoteWindow
+    ? new ElectronCompleteNoteWindow(window.easyNote.completeNoteWindow)
+    : undefined,
   platformBrowser: window.easyNote?.platformBrowser
     ? new ElectronPlatformBrowser(window.easyNote.platformBrowser)
     : new WindowPlatformBrowser(),

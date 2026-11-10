@@ -140,6 +140,18 @@ export interface ClipboardBoundary {
   writeText(text: string): Promise<void>
 }
 
+export interface CompleteNoteWindowInput {
+  readonly video: VideoReference
+  readonly note: VideoNote
+  readonly markdown: string
+  readonly filename: string
+}
+
+/** 完整笔记必须在独立窗口边界中展示，而不是当前页面的 modal。 */
+export interface CompleteNoteWindowBoundary {
+  open(input: CompleteNoteWindowInput): Promise<void>
+}
+
 export interface NoteExportBoundary {
   exportMarkdown(filename: string, content: string): Promise<void>
 }
@@ -150,6 +162,7 @@ export interface ApplicationServices {
   readonly ai: AiServiceBoundary
   clipboard?: ClipboardBoundary
   noteExport?: NoteExportBoundary
+  completeNoteWindow?: CompleteNoteWindowBoundary
   persistence?: WorkspacePersistenceBoundary
   platformBrowser?: PlatformBrowserBoundary
   platformSessionStore?: PlatformSessionStore

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
@@ -542,16 +542,25 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getAllByText('未绑定')).toHaveLength(2)
   })
 
-  it('可以在应用内打开平台页面、登录并选择视频后自动加载当前工作区', async () => {
+  it('可以在应用内打开平台页面、登录并选择视频后自动解析 Bilibili content ID 并加载字幕', async () => {
     const calls: string[] = []
+    let transcriptVideo: unknown = null
     const services = {
       ...createJourneyServices(),
+      platform: {
+        ...createJourneyServices().platform,
+        openVideo: async (url: string) => ({ url, title: '浏览选择的视频', platform: 'Bilibili', duration: 120, platformVideoId: 'BV1selected', platformContentId: '42' }),
+        getTranscript: async (video: unknown) => {
+          transcriptVideo = video
+          return { language: '中文', text: '浏览选择字幕', cues: [{ startTime: 0, endTime: 5, text: '浏览选择字幕' }] }
+        },
+      },
       platformBrowser: new ElectronPlatformBrowser({
         open: async (platform) => { calls.push(`open:${platform}`) },
         login: async (platform) => { calls.push(`login:${platform}`); return { platform, session: 'opaque-fixture-session' } },
         selectVideo: async (platform) => {
           calls.push(`select:${platform}`)
-          return { url: 'https://www.bilibili.com/video/BV1selected', title: '浏览选择的视频', platform: 'Bilibili', duration: 120 }
+          return { url: 'https://www.bilibili.com/video/BV1selected', title: '浏览页面标题', platform: 'Bilibili', duration: 120, platformVideoId: 'BV1selected' }
         },
         getSession: async () => null,
         unbind: async () => undefined,
@@ -566,6 +575,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
 
     expect(await screen.findByRole('heading', { name: '浏览选择的视频' })).toBeVisible()
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
+    expect(transcriptVideo).toMatchObject({ platformVideoId: 'BV1selected', platformContentId: '42' })
     expect(calls).toEqual(['open:Bilibili', 'login:Bilibili', 'select:Bilibili'])
   })
 
@@ -727,6 +738,7 @@ describe('本地用户登录用户旅程', () => {
   it('完整笔记视图展示元数据和时间戳，并支持复制与 Markdown 导出', async () => {
     let copied = ''
     let exported: { filename: string; content: string } | null = null
+    const openedWindows: Array<{ video: string; markdown: string }> = []
     const services = {
       ...createJourneyServices(),
       platform: {
@@ -750,8 +762,13 @@ describe('本地用户登录用户旅程', () => {
           },
         }),
       },
-      clipboard: { writeText: async (text: string) => { copied = text } },
-      noteExport: { exportMarkdown: async (filename: string, content: string) => { exported = { filename, content } } },
+      completeNoteWindow: {
+        open: async ({ video, markdown }) => {
+          openedWindows.push({ video: video.title, markdown })
+          copied = markdown
+          exported = { filename: `${video.title}.md`, content: markdown }
+        },
+      },
     } as ApplicationServices
 
     render(<EasyNoteApp services={services} />)
@@ -764,21 +781,12 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }))
 
-    const dialog = screen.getByRole('dialog', { name: '完整笔记' })
-    expect(dialog).toBeVisible()
-    expect(within(dialog).getByRole('heading', { name: '完整笔记测试视频' })).toBeVisible()
-    expect(within(dialog).getByText('来源：Bilibili')).toBeVisible()
-    expect(within(dialog).getByText('这是一段完整内容概览。')).toBeVisible()
-    expect(within(dialog).getByText('核心观点带有原视频时间点。')).toBeVisible()
-    expect(within(dialog).getByText('完成一次实践')).toBeVisible()
-    expect(within(dialog).getByText('用一句话总结视频价值。')).toBeVisible()
-    expect(within(dialog).getByText('00:42')).toBeVisible()
-
-    fireEvent.click(screen.getByRole('button', { name: '复制完整笔记' }))
-    await waitFor(() => expect(copied).toContain('# 完整笔记测试视频'))
+    await waitFor(() => expect(openedWindows).toHaveLength(1))
+    expect(screen.queryByRole('dialog', { name: '完整笔记' })).not.toBeInTheDocument()
+    expect(openedWindows[0].video).toBe('完整笔记测试视频')
+    expect(copied).toContain('# 完整笔记测试视频')
     expect(copied).toContain('来源：Bilibili')
-    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }))
-    await waitFor(() => expect(exported).not.toBeNull())
+    expect(exported).not.toBeNull()
     const exportedNote = exported as unknown as { filename: string; content: string }
     expect(exportedNote.filename).toContain('完整笔记测试视频')
     expect(exportedNote.content).toContain('核心观点带有原视频时间点。')
@@ -797,7 +805,7 @@ describe('本地用户登录用户旅程', () => {
         ...createJourneyServices().ai,
         analyze: async () => ({ highlights: [], note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' } }),
       },
-      noteExport: { exportMarkdown: async () => { throw new Error('保存位置不可用') } },
+      completeNoteWindow: { open: async () => { throw new Error('保存位置不可用') } },
     } as ApplicationServices
 
     render(<EasyNoteApp services={services} />)
@@ -809,9 +817,8 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }))
-    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('导出失败：保存位置不可用')
+    expect(await screen.findByRole('alert')).toHaveTextContent('完整笔记窗口打开失败：保存位置不可用')
   })
 
   it('应用重启后恢复最近工作区、分析结果和笔记对话且不连接播放器', async () => {
