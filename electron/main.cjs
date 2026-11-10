@@ -1,24 +1,12 @@
 const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+const { loadExternalEnvironment } = require('./config.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
 const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
 if (fs.existsSync(bundledPrismaEngine)) process.env.PRISMA_QUERY_ENGINE_LIBRARY = bundledPrismaEngine
 
-function loadEnvFile() {
-  const candidates = [path.join(process.cwd(), '.env'), path.join(__dirname, '../.env')]
-  for (const filename of candidates) {
-    if (!fs.existsSync(filename)) continue
-    for (const line of fs.readFileSync(filename, 'utf8').split(/\r?\n/)) {
-      const match = line.match(/^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*?)\s*$/)
-      if (match && !process.env[match[1]]) process.env[match[1]] = match[2].replace(/^['"]|['"]$/g, '')
-    }
-    break
-  }
-}
-
-loadEnvFile()
 
 const platformSessionFile = () => path.join(app.getPath('userData'), 'platform-sessions.json')
 const workspaceDatabaseFile = () => path.join(app.getPath('userData'), 'easy-note.sqlite')
@@ -180,31 +168,38 @@ ipcMain.handle('easy-note:markdown-export', async (event, { filename, content })
   await fs.promises.writeFile(result.filePath, content, 'utf8')
 })
 
-ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => {
+async function requestDeepSeek(input, mode) {
   const apiKey = process.env.DEEPSEEK_API_KEY?.trim()
-  if (!apiKey) throw new Error('DeepSeek API Key 未配置，请在 .env 或外部配置中设置 DEEPSEEK_API_KEY')
-  if (!input || typeof input.transcript !== 'string' || !input.video) throw new Error('视频分析输入无效')
+  if (!apiKey) throw new Error('DeepSeek API Key 未配置，请在外部配置中设置 DEEPSEEK_API_KEY')
+  if (!input || typeof input.transcript !== 'string' || !input.video) throw new Error('视频请求输入无效')
   const endpoint = process.env.DEEPSEEK_API_ENDPOINT || 'https://api.deepseek.com/chat/completions'
   const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
+  const isAnalysis = mode === 'analyze'
+  const messages = isAnalysis
+    ? [
+        { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
+        { role: 'user', content: JSON.stringify({ task: '根据带时间字幕生成约 5–8 条视频看点（最多 10 条）和结构化视频笔记', video: { title: input.video.title, platform: input.video.platform }, transcript: input.transcript, output: { highlights: [{ startTime: 'number', title: 'string', description: 'string' }], note: { overview: 'string', keyPoints: [{ text: 'string', timestamp: 'number，可选' }], actionItems: ['string'], summary: 'string' } } }) },
+      ]
+    : [
+        { role: 'system', content: '你是视频笔记助手。请根据视频字幕用中文回答用户问题，不要修改或重写原始视频笔记。' },
+        ...(Array.isArray(input.history) ? input.history : []).map((message) => ({ role: message.role, content: message.content })),
+        { role: 'user', content: JSON.stringify({ task: '回答围绕当前视频的追问', video: { title: input.video.title, platform: input.video.platform }, transcript: input.transcript, question: input.question }) },
+      ]
   const response = await fetch(endpoint, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({
-      model,
-      temperature: 0.2,
-      response_format: { type: 'json_object' },
-      messages: [
-        { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
-        { role: 'user', content: JSON.stringify({ task: '根据带时间字幕生成约 5–8 条视频看点（最多 10 条）和结构化视频笔记', video: { title: input.video.title, platform: input.video.platform }, transcript: input.transcript, output: { highlights: [{ startTime: 'number', title: 'string', description: 'string' }], note: { overview: 'string', keyPoints: [{ text: 'string', timestamp: 'number，可选' }], actionItems: ['string'], summary: 'string' } } }) },
-      ],
-    }),
+    body: JSON.stringify({ model, temperature: isAnalysis ? 0.2 : 0.3, ...(isAnalysis ? { response_format: { type: 'json_object' } } : {}), messages }),
   })
   if (!response.ok) throw new Error(`DeepSeek 服务请求失败（HTTP ${response.status}）`)
   const payload = await response.json()
   const content = payload?.choices?.[0]?.message?.content
-  if (typeof content !== 'string') throw new Error('DeepSeek 返回内容格式无效')
+  if (typeof content !== 'string' || (!isAnalysis && !content.trim())) throw new Error('DeepSeek 返回内容格式无效')
+  if (!isAnalysis) return content.trim()
   try { return JSON.parse(content.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim()) } catch { throw new Error('DeepSeek 返回内容不是有效 JSON') }
-})
+}
+
+ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => requestDeepSeek(input, 'analyze'))
+ipcMain.handle('easy-note:deepseek-ask', async (_event, input) => requestDeepSeek(input, 'ask'))
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -229,14 +224,15 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
-  try { await database() } catch (cause) {
-    console.error('本地数据库初始化失败', cause)
-    try { fs.writeFileSync(path.join(app.getPath('userData'), 'database-error.log'), String(cause?.stack || cause)) } catch {}
-  }
+  loadExternalEnvironment({ app, cwd: process.cwd(), dirname: __dirname, execPath: process.execPath })
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
+  try { await database() } catch (cause) {
+    console.error('本地数据库初始化失败', cause)
+    try { fs.writeFileSync(path.join(app.getPath('userData'), 'database-error.log'), String(cause?.stack || cause)) } catch {}
+  }
 })
 
 app.on('window-all-closed', () => {

@@ -64,6 +64,14 @@ describe('Bilibili 公共视频平台边界', () => {
     await expect(platform.getTranscript(video, 'fr-FR')).resolves.toMatchObject({ language: '中文', text: '中文字幕' })
   })
 
+  it('失效或私密视频返回明确错误', async () => {
+    const platform = new BilibiliPublicPlatform({
+      fetch: async () => jsonResponse({ code: -403, message: '无权访问' }),
+    })
+
+    await expect(platform.openVideo('https://www.bilibili.com/video/BVprivate')).rejects.toThrow('Bilibili 视频不存在或已失效：无权访问')
+  })
+
   it('公共视频没有字幕时返回明确错误', async () => {
     const platform = new BilibiliPublicPlatform({
       fetch: async (input) => input.includes('/x/web-interface/view')

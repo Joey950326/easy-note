@@ -9,8 +9,9 @@
   "scripts": {
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
     "test": "vitest",
-    "build": "tsc --noEmit && vite build",
-    "build:electron": "npm run build && electron-builder --dir"
+    "build": "prisma generate && tsc --noEmit && vite build",
+    "build:electron": "npm run build && electron-builder --win --x64 --dir",
+    "package:win": "npm run build && electron-builder --win --x64"
   },
   "dependencies": {
     "@prisma/client": "^6.16.2",

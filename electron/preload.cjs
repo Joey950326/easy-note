@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require('electron')
 contextBridge.exposeInMainWorld('easyNote', {
   ai: {
     analyze: (input) => ipcRenderer.invoke('easy-note:deepseek-analyze', input),
+    ask: (input) => ipcRenderer.invoke('easy-note:deepseek-ask', input),
   },
   platformSession: {
     get: (platform) => ipcRenderer.invoke('easy-note:platform-session:get', platform),
