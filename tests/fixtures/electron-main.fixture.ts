@@ -19,6 +19,10 @@ export type ElectronMainFixtureOptions = {
 }
 
 export type ElectronPreloadBridge = {
+  ai: {
+    analyze: (input: unknown) => Promise<unknown>
+    ask: (input: unknown) => Promise<unknown>
+  }
   platformFetch: (input: string, init: RequestInit | undefined, sessionContext: unknown) => Promise<unknown>
   platformBrowser: {
     open: (platform: string) => Promise<void>
@@ -37,7 +41,8 @@ export type ElectronPreloadBridge = {
 
 export type ElectronMainFixture = {
   bridge: ElectronPreloadBridge
-  lastBrowserWindow: () => FakeBrowserWindow | null
+  simulatePlatformBrowserPage: (url: string, title: string) => void
+  closePlatformBrowser: () => void
   dispose: () => void
 }
 
@@ -129,7 +134,17 @@ export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions)
   const bridge = exposed.easyNote as ElectronPreloadBridge
   return {
     bridge,
-    lastBrowserWindow: () => FakeBrowserWindow.lastCreated,
+    simulatePlatformBrowserPage: (url, title) => {
+      const window = FakeBrowserWindow.lastCreated
+      if (!window) throw new Error('平台浏览窗口尚未打开')
+      window.webContents.emit('did-navigate', {}, url)
+      window.webContents.emit('page-title-updated', {}, title)
+    },
+    closePlatformBrowser: () => {
+      const window = FakeBrowserWindow.lastCreated
+      if (!window) throw new Error('平台浏览窗口尚未打开')
+      window.close()
+    },
     dispose: () => {
       delete require.cache[mainPath]
       delete require.cache[preloadPath]

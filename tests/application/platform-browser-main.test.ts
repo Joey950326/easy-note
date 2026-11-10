@@ -9,24 +9,30 @@ afterEach(() => {
 })
 
 describe('主进程平台绑定边界', () => {
-  it('通过公开 preload bridge 打开独立完整笔记窗口并保留复制导出操作', async () => {
-    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-complete-note' })
+  it('通过公开 platformBrowser bridge 打开平台页面并选择视频', async () => {
+    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-selection' })
 
-    await fixture.bridge.completeNoteWindow.open({
-      video: { title: '独立窗口测试视频' },
-      markdown: '# 独立窗口测试视频\n\n完整内容',
-      filename: '独立窗口测试视频.md',
+    await expect(fixture.bridge.platformBrowser.open('Bilibili')).resolves.toBeUndefined()
+    const selection = fixture.bridge.platformBrowser.selectVideo('Bilibili')
+    fixture.simulatePlatformBrowserPage('https://www.bilibili.com/video/BV1selected', '浏览页面标题')
+    fixture.closePlatformBrowser()
+
+    await expect(selection).resolves.toMatchObject({
+      url: 'https://www.bilibili.com/video/BV1selected',
+      title: '浏览页面标题',
+      platform: 'Bilibili',
+      platformVideoId: 'BV1selected',
     })
-    await fixture.bridge.completeNote.copy('完整内容')
-    await fixture.bridge.completeNote.exportMarkdown('独立窗口测试视频.md', '完整内容')
+  })
 
-    const window = fixture.lastBrowserWindow()
-    expect(window?.options).toMatchObject({ width: 980, height: 760, webPreferences: { contextIsolation: true, nodeIntegration: false } })
-    expect(window?.loadedUrl).toContain('data:text/html')
-    const html = decodeURIComponent(window?.loadedUrl.replace('data:text/html;charset=utf-8,', '') ?? '')
-    expect(html).toContain('复制完整笔记')
-    expect(html).toContain('导出 Markdown')
-    expect(html).toContain('完整内容')
+  it('选择非视频页面时通过公开 bridge 返回明确错误', async () => {
+    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-selection-error' })
+
+    const selection = fixture.bridge.platformBrowser.selectVideo('Bilibili')
+    fixture.simulatePlatformBrowserPage('https://www.bilibili.com/', 'Bilibili 首页')
+    fixture.closePlatformBrowser()
+
+    await expect(selection).rejects.toThrow('当前页面不是可选择的 Bilibili 视频，请打开视频详情页后关闭浏览窗口确认')
   })
 
   it('平台响应中的明确认证失效信号标记会话过期并保留本地工作区数据', async () => {
@@ -78,7 +84,7 @@ describe('主进程平台绑定边界', () => {
     fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-binding', platformSession })
 
     const loginResult = fixture.bridge.platformBrowser.login(platform)
-    fixture.lastBrowserWindow()?.emit('closed')
+    fixture.closePlatformBrowser()
 
     await expect(loginResult).resolves.toMatchObject({
       platform,

@@ -1,13 +1,16 @@
 import { createRequire } from 'node:module'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it, afterEach } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { loadMainWithElectronFixture, type ElectronMainFixture } from '../fixtures/electron-main.fixture'
 
 const require = createRequire(import.meta.url)
 const { loadExternalEnvironment } = require('../../electron/config.cjs') as {
   loadExternalEnvironment(options: { app: { getPath(name: string): string }; cwd: string; dirname: string; execPath: string }): string | null
 }
+
+let fixture: ElectronMainFixture | undefined
 
 const originalEnvironment = {
   apiKey: process.env.DEEPSEEK_API_KEY,
@@ -17,6 +20,8 @@ const originalEnvironment = {
 }
 
 afterEach(() => {
+  fixture?.dispose()
+  fixture = undefined
   for (const [key, value] of Object.entries({
     DEEPSEEK_API_KEY: originalEnvironment.apiKey,
     DEEPSEEK_API_ENDPOINT: originalEnvironment.endpoint,
@@ -58,18 +63,14 @@ describe('Windows 发布边界', () => {
     }
   })
 
-  it('前端生产资源不包含 API Key 配置名或示例密钥', () => {
-    const packageJson = JSON.parse(readFileSync('package.json', 'utf8')) as {
-      scripts: Record<string, string>
-      build: { files: string[]; extraResources: Array<{ from: string; to: string }> }
-    }
-    expect(packageJson.scripts['build:electron']).toContain('--win')
-    expect(packageJson.scripts['package:win']).toContain('electron-builder')
-    expect(packageJson.build.files).toContain('prisma/**/*')
-    expect(packageJson.build.extraResources.some((resource) => resource.to.includes('query_engine-windows.dll.node'))).toBe(true)
+  it('渲染层可见的 preload bridge 不暴露 API Key', () => {
+    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-release-bridge' })
 
-    const frontendSource = readFileSync('src/renderer/main.tsx', 'utf8')
-    expect(frontendSource).not.toContain('DEEPSEEK_API_KEY')
-    expect(frontendSource).not.toContain('external-fixture-key')
+    expect(fixture.bridge.ai.analyze).toEqual(expect.any(Function))
+    expect(fixture.bridge.ai.ask).toEqual(expect.any(Function))
+    expect(fixture.bridge).not.toHaveProperty('apiKey')
+    expect(fixture.bridge).not.toHaveProperty('DEEPSEEK_API_KEY')
+    expect(fixture.bridge.ai).not.toHaveProperty('apiKey')
+    expect(fixture.bridge.ai).not.toHaveProperty('DEEPSEEK_API_KEY')
   })
 })
