@@ -128,7 +128,7 @@ export interface PlayerBoundary {
   duration(): Promise<number>
   /** 播放器从实际媒体/iframe 收到当前位置事件时通知工作区。 */
   onTimeUpdate?(listener: (seconds: number) => void): () => void
-  /** 受控平台播放器收到 401/403 时通知工作区提示重新登录。 */
+  /** 受控平台播放器收到明确的认证失效信号时通知工作区提示重新登录。 */
   onAuthenticationExpired?(listener: (platform: SupportedPlatform) => void): () => void
   mount?(container: HTMLElement): () => void
 }
