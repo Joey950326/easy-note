@@ -214,8 +214,8 @@ async function upsertVideo(db, video) {
   if (!video || typeof video.url !== 'string' || typeof video.title !== 'string' || typeof video.platform !== 'string') throw new Error('视频数据无效')
   return db.video.upsert({
     where: { url: video.url },
-    create: { url: video.url, title: video.title, platform: video.platform, duration: typeof video.duration === 'number' ? video.duration : null, platformVideoId: video.platformVideoId || null, platformContentId: video.platformContentId || null },
-    update: { title: video.title, platform: video.platform, duration: typeof video.duration === 'number' ? video.duration : null, platformVideoId: video.platformVideoId || null, platformContentId: video.platformContentId || null },
+    create: { url: video.url, title: video.title, platform: video.platform, author: typeof video.author === 'string' ? video.author : null, duration: typeof video.duration === 'number' ? video.duration : null, platformVideoId: video.platformVideoId || null, platformContentId: video.platformContentId || null },
+    update: { title: video.title, platform: video.platform, author: typeof video.author === 'string' ? video.author : null, duration: typeof video.duration === 'number' ? video.duration : null, platformVideoId: video.platformVideoId || null, platformContentId: video.platformContentId || null },
   })
 }
 
@@ -228,7 +228,7 @@ async function saveWorkspace(db, video, transcript) {
 }
 
 function videoReference(video) {
-  return { url: video.url, title: video.title, platform: video.platform, ...(video.duration === null ? {} : { duration: video.duration }), ...(video.platformVideoId ? { platformVideoId: video.platformVideoId } : {}), ...(video.platformContentId ? { platformContentId: video.platformContentId } : {}) }
+  return { url: video.url, title: video.title, platform: video.platform, ...(video.author ? { author: video.author } : {}), ...(video.duration === null ? {} : { duration: video.duration }), ...(video.platformVideoId ? { platformVideoId: video.platformVideoId } : {}), ...(video.platformContentId ? { platformContentId: video.platformContentId } : {}) }
 }
 
 async function loadWorkspace(db) {

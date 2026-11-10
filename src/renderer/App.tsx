@@ -127,6 +127,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
   const [currentTime, setCurrentTime] = useState(0)
   const [jumpTime, setJumpTime] = useState('')
   const [error, setError] = useState('')
+  const [subtitleError, setSubtitleError] = useState('')
   const [loading, setLoading] = useState(false)
   const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('idle')
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
@@ -154,6 +155,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     setError('')
     setVideo(null)
     setTranscript(null)
+    setSubtitleError('')
     setAnalysisResult(null)
     setAnalysisPhase('idle')
     setAnalysisError('')
@@ -170,18 +172,27 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
         services.player.currentTime(),
       ])
       const nextDuration = playerDuration > 0 ? playerDuration : (nextVideo.duration ?? 0)
-      const nextTranscript = services.platform.getTranscript
-        ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
-        : null
-      if (nextTranscript && nextTranscript.cues.length === 0) throw new Error('视频没有可用字幕')
-      if (nextTranscript && !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
       setVideo(nextVideo)
       onVideoLoaded(nextVideo)
       setVideoUrl(nextVideo.url)
-      setTranscript(nextTranscript)
       setDuration(Math.max(0, nextDuration))
       setCurrentTime(Math.max(0, nextCurrentTime))
-      if (nextTranscript && services.persistence) await services.persistence.saveWorkspace(nextVideo, nextTranscript)
+
+      let nextTranscript: TranscriptText | null = null
+      try {
+        nextTranscript = services.platform.getTranscript
+          ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
+          : null
+        if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
+      } catch (cause) {
+        const message = cause instanceof Error && cause.message ? cause.message : '视频没有可用字幕'
+        setTranscript(null)
+        setSubtitleError(message)
+        return
+      }
+
+      setTranscript(nextTranscript)
+      if (services.persistence) await services.persistence.saveWorkspace(nextVideo, nextTranscript)
     } catch (cause) {
       const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
       setError(message)
@@ -337,7 +348,9 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
   }
 
   function renderAnalysis() {
-    if (!transcript) return <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>等待视频</h3><p>选择带字幕的视频后，可以生成视频看点和视频笔记。</p></div>
+    if (!transcript) return video
+      ? <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>无法分析此视频</h3><p>{subtitleError || '视频没有可用字幕'}</p><button type="button" className="primary-button analysis-button" disabled>需要字幕才能分析</button></div>
+      : <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>等待视频</h3><p>选择带字幕的视频后，可以生成视频看点和视频笔记。</p></div>
     const note = analysisResult ? noteSections(analysisResult.note) : null
     return <div className="analysis-panel">
       <div className="subtitle-language">实际使用字幕：{transcript.language}</div>
@@ -420,6 +433,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
                 <p>作者：{video.author ?? '未知'}</p>
                 <p>时长：{formatTime(duration)}</p>
               </div>
+              {subtitleError && <p className="video-error" role="alert">{subtitleError}</p>}
               {transcript && (
                 <section className="transcript-panel" aria-label="字幕文本">
                   <div className="transcript-heading">

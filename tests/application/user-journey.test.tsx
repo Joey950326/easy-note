@@ -531,7 +531,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('视频没有可用字幕')
-    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'YouTube 无字幕视频' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '需要字幕才能分析' })).toBeDisabled()
   })
 
   it('设置页展示 Bilibili 和 YouTube 平台绑定状态', () => {
@@ -909,7 +910,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('视频没有可用字幕')
-    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '无字幕视频' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '需要字幕才能分析' })).toBeDisabled()
     expect(saveCount).toBe(0)
   })
 })

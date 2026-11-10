@@ -83,6 +83,29 @@ describe('Bilibili 公共视频平台边界', () => {
     await expect(platform.getTranscript(video)).rejects.toThrow('视频没有可用字幕')
   })
 
+  it('公共 HTML video 的实际 timeupdate 事件持续更新工作区当前位置', async () => {
+    const listeners = new Map<string, (event: Event) => void>()
+    const media = {
+      src: '', currentTime: 0, duration: 125,
+      load: () => undefined,
+      play: async () => undefined,
+      pause: () => undefined,
+      addEventListener: (type: string, listener: (event: Event) => void) => listeners.set(type, listener),
+      removeEventListener: (type: string) => listeners.delete(type),
+    }
+    const player = new BilibiliPublicPlayer({ mediaElement: media, fetch: async () => jsonResponse({ code: 0, data: { durl: [{ url: 'https://video.example/stream.m4s' }] } }) })
+    const updates: number[] = []
+    player.onTimeUpdate?.((seconds) => updates.push(seconds))
+
+    await player.load({ url: 'https://www.bilibili.com/video/BV1fixture', title: '视频', platform: 'Bilibili', platformVideoId: 'BV1fixture', platformContentId: '42' })
+    media.currentTime = 18
+    listeners.get('timeupdate')?.(new Event('timeupdate'))
+    media.currentTime = 19
+    listeners.get('timeupdate')?.(new Event('timeupdate'))
+
+    expect(updates).toEqual([18, 19])
+  })
+
   it('受控播放器通过公共播放地址驱动媒体元素', async () => {
     const media = {
       src: '', currentTime: 0, duration: 125,

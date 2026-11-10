@@ -35,6 +35,39 @@ describe('Electron 平台会话播放器边界', () => {
     expect(container.firstChild).toBeNull()
   })
 
+  it('绑定会话 WebView 通过定时读取实际 video.currentTime 持续通知工作区', async () => {
+    const timerCallbacks = new Set<() => void>()
+    let playbackTime = 0
+    const webview = document.createElement('div') as unknown as HTMLElement & {
+      src: string
+      partition?: string
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    webview.executeJavaScript = async (code) => code.includes('currentTime') ? playbackTime : 0
+    const player = new ElectronSessionPlayer({
+      document: { createElement: () => webview as unknown as HTMLElement },
+      timer: {
+        setInterval: (callback: () => void) => {
+          timerCallbacks.add(callback)
+          return callback as unknown as ReturnType<typeof setInterval>
+        },
+        clearInterval: (handle: ReturnType<typeof setInterval>) => timerCallbacks.delete(handle as unknown as () => void),
+      },
+    })
+    const updates: number[] = []
+    player.onTimeUpdate?.((seconds) => updates.push(seconds))
+
+    await player.load(video, sessionContext)
+    playbackTime = 12
+    timerCallbacks.forEach((callback) => callback())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    playbackTime = 13
+    timerCallbacks.forEach((callback) => callback())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(updates).toEqual([12, 13])
+  })
+
   it('没有平台会话上下文时明确拒绝受控播放', async () => {
     const player = new ElectronSessionPlayer({ document })
 

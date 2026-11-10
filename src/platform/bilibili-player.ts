@@ -17,6 +17,8 @@ interface MediaElementLike {
   load(): void
   play(): Promise<void>
   pause(): void
+  addEventListener?(type: 'timeupdate', listener: (event: Event) => void): void
+  removeEventListener?(type: 'timeupdate', listener: (event: Event) => void): void
 }
 
 export interface BilibiliPlayerOptions {
@@ -31,11 +33,18 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
   readonly element: MediaElementLike
   private readonly fetcher: BilibiliFetch
   private readonly apiBaseUrl: string
+  private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly handleTimeUpdate = () => {
+    const seconds = Number(this.element.currentTime)
+    if (!Number.isFinite(seconds) || seconds < 0) return
+    this.timeUpdateListeners.forEach((listener) => listener(seconds))
+  }
 
   constructor(options: BilibiliPlayerOptions = {}) {
     this.element = options.mediaElement ?? this.createMediaElement()
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.apiBaseUrl = (options.apiBaseUrl ?? 'https://api.bilibili.com').replace(/\/$/, '')
+    this.element.addEventListener?.('timeupdate', this.handleTimeUpdate)
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
@@ -74,6 +83,11 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
 
   duration(): Promise<number> {
     return Promise.resolve(Number.isFinite(this.element.duration) ? this.element.duration : 0)
+  }
+
+  onTimeUpdate(listener: (seconds: number) => void): () => void {
+    this.timeUpdateListeners.add(listener)
+    return () => this.timeUpdateListeners.delete(listener)
   }
 
   mount(container: HTMLElement): () => void {

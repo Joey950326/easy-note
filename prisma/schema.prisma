@@ -32,6 +32,7 @@ model Video {
   url              String @unique
   title            String
   platform         String
+  author           String?
   duration         Float?
   platformVideoId  String?
   platformContentId String?
