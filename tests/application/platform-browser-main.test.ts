@@ -10,12 +10,15 @@ const originalLoad = electronModule._load
 
 class FakeBrowserWindow extends EventEmitter {
   static lastCreated: FakeBrowserWindow | null = null
+  static lastOptions: Record<string, unknown> | null = null
   readonly webContents = new EventEmitter()
   private destroyed = false
+  loadedUrl = ''
 
-  constructor() {
+  constructor(options: Record<string, unknown> = {}) {
     super()
     FakeBrowserWindow.lastCreated = this
+    FakeBrowserWindow.lastOptions = options
   }
 
   isDestroyed() {
@@ -24,16 +27,55 @@ class FakeBrowserWindow extends EventEmitter {
 
   show() {}
   focus() {}
-  loadURL() { return Promise.resolve() }
+  loadURL(url: string) { this.loadedUrl = url; return Promise.resolve() }
 }
 
 afterEach(() => {
   electronModule._load = originalLoad
   delete require.cache[require.resolve('../../electron/main.cjs')]
   FakeBrowserWindow.lastCreated = null
+  FakeBrowserWindow.lastOptions = null
 })
 
 describe('主进程平台绑定边界', () => {
+  it('通过可替换 BrowserWindow 边界打开独立完整笔记窗口并保留复制导出操作', async () => {
+    const handlers = new Map<string, (...args: any[]) => Promise<unknown>>()
+    const fakeElectron = {
+      app: {
+        getPath: () => '/tmp/easy-note-complete-note',
+        whenReady: () => new Promise<void>(() => undefined),
+        on: () => undefined,
+        quit: () => undefined,
+      },
+      BrowserWindow: FakeBrowserWindow,
+      clipboard: { writeText: () => undefined },
+      dialog: { showSaveDialog: async () => ({ canceled: true }) },
+      ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<unknown>) => handlers.set(name, handler) },
+      safeStorage: { isEncryptionAvailable: () => false },
+      session: { fromPartition: () => ({ cookies: { get: async () => [] } }) },
+    }
+
+    electronModule._load = (request, parent, isMain) => {
+      if (request === 'electron') return fakeElectron
+      if (request.includes('.prisma') || request === '@prisma/client') return { PrismaClient: class {} }
+      return originalLoad(request, parent, isMain)
+    }
+
+    require('../../electron/main.cjs')
+    const open = handlers.get('easy-note:complete-note:open')
+    if (!open) throw new Error('完整笔记窗口 IPC 未注册')
+    await open(null, { video: { title: '独立窗口测试视频' }, markdown: '# 独立窗口测试视频\n\n完整内容', filename: '独立窗口测试视频.md' })
+
+    expect(FakeBrowserWindow.lastOptions).toMatchObject({ width: 980, height: 760, webPreferences: { contextIsolation: true, nodeIntegration: false } })
+    expect(FakeBrowserWindow.lastCreated?.loadedUrl).toContain('data:text/html')
+    const html = decodeURIComponent(FakeBrowserWindow.lastCreated?.loadedUrl.replace('data:text/html;charset=utf-8,', '') ?? '')
+    expect(html).toContain('复制完整笔记')
+    expect(html).toContain('导出 Markdown')
+    expect(html).toContain('完整内容')
+    expect(handlers.has('easy-note:complete-note:copy')).toBe(true)
+    expect(handlers.has('easy-note:complete-note:export')).toBe(true)
+  })
+
   it.each([
     ['Bilibili', 'SESSDATA', 'persist:easy-note-platform-bilibili'],
     ['YouTube', 'SID', 'persist:easy-note-platform-youtube'],

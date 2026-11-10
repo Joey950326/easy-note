@@ -111,19 +111,6 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
 .note-result ul { display: grid; gap: 5px; margin: 6px 0; padding-left: 20px; color: #36485c; line-height: 1.55; }
 .note-timestamp { margin-right: 5px; padding: 0; border: 0; background: transparent; font: inherit; cursor: pointer; }
 .complete-note-button { width: 100%; }
-.note-dialog-backdrop { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 32px; background: rgb(28 37 48 / 38%); }
-.note-dialog { display: grid; gap: 16px; width: min(780px, 100%); max-height: calc(100vh - 64px); padding: 28px; overflow: auto; border: 1px solid #dce8f5; border-radius: 16px; background: white; box-shadow: 0 24px 70px rgb(28 37 48 / 22%); }
-.note-dialog-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-.note-dialog-header h2 { margin: 0; font-size: 24px; }
-.note-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid #e2eaf3; }
-.note-operation-error { margin: 0; padding: 10px 12px; border: 1px solid #f1c4c0; border-radius: 8px; color: #b42318; background: #fff7f6; font-size: 13px; }
-.complete-note-content { color: #36485c; line-height: 1.65; }
-.complete-note-source { padding: 11px 13px; border-radius: 8px; background: #f4f7fa; }
-.complete-note-source p { margin: 3px 0; overflow-wrap: anywhere; color: #607083; font-size: 13px; }
-.complete-note-content h3 { margin: 20px 0 7px; color: #1c2530; font-size: 16px; }
-.complete-note-content h3:first-of-type { margin-top: 12px; }
-.complete-note-content p { margin: 6px 0; }
-.complete-note-content ul { display: grid; gap: 6px; margin: 6px 0; padding-left: 22px; }
 .note-conversation { display: grid; gap: 12px; padding: 14px; border: 1px solid #d9e8f9; border-radius: 10px; background: #f8fbff; }
 .conversation-heading h3 { margin: 0; font-size: 17px; }
 .conversation-heading p { margin: 5px 0 0; color: #718096; font-size: 13px; }

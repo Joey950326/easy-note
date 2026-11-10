@@ -20,6 +20,13 @@ contextBridge.exposeInMainWorld('easyNote', {
   noteExport: {
     exportMarkdown: (filename, content) => ipcRenderer.invoke('easy-note:markdown-export', { filename, content }),
   },
+  completeNoteWindow: {
+    open: (input) => ipcRenderer.invoke('easy-note:complete-note:open', input),
+  },
+  completeNote: {
+    copy: (content) => ipcRenderer.invoke('easy-note:complete-note:copy', { content }),
+    exportMarkdown: (filename, content) => ipcRenderer.invoke('easy-note:complete-note:export', { filename, content }),
+  },
   workspacePersistence: {
     saveWorkspace: (video, transcript) => ipcRenderer.invoke('easy-note:workspace:save', { video, transcript }),
     loadWorkspace: () => ipcRenderer.invoke('easy-note:workspace:load'),
