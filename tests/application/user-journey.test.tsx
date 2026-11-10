@@ -78,4 +78,41 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByRole('heading', { name: '登录 Easy Note' })).toBeVisible()
     expect(screen.queryByRole('region', { name: '视频工作区' })).not.toBeInTheDocument()
   })
+
+  it('登录后展示侧边栏、视频区域和 AI 助手空状态', () => {
+    render(<EasyNoteApp services={createJourneyServices()} />)
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(screen.getByRole('navigation', { name: '应用导航' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '工作区' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '设置' })).toBeVisible()
+    expect(screen.getByText('当前用户')).toBeVisible()
+    expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
+    expect(screen.getByRole('region', { name: 'AI 助手区域' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+    const videoUrl = screen.getByRole('textbox', { name: '视频 URL' })
+    expect(videoUrl).toBeVisible()
+    fireEvent.change(videoUrl, { target: { value: 'https://www.youtube.com/watch?v=test' } })
+    expect(videoUrl).toHaveValue('https://www.youtube.com/watch?v=test')
+  })
+
+  it('可以在工作区和设置占位页面之间切换', () => {
+    render(<EasyNoteApp services={createJourneyServices()} />)
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+
+    expect(screen.getByRole('heading', { name: '设置' })).toBeVisible()
+    expect(screen.getByText('设置页面暂未提供更多配置。')).toBeVisible()
+    expect(screen.queryByRole('region', { name: '视频区域' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: '工作区' }))
+
+    expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+  })
 })

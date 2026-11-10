@@ -14,6 +14,8 @@ interface LocalSession {
   readonly username: string
 }
 
+type AppPage = 'workspace' | 'settings'
+
 function loadRememberedSession(): LocalSession | null {
   try {
     const value = window.localStorage.getItem(rememberedSessionKey)
@@ -91,8 +93,109 @@ function LoginPage({ onLogin }: { readonly onLogin: (username: string, password:
   )
 }
 
+function WorkspacePage({ services }: { readonly services: ApplicationServices }) {
+  return (
+    <section className="workspace" aria-label="视频工作区">
+      <div className="workspace-grid">
+        <section className="video-area" aria-label="视频区域">
+          <div className="section-heading">
+            <div>
+              <p className="section-kicker">当前工作区</p>
+              <h2>视频区域</h2>
+            </div>
+            <span className="empty-state-badge">空工作区</span>
+          </div>
+          <div className="video-empty-state">
+            <span className="placeholder-icon" aria-hidden="true">▶</span>
+            <h3>准备开始</h3>
+            <p>粘贴视频链接，开始创建你的学习工作区。</p>
+            <label className="video-url-field">
+              视频 URL
+              <input type="url" placeholder="粘贴 Bilibili 或 YouTube 视频链接" />
+            </label>
+          </div>
+        </section>
+
+        <section className="assistant-area" aria-label="AI 助手区域">
+          <div className="section-heading">
+            <div>
+              <p className="section-kicker">辅助记录</p>
+              <h2>AI 助手</h2>
+            </div>
+          </div>
+          <div className="assistant-empty-state">
+            <span className="assistant-icon" aria-hidden="true">✦</span>
+            <h3>等待视频</h3>
+            <p>选择视频后，AI 助手将在这里提供分析与笔记。</p>
+          </div>
+        </section>
+      </div>
+      <div className="boundary-list" aria-label="可替换服务边界">
+        <span>平台：{services.platform.name}</span>
+        <span>播放器：{services.player.name}</span>
+        <span>AI：{services.ai.name}</span>
+      </div>
+    </section>
+  )
+}
+
+function SettingsPage({ username }: { readonly username: string }) {
+  return (
+    <section className="settings-page" aria-label="设置页面">
+      <p className="section-kicker">应用设置</p>
+      <h2>设置</h2>
+      <div className="settings-placeholder">
+        <h3>账户信息</h3>
+        <p>当前本地用户：{username}</p>
+        <p>设置页面暂未提供更多配置。</p>
+      </div>
+    </section>
+  )
+}
+
+function Sidebar({ page, onPageChange, username }: {
+  readonly page: AppPage
+  readonly onPageChange: (nextPage: AppPage) => void
+  readonly username: string
+}) {
+  return (
+    <aside className="sidebar" aria-label="应用导航">
+      <div className="sidebar-brand">
+        <span className="brand-mark" aria-hidden="true">E</span>
+        <span>Easy Note</span>
+      </div>
+      <p className="sidebar-label">导航</p>
+      <nav aria-label="应用导航">
+        <button
+          type="button"
+          className={`nav-item ${page === 'workspace' ? 'active' : ''}`}
+          aria-current={page === 'workspace' ? 'page' : undefined}
+          onClick={() => onPageChange('workspace')}
+        >
+          <span aria-hidden="true">▦</span>
+          工作区
+        </button>
+        <button
+          type="button"
+          className={`nav-item ${page === 'settings' ? 'active' : ''}`}
+          aria-current={page === 'settings' ? 'page' : undefined}
+          onClick={() => onPageChange('settings')}
+        >
+          <span aria-hidden="true">⚙</span>
+          设置
+        </button>
+      </nav>
+      <div className="sidebar-user">
+        <p className="sidebar-label">当前用户</p>
+        <strong>{username}</strong>
+      </div>
+    </aside>
+  )
+}
+
 export function EasyNoteApp({ services }: EasyNoteAppProps) {
   const [session, setSession] = useState<LocalSession | null>(() => loadRememberedSession())
+  const [page, setPage] = useState<AppPage>('workspace')
 
   function login(username: string, password: string, remember: boolean) {
     if (username !== defaultUsername || password !== defaultPassword) return false
@@ -104,12 +207,14 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
       window.localStorage.removeItem(rememberedSessionKey)
     }
     setSession(nextSession)
+    setPage('workspace')
     return true
   }
 
   function logout() {
     window.localStorage.removeItem(rememberedSessionKey)
     setSession(null)
+    setPage('workspace')
   }
 
   if (!session) return <LoginPage onLogin={login} />
@@ -128,30 +233,10 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
       </header>
 
       <div className="workspace-layout">
-        <aside className="sidebar" aria-label="应用导航">
-          <p className="sidebar-label">工作区</p>
-          <nav>
-            <a className="nav-item active" href="#workspace" aria-current="page">
-              当前工作区
-            </a>
-            <a className="nav-item" href="#settings">
-              设置
-            </a>
-          </nav>
-        </aside>
-
-        <section className="workspace" aria-label="视频工作区">
-          <div className="workspace-placeholder">
-            <span className="placeholder-icon" aria-hidden="true">▶</span>
-            <h2>准备开始</h2>
-            <p>选择视频后，这里将显示播放与笔记工作区。</p>
-          </div>
-          <div className="boundary-list" aria-label="可替换服务边界">
-            <span>平台：{services.platform.name}</span>
-            <span>播放器：{services.player.name}</span>
-            <span>AI：{services.ai.name}</span>
-          </div>
-        </section>
+        <Sidebar page={page} onPageChange={setPage} username={session.username} />
+        <div className="page-content">
+          {page === 'workspace' ? <WorkspacePage services={services} /> : <SettingsPage username={session.username} />}
+        </div>
       </div>
     </main>
   )

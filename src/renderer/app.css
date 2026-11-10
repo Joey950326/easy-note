@@ -18,29 +18,51 @@ body { margin: 0; min-width: 1280px; min-height: 800px; }
 .login-form { display: grid; gap: 18px; }
 .login-form label:not(.remember-option) { display: grid; gap: 7px; color: #526170; font-size: 14px; font-weight: 600; }
 .login-form input[type="text"], .login-form input[type="password"] { width: 100%; padding: 11px 12px; border: 1px solid #cbd7e3; border-radius: 8px; color: #1c2530; font: inherit; }
-.login-form input:focus { outline: 2px solid #9ec5f5; outline-offset: 1px; }
+.login-form input:focus, .video-url-field input:focus { outline: 2px solid #9ec5f5; outline-offset: 1px; }
 .remember-option { display: flex; align-items: center; gap: 8px; color: #526170; font-size: 14px; }
 .remember-option input { width: 16px; height: 16px; }
 .login-error { margin: -4px 0 0; color: #b42318; font-size: 14px; }
 .primary-button, .logout-button { border: 0; border-radius: 8px; font: inherit; cursor: pointer; }
 .primary-button { padding: 12px 16px; color: white; background: #3178d5; font-weight: 600; }
 .primary-button:hover { background: #2469c2; }
-.app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
-.eyebrow, .sidebar-label { margin: 0 0 8px; color: #718096; font-size: 13px; letter-spacing: .08em; }
+.app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 24px; }
+.eyebrow, .sidebar-label, .section-kicker { margin: 0 0 8px; color: #718096; font-size: 13px; letter-spacing: .08em; }
 h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
-.status-badge { padding: 8px 14px; border: 1px solid #b5dfc5; border-radius: 999px; color: #187343; background: #ecfaf1; font-size: 13px; }
 .session-actions { display: flex; align-items: center; gap: 12px; }
 .user-badge { color: #526170; font-size: 13px; }
 .logout-button { padding: 8px 14px; color: #526170; background: #edf1f5; font-size: 13px; }
 .logout-button:hover { background: #e1e8ef; }
 .workspace-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 690px; gap: 20px; }
-.sidebar { padding: 22px 14px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
-.nav-item { display: block; margin: 4px 0; padding: 12px 14px; border-radius: 10px; color: #526170; text-decoration: none; }
+.sidebar { display: flex; flex-direction: column; padding: 22px 14px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
+.sidebar-brand { display: flex; align-items: center; gap: 10px; margin: 2px 8px 38px; color: #1c2530; font-size: 17px; font-weight: 700; }
+.brand-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; color: white; background: #3178d5; font-size: 14px; }
+.sidebar-label { margin-left: 8px; }
+.nav-item { display: flex; align-items: center; width: 100%; gap: 11px; margin: 4px 0; padding: 12px 14px; border: 0; border-radius: 10px; color: #526170; background: transparent; font: inherit; text-align: left; cursor: pointer; }
+.nav-item:hover { background: #f4f7fa; }
 .nav-item.active { color: #145ec4; background: #edf5ff; font-weight: 600; }
-.workspace { display: flex; flex-direction: column; gap: 16px; padding: 28px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
-.workspace-placeholder { display: grid; flex: 1; place-items: center; align-content: center; min-height: 500px; border: 1px dashed #cbd7e3; border-radius: 12px; background: #fbfcfe; text-align: center; }
-.placeholder-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 50%; color: white; background: #3178d5; }
-h2 { margin: 0 0 8px; font-size: 22px; }
-.workspace-placeholder p { margin: 0; color: #718096; }
+.sidebar-user { margin-top: auto; padding: 16px 8px 2px; border-top: 1px solid #edf1f5; color: #526170; }
+.sidebar-user .sidebar-label { margin: 0 0 5px; }
+.sidebar-user strong { color: #1c2530; font-size: 14px; }
+.page-content { min-width: 0; }
+.workspace { display: flex; flex-direction: column; gap: 16px; min-height: 690px; padding: 20px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
+.workspace-grid { display: grid; flex: 1; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); gap: 16px; min-height: 580px; }
+.video-area, .assistant-area, .settings-page { min-width: 0; padding: 22px; border: 1px solid #e5ebf1; border-radius: 12px; background: #fbfcfe; }
+.video-area, .assistant-area { display: flex; flex-direction: column; }
+.section-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.section-heading h2, .settings-page h2 { margin: 0; font-size: 22px; }
+.section-kicker { margin-bottom: 5px; font-size: 12px; }
+.empty-state-badge { padding: 5px 9px; border: 1px solid #d9e8f9; border-radius: 999px; color: #3178d5; background: #f1f7ff; font-size: 12px; }
+.video-empty-state, .assistant-empty-state { display: grid; align-content: center; justify-items: center; flex: 1; text-align: center; }
+.video-empty-state h3, .assistant-empty-state h3 { margin: 0 0 8px; font-size: 20px; }
+.video-empty-state p, .assistant-empty-state p { max-width: 340px; margin: 0; color: #718096; line-height: 1.6; }
+.placeholder-icon, .assistant-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 50%; color: white; background: #3178d5; }
+.assistant-icon { color: #3178d5; background: #eaf3ff; font-size: 24px; }
+.video-url-field { display: grid; width: min(100%, 430px); gap: 7px; margin-top: 28px; color: #526170; font-size: 13px; font-weight: 600; text-align: left; }
+.video-url-field input { width: 100%; padding: 11px 12px; border: 1px solid #cbd7e3; border-radius: 8px; color: #1c2530; background: white; font: inherit; font-weight: 400; }
+.video-url-field input::placeholder { color: #9aa8b7; }
 .boundary-list { display: flex; gap: 12px; flex-wrap: wrap; color: #607083; font-size: 12px; }
 .boundary-list span { padding: 7px 10px; border-radius: 6px; background: #f1f4f7; }
+.settings-page { min-height: 690px; background: white; }
+.settings-placeholder { max-width: 620px; margin-top: 28px; padding: 22px; border: 1px dashed #cbd7e3; border-radius: 12px; background: #fbfcfe; }
+.settings-placeholder h3 { margin: 0 0 12px; font-size: 17px; }
+.settings-placeholder p { margin: 7px 0; color: #718096; }
