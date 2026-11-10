@@ -50,6 +50,28 @@ describe('YouTube 公共视频平台边界', () => {
     await expect(platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).rejects.toThrow('YouTube 视频不存在、私密或已失效')
   })
 
+  it('绑定会话上下文会传播到元数据和字幕请求，未绑定时保持公共请求', async () => {
+    const contexts: unknown[] = []
+    const sessionContext = { platform: 'YouTube' as const, partition: 'persist:easy-note-platform-youtube' }
+    const platform = new YouTubePublicPlatform({
+      fetch: async (input, _init, context) => {
+        contexts.push(context)
+        if (input.includes('/oembed')) return response(JSON.stringify({ title: '受限视频 Fixture' }), true, 'application/json')
+        if (input.includes('youtube.com/watch')) return response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"受限视频 Fixture","lengthSeconds":"60"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>')
+        return response('<text start="0" dur="1">绑定字幕</text>')
+      },
+    })
+
+    const video = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ', sessionContext)
+    await platform.getTranscript(video, 'zh-CN', sessionContext)
+    expect(contexts).toEqual([sessionContext, sessionContext, sessionContext])
+
+    contexts.length = 0
+    const publicVideo = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    await platform.getTranscript(publicVideo)
+    expect(contexts).toEqual([undefined, undefined, undefined])
+  })
+
   it('公共视频没有字幕时返回明确错误', async () => {
     const platform = new YouTubePublicPlatform({
       fetch: async (input) => input.includes('/oembed')

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('easyNote', {
     save: (session) => ipcRenderer.invoke('easy-note:platform-session:save', session),
     remove: (platform) => ipcRenderer.invoke('easy-note:platform-session:remove', platform),
   },
+  platformFetch: (input, init, sessionContext) => ipcRenderer.invoke('easy-note:platform-fetch', input, init, sessionContext),
   platformBrowser: {
     open: (platform) => ipcRenderer.invoke('easy-note:platform-browser:open', platform),
     login: (platform) => ipcRenderer.invoke('easy-note:platform-browser:login', platform),

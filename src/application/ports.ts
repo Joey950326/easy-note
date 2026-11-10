@@ -66,8 +66,8 @@ export interface NoteConversationInput {
  */
 export interface PlatformBoundary {
   readonly name: string
-  openVideo(url: string): Promise<VideoReference>
-  getTranscript?(video: VideoReference, languagePreference?: string): Promise<TranscriptText>
+  openVideo(url: string, sessionContext?: PlatformSessionContext): Promise<VideoReference>
+  getTranscript?(video: VideoReference, languagePreference?: string, sessionContext?: PlatformSessionContext): Promise<TranscriptText>
 }
 
 export type SupportedPlatform = 'Bilibili' | 'YouTube'

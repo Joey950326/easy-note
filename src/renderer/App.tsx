@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatNoteTimestamp, formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
+import { isBilibiliVideoUrl } from '../platform/bilibili'
+import { isYouTubeVideoUrl } from '../platform/youtube'
 import './app.css'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -119,7 +121,7 @@ function noteSections(note: AnalysisResult['note']): VideoNote {
   return { overview: note, keyPoints: [], actionItems: [], summary: note }
 }
 
-function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }: { readonly services: ApplicationServices; readonly selectedVideo: VideoReference | null; readonly initialVideo: VideoReference | null; readonly onVideoLoaded: (video: VideoReference) => void }) {
+function WorkspacePage({ services, selectedVideo, selectedSessionContext, initialVideo, onVideoLoaded }: { readonly services: ApplicationServices; readonly selectedVideo: VideoReference | null; readonly selectedSessionContext?: PlatformSession['sessionContext']; readonly initialVideo: VideoReference | null; readonly onVideoLoaded: (video: VideoReference) => void }) {
   const [videoUrl, setVideoUrl] = useState(initialVideo?.url ?? '')
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
@@ -150,7 +152,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     return services.player.onTimeUpdate((seconds) => setCurrentTime(Math.max(0, seconds)))
   }, [services.player])
 
-  async function loadVideoReference(nextVideo: VideoReference) {
+  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext']) {
     setLoading(true)
     setError('')
     setVideo(null)
@@ -165,8 +167,9 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     setConversationError('')
     try {
       const platform = supportedPlatforms.includes(nextVideo.platform as SupportedPlatform) ? nextVideo.platform as SupportedPlatform : null
-      const session = platform ? await readPlatformSession(services, platform) : null
-      await services.player.load(nextVideo, session?.sessionContext)
+      const session = platform && !providedSessionContext ? await readPlatformSession(services, platform) : null
+      const sessionContext = providedSessionContext ?? session?.sessionContext
+      await services.player.load(nextVideo, sessionContext)
       const [playerDuration, nextCurrentTime] = await Promise.all([
         services.player.duration(),
         services.player.currentTime(),
@@ -181,7 +184,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
       let nextTranscript: TranscriptText | null = null
       try {
         nextTranscript = services.platform.getTranscript
-          ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
+          ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN', sessionContext)
           : null
         if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
       } catch (cause) {
@@ -202,8 +205,8 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
   }
 
   useEffect(() => {
-    if (selectedVideo) void loadVideoReference(selectedVideo)
-  }, [selectedVideo])
+    if (selectedVideo) void loadVideoReference(selectedVideo, selectedSessionContext)
+  }, [selectedSessionContext, selectedVideo])
 
   useEffect(() => {
     if (selectedVideo || initialVideo || !services.persistence?.loadWorkspace) return
@@ -232,8 +235,9 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
       return
     }
     try {
-      const nextVideo = await services.platform.openVideo(url)
-      await loadVideoReference(nextVideo)
+      const sessionContext = await sessionContextForUrl(services, url)
+      const nextVideo = await services.platform.openVideo(url, sessionContext)
+      await loadVideoReference(nextVideo, sessionContext)
     } catch (cause) {
       setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
     }
@@ -522,6 +526,13 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
   )
 }
 
+async function sessionContextForUrl(services: ApplicationServices, url: string): Promise<PlatformSession['sessionContext']> {
+  const platform = isBilibiliVideoUrl(url) ? 'Bilibili' : isYouTubeVideoUrl(url) ? 'YouTube' : null
+  if (!platform) return undefined
+  const session = await readPlatformSession(services, platform)
+  return session?.sessionContext
+}
+
 function sessionStoreFor(services: ApplicationServices) {
   if (services.platformSessionStore) return services.platformSessionStore
   if (window.easyNote?.platformSession) return new ElectronPlatformSessionStore(window.easyNote.platformSession)
@@ -545,7 +556,7 @@ function statusLabel(status: PlatformStatus) {
 
 function PlatformBrowsePage({ services, onSelectedVideo }: {
   readonly services: ApplicationServices
-  readonly onSelectedVideo: (video: VideoReference) => void
+  readonly onSelectedVideo: (video: VideoReference, sessionContext?: PlatformSession['sessionContext']) => void
 }) {
   const browser = services.platformBrowser
   const [statuses, setStatuses] = useState<Record<SupportedPlatform, PlatformStatus>>({ Bilibili: 'unbound', YouTube: 'unbound' })
@@ -583,8 +594,8 @@ function PlatformBrowsePage({ services, onSelectedVideo }: {
       }
       const selectedVideo = await browser.selectVideo(platform)
       // 平台浏览只保证返回页面身份；再通过平台边界解析元数据，补齐 Bilibili cid 等字幕所需字段。
-      const video = await services.platform.openVideo(selectedVideo.url)
-      onSelectedVideo({ ...selectedVideo, ...video })
+      const video = await services.platform.openVideo(selectedVideo.url, session?.sessionContext)
+      onSelectedVideo({ ...selectedVideo, ...video }, session?.sessionContext)
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '平台视频选择失败')
       await refreshStatuses()
@@ -725,6 +736,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
   const [session, setSession] = useState<LocalSession | null>(() => loadRememberedSession())
   const [page, setPage] = useState<AppPage>('workspace')
   const [selectedVideo, setSelectedVideo] = useState<VideoReference | null>(null)
+  const [selectedSessionContext, setSelectedSessionContext] = useState<PlatformSession['sessionContext']>()
   const [workspaceVideo, setWorkspaceVideo] = useState<VideoReference | null>(null)
 
   function login(username: string, password: string, remember: boolean) {
@@ -745,6 +757,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
     window.localStorage.removeItem(rememberedSessionKey)
     setWorkspaceVideo(null)
     setSelectedVideo(null)
+    setSelectedSessionContext(undefined)
     setSession(null)
     setPage('workspace')
   }
@@ -767,7 +780,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
       <div className="workspace-layout">
         <Sidebar page={page} onPageChange={setPage} username={session.username} />
         <div className="page-content">
-          {page === 'workspace' ? <WorkspacePage services={resolvedServices} selectedVideo={selectedVideo} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} /> : page === 'browse' ? <PlatformBrowsePage services={resolvedServices} onSelectedVideo={(video) => { setSelectedVideo(video); setPage('workspace') }} /> : <SettingsPage username={session.username} services={resolvedServices} onLogout={logout} />}
+          {page === 'workspace' ? <WorkspacePage services={resolvedServices} selectedVideo={selectedVideo} selectedSessionContext={selectedSessionContext} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} /> : page === 'browse' ? <PlatformBrowsePage services={resolvedServices} onSelectedVideo={(video, sessionContext) => { setSelectedVideo(video); setSelectedSessionContext(sessionContext); setPage('workspace') }} /> : <SettingsPage username={session.username} services={resolvedServices} onLogout={logout} />}
         </div>
       </div>
     </main>

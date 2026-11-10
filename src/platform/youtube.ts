@@ -1,6 +1,6 @@
-import type { PlatformBoundary, SubtitleCue, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, TranscriptText, VideoReference } from '../application/ports'
 
-type YouTubeFetch = (input: string, init?: RequestInit) => Promise<Response>
+type YouTubeFetch = (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext) => Promise<Response>
 
 interface YouTubeCaptionTrack {
   readonly baseUrl: string
@@ -184,12 +184,12 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     this.watchUrlBase = (options.watchUrlBase ?? 'https://www.youtube.com/watch').replace(/\/$/, '')
   }
 
-  async openVideo(input: string): Promise<VideoReference> {
+  async openVideo(input: string, sessionContext?: PlatformSessionContext): Promise<VideoReference> {
     const videoId = extractYouTubeVideoId(input)
     if (!videoId) throw new Error('无法识别的 YouTube 视频链接')
 
     let oembedTitle = ''
-    const oembedResponse = await this.fetcher(`${this.oembedUrl}?url=${encodeURIComponent(input)}&format=json`)
+    const oembedResponse = await this.fetcher(`${this.oembedUrl}?url=${encodeURIComponent(input)}&format=json`, undefined, sessionContext)
     if (oembedResponse.ok) {
       try {
         const payload = asRecord(await oembedResponse.json())
@@ -200,7 +200,7 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     }
 
     const watchUrl = `${this.watchUrlBase}?v=${encodeURIComponent(videoId)}`
-    const pageResponse = await this.fetcher(watchUrl)
+    const pageResponse = await this.fetcher(watchUrl, undefined, sessionContext)
     if (!pageResponse.ok) throw new Error('YouTube 视频不存在、私密或已失效')
     const page = await pageResponse.text()
     let playerResponse: unknown = null
@@ -236,14 +236,14 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     }
   }
 
-  async getTranscript(video: VideoReference, languagePreference = 'zh-CN'): Promise<TranscriptText> {
+  async getTranscript(video: VideoReference, languagePreference = 'zh-CN', sessionContext?: PlatformSessionContext): Promise<TranscriptText> {
     const videoId = video.platformVideoId
     if (!videoId) throw new Error('YouTube 视频信息不完整，无法获取字幕')
     const tracks = this.tracks.get(videoId) ?? []
     const track = chooseCaptionTrack(tracks, languagePreference)
     if (!track) throw new Error('视频没有可用字幕')
 
-    const response = await this.fetcher(track.baseUrl)
+    const response = await this.fetcher(track.baseUrl, undefined, sessionContext)
     if (!response.ok) throw new Error('YouTube 字幕加载失败')
     const cues = parseCaptionCues(await response.text())
     if (!cues.length) throw new Error('视频没有可用字幕')

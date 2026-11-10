@@ -549,26 +549,38 @@ describe('本地用户登录用户旅程', () => {
   it('可以在应用内打开平台页面、登录并选择视频后自动解析 Bilibili content ID 并加载字幕', async () => {
     const calls: string[] = []
     let transcriptVideo: unknown = null
+    let openedContext: unknown = null
+    let transcriptContext: unknown = null
+    let playerContext: unknown = null
+    const sessionContext = { platform: 'Bilibili' as const, partition: 'persist:easy-note-platform-bilibili' }
     const services = {
       ...createJourneyServices(),
       platform: {
         ...createJourneyServices().platform,
-        openVideo: async (url: string) => ({ url, title: '浏览选择的视频', platform: 'Bilibili', duration: 120, platformVideoId: 'BV1selected', platformContentId: '42' }),
-        getTranscript: async (video: unknown) => {
+        openVideo: async (url: string, context?: unknown) => {
+          openedContext = context
+          return { url, title: '浏览选择的视频', platform: 'Bilibili', duration: 120, platformVideoId: 'BV1selected', platformContentId: '42' }
+        },
+        getTranscript: async (video: unknown, _language?: string, context?: unknown) => {
+          transcriptContext = context
           transcriptVideo = video
           return { language: '中文', text: '浏览选择字幕', cues: [{ startTime: 0, endTime: 5, text: '浏览选择字幕' }] }
         },
       },
       platformBrowser: new ElectronPlatformBrowser({
         open: async (platform) => { calls.push(`open:${platform}`) },
-        login: async (platform) => { calls.push(`login:${platform}`); return { platform, session: 'opaque-fixture-session' } },
+        login: async (platform) => { calls.push(`login:${platform}`); return { platform, session: 'opaque-fixture-session', sessionContext } },
         selectVideo: async (platform) => {
           calls.push(`select:${platform}`)
           return { url: 'https://www.bilibili.com/video/BV1selected', title: '浏览页面标题', platform: 'Bilibili', duration: 120, platformVideoId: 'BV1selected' }
         },
-        getSession: async () => null,
+        getSession: async () => sessionContext ? { platform: 'Bilibili' as const, session: 'opaque-fixture-session', sessionContext } : null,
         unbind: async () => undefined,
       }),
+      player: {
+        ...createJourneyServices().player,
+        load: async (_video: unknown, context?: unknown) => { playerContext = context },
+      },
     } as ApplicationServices
 
     render(<EasyNoteApp services={services} />)
@@ -581,6 +593,9 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('heading', { name: '浏览选择的视频' })).toBeVisible()
     expect(screen.getByText('字幕语言：中文')).toBeVisible()
     expect(transcriptVideo).toMatchObject({ platformVideoId: 'BV1selected', platformContentId: '42' })
+    expect(openedContext).toEqual(sessionContext)
+    expect(transcriptContext).toEqual(sessionContext)
+    expect(playerContext).toEqual(sessionContext)
     expect(calls).toEqual(['open:Bilibili', 'login:Bilibili', 'select:Bilibili'])
   })
 

@@ -1,6 +1,6 @@
-import type { PlatformBoundary, SubtitleCue, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, TranscriptText, VideoReference } from '../application/ports'
 
-type BilibiliFetch = (input: string, init?: RequestInit) => Promise<Response>
+type BilibiliFetch = (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext) => Promise<Response>
 
 interface BilibiliApiResponse {
   readonly code?: number
@@ -129,16 +129,16 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
     this.apiBaseUrl = (options.apiBaseUrl ?? 'https://api.bilibili.com').replace(/\/$/, '')
   }
 
-  async openVideo(input: string): Promise<VideoReference> {
+  async openVideo(input: string, sessionContext?: PlatformSessionContext): Promise<VideoReference> {
     let videoId = extractBilibiliVideoId(input)
     if (!videoId && isBilibiliVideoUrl(input) && new URL(input).hostname.toLowerCase() === 'b23.tv') {
-      const redirect = await this.fetcher(input, { redirect: 'follow' })
+      const redirect = await this.fetcher(input, { redirect: 'follow' }, sessionContext)
       videoId = extractBilibiliVideoId(redirect.url)
     }
     if (!videoId) throw new Error('无法识别的 Bilibili 视频链接')
 
     const query = videoId.startsWith('av') ? `aid=${videoId.slice(2)}` : `bvid=${encodeURIComponent(videoId)}`
-    const response = await this.fetcher(`${this.apiBaseUrl}/x/web-interface/view?${query}`)
+    const response = await this.fetcher(`${this.apiBaseUrl}/x/web-interface/view?${query}`, undefined, sessionContext)
     if (!response.ok) throw new Error('Bilibili 视频信息加载失败')
     const view = apiData<BilibiliViewData>(asApiResponse(await response.json()), 'Bilibili 视频不存在或已失效')
     if (!view.title || !Number.isFinite(view.duration) || !view.cid) throw new Error('Bilibili 视频信息不完整')
@@ -154,18 +154,18 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
     }
   }
 
-  async getTranscript(video: VideoReference, languagePreference = 'zh-CN'): Promise<TranscriptText> {
+  async getTranscript(video: VideoReference, languagePreference = 'zh-CN', sessionContext?: PlatformSessionContext): Promise<TranscriptText> {
     const videoId = video.platformVideoId
     const cid = video.platformContentId
     if (!videoId || !cid) throw new Error('Bilibili 视频信息不完整，无法获取字幕')
     const idQuery = videoId.startsWith('av') ? `aid=${videoId.slice(2)}` : `bvid=${encodeURIComponent(videoId)}`
-    const subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/v2?${idQuery}&cid=${encodeURIComponent(cid)}`)
+    const subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/v2?${idQuery}&cid=${encodeURIComponent(cid)}`, undefined, sessionContext)
     if (!subtitleResponse.ok) throw new Error('Bilibili 字幕加载失败')
     const subtitleData = apiData<BilibiliSubtitleData>(asApiResponse(await subtitleResponse.json()), 'Bilibili 字幕加载失败')
     const subtitle = chooseSubtitle(subtitleData.subtitle?.list ?? [], languagePreference)
     if (!subtitle?.subtitle_url) throw new Error('视频没有可用字幕')
 
-    const bodyResponse = await this.fetcher(subtitleUrl(subtitle.subtitle_url))
+    const bodyResponse = await this.fetcher(subtitleUrl(subtitle.subtitle_url), undefined, sessionContext)
     if (!bodyResponse.ok) throw new Error('Bilibili 字幕加载失败')
     const cues = subtitleCues(await bodyResponse.json())
     if (!cues.length) throw new Error('视频没有可用字幕')

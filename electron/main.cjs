@@ -99,6 +99,19 @@ function browserSession(platform) {
   }
 }
 
+ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionContext) => {
+  if (typeof input !== 'string' || !sessionContext || !supportedPlatforms.has(sessionContext.platform) || sessionContext.partition !== platformPartition(sessionContext.platform)) throw new Error('平台会话上下文无效')
+  const platformSession = session.fromPartition(sessionContext.partition)
+  const response = await platformSession.fetch(input, init)
+  return {
+    ok: response.ok,
+    status: response.status,
+    url: response.url,
+    headers: Object.fromEntries(response.headers.entries()),
+    body: await response.text(),
+  }
+})
+
 ipcMain.handle('easy-note:platform-browser:open', async (_event, platform) => {
   createPlatformBrowserWindow(platform)
 })

@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, SupportedPlatform, TranscriptText, VideoReference } from './application/ports'
+import type { AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionContext, SupportedPlatform, TranscriptText, VideoReference } from './application/ports'
 import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from './application/persistence'
 
 declare global {
@@ -11,6 +11,7 @@ declare global {
         ask(input: NoteConversationInput): Promise<string>
       }
       readonly platformSession?: PlatformSessionSecureBridge
+      readonly platformFetch?: (input: string, init: RequestInit | undefined, sessionContext: PlatformSessionContext) => Promise<{ ok: boolean; status: number; url: string; headers: Record<string, string>; body: string }>
       readonly platformBrowser?: {
         open(platform: SupportedPlatform): Promise<void>
         login(platform: SupportedPlatform): Promise<PlatformSession>

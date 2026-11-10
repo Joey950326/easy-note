@@ -1,4 +1,4 @@
-import type { PlatformBoundary, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, TranscriptText, VideoReference } from '../application/ports'
 import { BilibiliPublicPlatform } from './bilibili'
 import { YouTubePublicPlatform, isYouTubeVideoUrl } from './youtube'
 
@@ -11,15 +11,15 @@ export class PublicVideoPlatform implements PlatformBoundary {
     private readonly youtube: PlatformBoundary = new YouTubePublicPlatform(),
   ) {}
 
-  async openVideo(url: string): Promise<VideoReference> {
-    if (isYouTubeVideoUrl(url)) return this.youtube.openVideo(url)
-    if (url.toLowerCase().includes('bilibili.com') || url.toLowerCase().includes('b23.tv')) return this.bilibili.openVideo(url)
+  async openVideo(url: string, sessionContext?: PlatformSessionContext): Promise<VideoReference> {
+    if (isYouTubeVideoUrl(url)) return this.youtube.openVideo(url, sessionContext)
+    if (url.toLowerCase().includes('bilibili.com') || url.toLowerCase().includes('b23.tv')) return this.bilibili.openVideo(url, sessionContext)
     throw new Error('不支持的视频 URL，请使用 Bilibili 或 YouTube 公共视频链接')
   }
 
-  async getTranscript(video: VideoReference, languagePreference?: string): Promise<TranscriptText> {
+  async getTranscript(video: VideoReference, languagePreference?: string, sessionContext?: PlatformSessionContext): Promise<TranscriptText> {
     const platform = video.platform.toLowerCase().includes('youtube') ? this.youtube : this.bilibili
     if (!platform.getTranscript) throw new Error('当前平台暂不支持字幕')
-    return platform.getTranscript(video, languagePreference)
+    return platform.getTranscript(video, languagePreference, sessionContext)
   }
 }

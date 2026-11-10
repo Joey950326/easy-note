@@ -72,6 +72,28 @@ describe('Bilibili 公共视频平台边界', () => {
     await expect(platform.openVideo('https://www.bilibili.com/video/BVprivate')).rejects.toThrow('Bilibili 视频不存在或已失效：无权访问')
   })
 
+  it('绑定会话上下文会传播到元数据和字幕请求，未绑定时保持公共请求', async () => {
+    const contexts: unknown[] = []
+    const sessionContext = { platform: 'Bilibili' as const, partition: 'persist:easy-note-platform-bilibili' }
+    const platform = new BilibiliPublicPlatform({
+      fetch: async (input, _init, context) => {
+        contexts.push(context)
+        if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '受限视频 Fixture', duration: 60 } })
+        if (input.includes('/x/player/v2')) return jsonResponse({ code: 0, data: { subtitle: { list: [{ lan: 'zh-CN', subtitle_url: '/subtitle.json' }] } } })
+        return jsonResponse({ body: [{ from: 0, to: 1, content: '绑定字幕' }] })
+      },
+    })
+
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture', sessionContext)
+    await platform.getTranscript(video, 'zh-CN', sessionContext)
+    expect(contexts).toEqual([sessionContext, sessionContext, sessionContext])
+
+    contexts.length = 0
+    const publicVideo = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+    await platform.getTranscript(publicVideo)
+    expect(contexts).toEqual([undefined, undefined, undefined])
+  })
+
   it('公共视频没有字幕时返回明确错误', async () => {
     const platform = new BilibiliPublicPlatform({
       fetch: async (input) => input.includes('/x/web-interface/view')
