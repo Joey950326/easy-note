@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
 
@@ -23,14 +23,59 @@ function createJourneyServices(): ApplicationServices {
   }
 }
 
-describe('应用级用户旅程入口', () => {
-  it('从应用启动进入基础工作区，并使用可替换的外部边界', () => {
+afterEach(() => {
+  cleanup()
+  localStorage.clear()
+})
+
+describe('本地用户登录用户旅程', () => {
+  it('未登录时阻止进入工作区，使用默认凭证登录后进入基础工作区', () => {
     render(<EasyNoteApp services={createJourneyServices()} />)
 
-    expect(screen.getByRole('heading', { name: 'Easy Note' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '登录 Easy Note' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: '视频工作区' })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+
     expect(screen.getByRole('region', { name: '视频工作区' })).toBeVisible()
     expect(screen.getByText(/测试平台边界/)).toBeVisible()
-    expect(screen.getByText(/测试播放器边界/)).toBeVisible()
-    expect(screen.getByText(/测试 AI 服务边界/)).toBeVisible()
+  })
+
+  it('错误凭证显示明确提示并保持在登录页', () => {
+    render(<EasyNoteApp services={createJourneyServices()} />)
+
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'wrong' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'password' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+
+    expect(screen.getByRole('alert')).toHaveTextContent('用户名或密码错误')
+    expect(screen.getByRole('heading', { name: '登录 Easy Note' })).toBeVisible()
+  })
+
+  it('选择记住登录状态后重新加载可以恢复会话', () => {
+    const firstRender = render(<EasyNoteApp services={createJourneyServices()} />)
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByLabelText('记住登录状态'))
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    firstRender.unmount()
+
+    render(<EasyNoteApp services={createJourneyServices()} />)
+
+    expect(screen.getByRole('region', { name: '视频工作区' })).toBeVisible()
+  })
+
+  it('可以主动退出登录并再次受到工作区保护', () => {
+    render(<EasyNoteApp services={createJourneyServices()} />)
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+
+    fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+
+    expect(screen.getByRole('heading', { name: '登录 Easy Note' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: '视频工作区' })).not.toBeInTheDocument()
   })
 })

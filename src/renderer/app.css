@@ -11,10 +11,28 @@ body { margin: 0; min-width: 1280px; min-height: 800px; }
 
 .app-shell { min-height: 100vh; padding: 28px 36px; }
 
+.auth-shell { display: grid; place-items: center; }
+.login-panel { width: min(100%, 420px); padding: 40px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; box-shadow: 0 14px 40px rgb(28 37 48 / 8%); }
+.login-panel h1 { margin-bottom: 10px; }
+.login-intro { margin: 0 0 28px; color: #718096; }
+.login-form { display: grid; gap: 18px; }
+.login-form label:not(.remember-option) { display: grid; gap: 7px; color: #526170; font-size: 14px; font-weight: 600; }
+.login-form input[type="text"], .login-form input[type="password"] { width: 100%; padding: 11px 12px; border: 1px solid #cbd7e3; border-radius: 8px; color: #1c2530; font: inherit; }
+.login-form input:focus { outline: 2px solid #9ec5f5; outline-offset: 1px; }
+.remember-option { display: flex; align-items: center; gap: 8px; color: #526170; font-size: 14px; }
+.remember-option input { width: 16px; height: 16px; }
+.login-error { margin: -4px 0 0; color: #b42318; font-size: 14px; }
+.primary-button, .logout-button { border: 0; border-radius: 8px; font: inherit; cursor: pointer; }
+.primary-button { padding: 12px 16px; color: white; background: #3178d5; font-weight: 600; }
+.primary-button:hover { background: #2469c2; }
 .app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
 .eyebrow, .sidebar-label { margin: 0 0 8px; color: #718096; font-size: 13px; letter-spacing: .08em; }
 h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
 .status-badge { padding: 8px 14px; border: 1px solid #b5dfc5; border-radius: 999px; color: #187343; background: #ecfaf1; font-size: 13px; }
+.session-actions { display: flex; align-items: center; gap: 12px; }
+.user-badge { color: #526170; font-size: 13px; }
+.logout-button { padding: 8px 14px; color: #526170; background: #edf1f5; font-size: 13px; }
+.logout-button:hover { background: #e1e8ef; }
 .workspace-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 690px; gap: 20px; }
 .sidebar { padding: 22px 14px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
 .nav-item { display: block; margin: 4px 0; padding: 12px 14px; border-radius: 10px; color: #526170; text-decoration: none; }
