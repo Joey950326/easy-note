@@ -1,4 +1,4 @@
-import type { AiServiceBoundary, AnalysisInput, AnalysisResult } from './ports'
+import type { AiServiceBoundary, AnalysisInput, AnalysisResult, NoteConversationInput } from './ports'
 
 type DeepSeekFetch = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -49,6 +49,28 @@ export class DeepSeekAiService implements AiServiceBoundary {
       throw new Error('DeepSeek 返回内容不是有效 JSON')
     }
     return validateResult(parsed)
+  }
+
+  async ask(input: NoteConversationInput): Promise<string> {
+    if (!this.options.apiKey.trim()) throw new Error('DeepSeek API Key 未配置')
+    const response = await this.fetcher(this.endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${this.options.apiKey}` },
+      body: JSON.stringify({
+        model: this.model,
+        temperature: 0.3,
+        messages: [
+          { role: 'system', content: '你是视频笔记助手。请根据视频字幕用中文回答用户问题，不要修改或重写原始视频笔记。' },
+          ...input.history.map((message) => ({ role: message.role, content: message.content })),
+          { role: 'user', content: JSON.stringify({ task: '回答围绕当前视频的追问', video: { title: input.video.title, platform: input.video.platform }, transcript: input.transcript, question: input.question }) },
+        ],
+      }),
+    })
+    if (!response.ok) throw new Error(`DeepSeek 服务请求失败（HTTP ${response.status}）`)
+    const payload = await response.json() as { choices?: Array<{ message?: { content?: unknown } }> }
+    const content = payload.choices?.[0]?.message?.content
+    if (typeof content !== 'string' || !content.trim()) throw new Error('DeepSeek 返回内容格式无效')
+    return content.trim()
   }
 }
 

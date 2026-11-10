@@ -48,6 +48,18 @@ export interface AnalysisResult {
   readonly note: VideoNote | string
 }
 
+export interface NoteConversationMessage {
+  readonly role: 'user' | 'assistant'
+  readonly content: string
+}
+
+export interface NoteConversationInput {
+  readonly video: VideoReference
+  readonly transcript: string
+  readonly question: string
+  readonly history: readonly NoteConversationMessage[]
+}
+
 /**
  * 应用层只依赖这些外部边界；具体平台、播放器和 AI 实现由后续切片注入。
  */
@@ -100,6 +112,7 @@ export interface PlayerBoundary {
 export interface AiServiceBoundary {
   readonly name: string
   analyze(input: AnalysisInput): Promise<AnalysisResult>
+  ask?(input: NoteConversationInput): Promise<string>
 }
 
 export interface ApplicationServices {

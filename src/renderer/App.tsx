@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { AnalysisResult, ApplicationServices, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { ElectronPlatformSessionStore, LocalStoragePlatformSessionStore } from '../application/persistence'
 import './app.css'
 
@@ -131,6 +131,11 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
   const [analysisError, setAnalysisError] = useState('')
   const [analysisTab, setAnalysisTab] = useState<'highlights' | 'note'>('highlights')
+  const [conversation, setConversation] = useState<readonly NoteConversationMessage[]>([])
+  const [question, setQuestion] = useState('')
+  const [lastQuestion, setLastQuestion] = useState('')
+  const [conversationError, setConversationError] = useState('')
+  const [conversationLoading, setConversationLoading] = useState(false)
   const playerMountRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -146,6 +151,10 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     setAnalysisResult(null)
     setAnalysisPhase('idle')
     setAnalysisError('')
+    setConversation([])
+    setQuestion('')
+    setLastQuestion('')
+    setConversationError('')
     try {
       await services.player.load(nextVideo)
       const [playerDuration, nextCurrentTime] = await Promise.all([
@@ -221,6 +230,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
 
   async function analyzeVideo() {
     if (!video || !transcript || analysisPhase === 'reading' || analysisPhase === 'analyzing' || analysisPhase === 'highlights' || analysisPhase === 'note') return
+    if (analysisResult && !window.confirm('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')) return
     setAnalysisError('')
     setAnalysisPhase('reading')
     await Promise.resolve()
@@ -239,6 +249,41 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
       setAnalysisError(`分析失败：${message}`)
       setAnalysisPhase('failed')
     }
+  }
+
+  async function askQuestion(questionToAsk: string) {
+    const trimmedQuestion = questionToAsk.trim()
+    if (!trimmedQuestion) {
+      setConversationError('请输入问题')
+      return
+    }
+    if (!video || !transcript) {
+      setConversationError('请先加载带字幕的视频')
+      return
+    }
+    if (!services.ai.ask) {
+      setConversationError('AI 对话服务尚未配置')
+      return
+    }
+    setConversationError('')
+    setConversationLoading(true)
+    try {
+      const answer = await services.ai.ask({ video, transcript: transcript.text, question: trimmedQuestion, history: conversation })
+      setConversation((current) => [...current, { role: 'user', content: trimmedQuestion }, { role: 'assistant', content: answer }])
+      setQuestion('')
+      setLastQuestion('')
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
+      setLastQuestion(trimmedQuestion)
+      setConversationError(`对话失败：${message}`)
+    } finally {
+      setConversationLoading(false)
+    }
+  }
+
+  function submitQuestion(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    void askQuestion(question)
   }
 
   function analysisInProgress() {
@@ -270,9 +315,25 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
           <h3>视频看点</h3>
           {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{analysisResult.highlights.slice(0, 10).map((highlight) => <li key={`${highlight.startTime}-${highlight.title}`}><button type="button" className="highlight-item" onClick={() => { void seekTo(highlight.startTime) }}><span className="highlight-time">{formatTime(highlight.startTime)}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
         </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
-          <h3>视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
+          <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
         </section>}
       </>}
+      {analysisResult && <section className="note-conversation" aria-label="笔记对话">
+        <div className="conversation-heading">
+          <div><h3>笔记对话</h3><p>追问只会生成独立回答，不会修改原始视频笔记。</p></div>
+        </div>
+        {conversation.length > 0 && <ol className="conversation-messages">
+          {conversation.map((message, index) => <li key={`${message.role}-${index}`} className={`conversation-message ${message.role}`}><strong>{message.role === 'user' ? '你的问题' : 'AI 回答'}</strong><p>{message.content}</p></li>)}
+        </ol>}
+        <form className="conversation-form" onSubmit={submitQuestion}>
+          <label>
+            向 AI 提问
+            <textarea aria-label="向 AI 提问" rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="围绕当前视频继续提问" />
+          </label>
+          <button type="submit" className="primary-button" disabled={conversationLoading}>{conversationLoading ? '回答中…' : '发送问题'}</button>
+        </form>
+        {conversationError && <div className="conversation-error" role="alert">{conversationError}{lastQuestion && <button type="button" className="player-button" onClick={() => { void askQuestion(lastQuestion) }}>重试提问</button>}</div>}
+      </section>}
     </div>
   }
 

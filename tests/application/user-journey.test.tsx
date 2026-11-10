@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
 import { YouTubePublicPlatform } from '../../src/platform/youtube'
@@ -394,6 +394,91 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('YouTube 视频核心观点。')).toBeVisible()
     expect(screen.getByText('回看关键转折')).toBeVisible()
     expect(screen.getByText('YouTube 视频一句话总结。')).toBeVisible()
+  })
+
+  it('视频笔记区域支持独立追问、失败重试且不修改原始视频笔记', async () => {
+    let askCount = 0
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '对话测试视频', platform: 'Bilibili', duration: 120 })
+    services.platform.getTranscript = async () => ({
+      language: '中文',
+      text: '视频字幕内容',
+      cues: [{ startTime: 0, endTime: 5, text: '视频字幕内容' }],
+    })
+    services.ai.analyze = async () => ({
+      highlights: [],
+      note: { overview: '原始概览', keyPoints: [], actionItems: [], summary: '原始总结' },
+    })
+    services.ai.ask = async ({ question }) => {
+      askCount += 1
+      if (askCount === 1) throw new Error('AI 对话暂时不可用')
+      return `回答：${question}`
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BVconversation' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '对话测试视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(await screen.findByRole('tab', { name: '视频笔记' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByText('原始概览')).toBeVisible()
+
+    fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: '这个方法如何实践？' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
+    expect(await screen.findByText('对话失败：AI 对话暂时不可用')).toBeVisible()
+    expect(screen.getByRole('button', { name: '重试提问' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '重试提问' }))
+
+    expect(await screen.findByText('回答：这个方法如何实践？')).toBeVisible()
+    expect(screen.getByText('原始概览')).toBeVisible()
+    expect(screen.getByText('原始总结')).toBeVisible()
+    expect(screen.getByText('这个方法如何实践？')).toBeVisible()
+  })
+
+  it('重新生成已有视频笔记前确认覆盖，取消不会覆盖且确认后生成新笔记', async () => {
+    let analyzeCount = 0
+    const confirm = vi.spyOn(window, 'confirm')
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '重新生成测试视频', platform: 'YouTube', duration: 120 })
+    services.platform.getTranscript = async () => ({
+      language: '中文',
+      text: '重新生成字幕内容',
+      cues: [{ startTime: 0, endTime: 5, text: '重新生成字幕内容' }],
+    })
+    services.ai.analyze = async () => {
+      analyzeCount += 1
+      return {
+        highlights: [],
+        note: { overview: analyzeCount === 1 ? '第一次概览' : '覆盖后的概览', keyPoints: [], actionItems: [], summary: analyzeCount === 1 ? '第一次总结' : '覆盖后的总结' },
+      }
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=regenerate' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '重新生成测试视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(await screen.findByRole('tab', { name: '视频笔记' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByText('第一次概览')).toBeVisible()
+
+    confirm.mockReturnValue(false)
+    fireEvent.click(screen.getByRole('button', { name: '重新生成视频笔记' }))
+    expect(confirm).toHaveBeenCalledWith('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')
+    expect(analyzeCount).toBe(1)
+    expect(screen.getByText('第一次概览')).toBeVisible()
+
+    confirm.mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '重新生成视频笔记' }))
+    expect(await screen.findByRole('tab', { name: '视频笔记' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByText('覆盖后的概览')).toBeVisible()
+    expect(screen.queryByText('第一次概览')).not.toBeInTheDocument()
+    expect(analyzeCount).toBe(2)
+    confirm.mockRestore()
   })
 
   it('YouTube 字幕缺失时在工作区显示明确错误', async () => {

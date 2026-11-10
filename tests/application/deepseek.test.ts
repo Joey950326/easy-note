@@ -27,6 +27,30 @@ describe('DeepSeek 视频分析服务边界', () => {
     expect(requestBody).not.toContain('videoFile')
   })
 
+  it('使用字幕和对话历史回答追问而不上传视频文件', async () => {
+    let requestBody = ''
+    const service = new DeepSeekAiService({
+      apiKey: 'fixture-key',
+      endpoint: 'https://fixture.deepseek.test/chat/completions',
+      fetch: async (_input, init) => {
+        requestBody = String(init?.body)
+        return new Response(JSON.stringify({ choices: [{ message: { content: '可以先从第一个步骤开始实践。' } }] }), { status: 200 })
+      },
+    })
+
+    const answer = await service.ask({
+      video: { url: 'https://youtube.com/watch?v=fixture', title: '追问视频', platform: 'YouTube' },
+      transcript: '字幕里的方法步骤',
+      question: '应该如何实践？',
+      history: [{ role: 'user', content: '先总结一下' }, { role: 'assistant', content: '这是一个分步骤的方法。' }],
+    })
+
+    expect(answer).toBe('可以先从第一个步骤开始实践。')
+    expect(requestBody).toContain('应该如何实践？')
+    expect(requestBody).toContain('字幕里的方法步骤')
+    expect(requestBody).not.toContain('videoFile')
+  })
+
   it('没有 API Key 时拒绝请求', async () => {
     const service = new DeepSeekAiService({ apiKey: '', fetch: async () => new Response('{}') })
     await expect(service.analyze({ video: { url: 'fixture', title: '视频', platform: 'Bilibili' }, transcript: '字幕' })).rejects.toThrow('API Key 未配置')
