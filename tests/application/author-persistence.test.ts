@@ -1,17 +1,11 @@
-import { createRequire } from 'node:module'
 import { afterEach, describe, expect, it } from 'vitest'
-
-const require = createRequire(import.meta.url)
-const electronModule = require('node:module') as typeof import('node:module') & {
-  _load: (request: string, parent: NodeModule | null, isMain: boolean) => unknown
-}
-const originalLoad = electronModule._load
+import { loadMainWithElectronFixture, type ElectronMainFixture } from '../fixtures/electron-main.fixture'
 
 type PersistenceState = {
   user?: { id: string; username: string }
-  video?: Record<string, unknown>
-  transcript?: Record<string, unknown>
-  workspace?: Record<string, unknown>
+  video?: Record<string, any>
+  transcript?: Record<string, any>
+  workspace?: Record<string, any>
 }
 
 class PersistenceFixturePrismaClient {
@@ -68,65 +62,40 @@ class PersistenceFixturePrismaClient {
   async $queryRawUnsafe() { return [] }
 }
 
-function loadMainProcess(state: PersistenceState) {
-  const handlers = new Map<string, (...args: any[]) => Promise<unknown>>()
-  class FakeBrowserWindow {}
-  const fakeElectron = {
-    app: {
-      getPath: () => '/tmp/easy-note-author-persistence',
-      whenReady: () => new Promise<void>(() => undefined),
-      on: () => undefined,
-      quit: () => undefined,
-    },
-    BrowserWindow: FakeBrowserWindow,
-    clipboard: { writeText: () => undefined },
-    dialog: { showSaveDialog: async () => ({ canceled: true }) },
-    ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<unknown>) => handlers.set(name, handler) },
-    safeStorage: { isEncryptionAvailable: () => false },
-    session: { fromPartition: () => ({ cookies: { get: async () => [] } }) },
-  }
-
-  electronModule._load = (request, parent, isMain) => {
-    if (request === 'electron') return fakeElectron
-    if (request.includes('.prisma') || request === '@prisma/client') {
-      return { PrismaClient: class extends PersistenceFixturePrismaClient { constructor() { super(state) } } }
-    }
-    return originalLoad(request, parent, isMain)
-  }
-
-  delete require.cache[require.resolve('../../electron/main.cjs')]
-  require('../../electron/main.cjs')
-  return handlers
-}
+let fixture: ElectronMainFixture | undefined
 
 afterEach(() => {
-  electronModule._load = originalLoad
-  delete require.cache[require.resolve('../../electron/main.cjs')]
+  fixture?.dispose()
+  fixture = undefined
 })
 
 describe('视频作者持久化用户旅程', () => {
   it('作者保存后重启工作区仍可展示', async () => {
     const state: PersistenceState = {}
-    const firstProcess = loadMainProcess(state)
-    const saveWorkspace = firstProcess.get('easy-note:workspace:save')
-    if (!saveWorkspace) throw new Error('工作区保存 IPC 未注册')
-
-    await saveWorkspace(null, {
-      video: {
-        url: 'https://www.bilibili.com/video/BV1author',
-        title: '作者持久化测试视频',
-        platform: 'Bilibili',
-        author: '测试作者',
-        duration: 123,
+    fixture = loadMainWithElectronFixture({
+      appPath: '/tmp/easy-note-author-persistence',
+      prismaClient: class extends PersistenceFixturePrismaClient {
+        constructor() { super(state) }
       },
-      transcript: { language: 'zh-CN', text: '测试字幕', cues: [] },
     })
 
-    const restartedProcess = loadMainProcess(state)
-    const loadWorkspace = restartedProcess.get('easy-note:workspace:load')
-    if (!loadWorkspace) throw new Error('工作区恢复 IPC 未注册')
+    await fixture.bridge.workspacePersistence.saveWorkspace({
+      url: 'https://www.bilibili.com/video/BV1author',
+      title: '作者持久化测试视频',
+      platform: 'Bilibili',
+      author: '测试作者',
+      duration: 123,
+    }, { language: 'zh-CN', text: '测试字幕', cues: [] })
 
-    await expect(loadWorkspace(null)).resolves.toMatchObject({
+    fixture.dispose()
+    fixture = loadMainWithElectronFixture({
+      appPath: '/tmp/easy-note-author-persistence',
+      prismaClient: class extends PersistenceFixturePrismaClient {
+        constructor() { super(state) }
+      },
+    })
+
+    await expect(fixture.bridge.workspacePersistence.loadWorkspace()).resolves.toMatchObject({
       video: {
         title: '作者持久化测试视频',
         platform: 'Bilibili',
