@@ -333,6 +333,90 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('一个值得实践的方法。')).toBeVisible()
   })
 
+  it('YouTube 视频分析复用统一看点和视频笔记流程并支持看点跳转', async () => {
+    let currentTime = 0
+    let analyzeInput: { platform: string; transcript: string } | null = null
+    const youtubePlatform = new YouTubePublicPlatform({
+      fetch: async (input) => {
+        if (input.includes('/oembed')) return new Response(JSON.stringify({ title: 'YouTube 待分析视频' }), { status: 200 })
+        if (input.includes('youtube.com/watch')) {
+          return new Response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube 待分析视频","lengthSeconds":"180"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>', { status: 200 })
+        }
+        return new Response('<text start="0" dur="5">YouTube 第一段字幕</text><text start="5" dur="5">YouTube 第二段字幕</text>', { status: 200 })
+      },
+    })
+    const services: ApplicationServices = {
+      ...createJourneyServices(),
+      platform: youtubePlatform,
+      player: {
+        name: '统一测试播放器边界',
+        load: async () => undefined,
+        play: async () => undefined,
+        pause: async () => undefined,
+        seek: async (seconds) => { currentTime = seconds },
+        currentTime: async () => currentTime,
+        duration: async () => 180,
+      },
+      ai: {
+        name: '统一测试 AI 服务边界',
+        analyze: async ({ video, transcript }) => {
+          analyzeInput = { platform: video.platform, transcript }
+          return {
+            highlights: [{ startTime: 75, title: 'YouTube 关键转折', description: '字幕内容在这里形成核心观点。' }],
+            note: {
+              overview: 'YouTube 视频概览。',
+              keyPoints: [{ text: 'YouTube 视频核心观点。', timestamp: 75 }],
+              actionItems: ['回看关键转折'],
+              summary: 'YouTube 视频一句话总结。',
+            },
+          }
+        },
+      },
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=ytanalysis' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('heading', { name: 'YouTube 待分析视频' })).toBeVisible()
+    expect(screen.getByText('实际使用字幕：中文')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+
+    expect(await screen.findByRole('button', { name: /01:15YouTube 关键转折/ })).toBeVisible()
+    expect(analyzeInput).toEqual({ platform: 'YouTube', transcript: 'YouTube 第一段字幕\nYouTube 第二段字幕' })
+    fireEvent.click(screen.getByRole('button', { name: /01:15YouTube 关键转折/ }))
+    await waitFor(() => expect(screen.getByText('当前时间：01:15')).toBeVisible())
+
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByText('视频概览')).toBeVisible()
+    expect(screen.getByText('YouTube 视频概览。')).toBeVisible()
+    expect(screen.getByText('YouTube 视频核心观点。')).toBeVisible()
+    expect(screen.getByText('回看关键转折')).toBeVisible()
+    expect(screen.getByText('YouTube 视频一句话总结。')).toBeVisible()
+  })
+
+  it('YouTube 字幕缺失时在工作区显示明确错误', async () => {
+    const youtubePlatform = new YouTubePublicPlatform({
+      fetch: async (input) => input.includes('/oembed')
+        ? new Response(JSON.stringify({ title: 'YouTube 无字幕视频' }), { status: 200 })
+        : new Response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube 无字幕视频","lengthSeconds":"60"}};</script>', { status: 200 }),
+    })
+    const services: ApplicationServices = {
+      ...createJourneyServices(),
+      platform: youtubePlatform,
+      player: { ...createJourneyServices().player, duration: async () => 60 },
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=yt-no-captions' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('视频没有可用字幕')
+    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+  })
+
   it('设置页展示 Bilibili 和 YouTube 平台绑定状态', () => {
     render(<EasyNoteApp services={createJourneyServices()} />)
     loginToWorkspace()
