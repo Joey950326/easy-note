@@ -211,6 +211,7 @@ describe('本地用户登录用户旅程', () => {
     services.platform.openVideo = async (url) => ({
       url,
       title: 'Bilibili 测试视频',
+      author: 'Bilibili 测试作者',
       platform: 'Bilibili',
       duration: 125,
     })
@@ -236,6 +237,7 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
 
     expect(await screen.findByRole('heading', { name: 'Bilibili 测试视频' })).toBeVisible()
+    expect(screen.getByText('作者：Bilibili 测试作者')).toBeVisible()
     expect(screen.getByText('字幕语言：中文')).toBeVisible()
     expect(screen.getByRole('button', { name: /00:00第一段字幕/ })).toBeVisible()
     expect(screen.getByRole('button', { name: /00:04第二段字幕/ })).toBeVisible()
@@ -249,7 +251,7 @@ describe('本地用户登录用户旅程', () => {
           return new Response(JSON.stringify({ title: 'YouTube 测试视频' }), { status: 200 })
         }
         if (input.includes('youtube.com/watch')) {
-          return new Response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube 测试视频","lengthSeconds":"125"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>', { status: 200 })
+          return new Response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube 测试视频","author":"YouTube 测试作者","lengthSeconds":"125"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>', { status: 200 })
         }
         return new Response('<text start="0" dur="4">第一句</text><text start="4" dur="5">第二句</text>', { status: 200 })
       },
@@ -277,6 +279,7 @@ describe('本地用户登录用户旅程', () => {
 
     expect(await screen.findByRole('heading', { name: 'YouTube 测试视频' })).toBeVisible()
     expect(screen.getByText('来源：YouTube')).toBeVisible()
+    expect(screen.getByText('作者：YouTube 测试作者')).toBeVisible()
     expect(screen.getByText('时长：02:05')).toBeVisible()
     expect(screen.getByText('字幕语言：中文')).toBeVisible()
     expect(screen.getByRole('button', { name: /00:04第二句/ })).toBeVisible()

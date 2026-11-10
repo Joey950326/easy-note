@@ -212,11 +212,15 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     playerResponse ??= extractJsonObject(page)
 
     const details = nestedRecord(playerResponse, 'videoDetails')
+    const microformat = nestedRecord(playerResponse, 'microformat', 'playerMicroformatRenderer')
     const playabilityStatus = nestedRecord(playerResponse, 'playabilityStatus')?.status
     if (typeof playabilityStatus === 'string' && playabilityStatus !== 'OK') {
       throw new Error('YouTube 视频不存在、私密或不可播放')
     }
     const title = typeof details?.title === 'string' ? details.title : oembedTitle
+    const author = typeof details?.author === 'string'
+      ? details.author.trim()
+      : typeof microformat?.ownerChannelName === 'string' ? microformat.ownerChannelName.trim() : ''
     const duration = Number(details?.lengthSeconds)
     if (!title || !Number.isFinite(duration) || duration <= 0) throw new Error('YouTube 视频信息不完整')
 
@@ -225,6 +229,7 @@ export class YouTubePublicPlatform implements PlatformBoundary {
       url: input,
       title,
       platform: 'YouTube',
+      author: author || undefined,
       duration,
       platformVideoId: videoId,
       platformContentId: videoId,

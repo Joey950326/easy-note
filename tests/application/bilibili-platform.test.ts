@@ -20,7 +20,7 @@ describe('Bilibili 公共视频平台边界', () => {
       apiBaseUrl: 'https://fixture.bilibili.test',
       fetch: async (input) => {
         if (input.includes('/x/web-interface/view')) {
-          return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '公共视频 Fixture', duration: 125 } })
+          return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '公共视频 Fixture', owner: { name: 'Bilibili Fixture 作者' }, duration: 125 } })
         }
         if (input.includes('/x/player/v2')) {
           return jsonResponse({ code: 0, data: { subtitle: { list: [{ lan: 'zh-CN', lan_doc: '中文', subtitle_url: '/subtitle.json' }] } } })
@@ -35,7 +35,7 @@ describe('Bilibili 公共视频平台边界', () => {
     const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
     const transcript = await platform.getTranscript(video)
 
-    expect(video).toMatchObject({ title: '公共视频 Fixture', platform: 'Bilibili', duration: 125, platformVideoId: 'BV1fixture', platformContentId: '42' })
+    expect(video).toMatchObject({ title: '公共视频 Fixture', author: 'Bilibili Fixture 作者', platform: 'Bilibili', duration: 125, platformVideoId: 'BV1fixture', platformContentId: '42' })
     expect(transcript).toEqual({
       language: '中文',
       text: '第一句\n第二句',

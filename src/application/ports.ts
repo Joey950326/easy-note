@@ -2,6 +2,7 @@ export interface VideoReference {
   readonly url: string
   readonly title: string
   readonly platform: string
+  readonly author?: string
   readonly duration?: number
   readonly platformVideoId?: string
   readonly platformContentId?: string
