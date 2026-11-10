@@ -13,6 +13,7 @@ interface BilibiliViewData {
   readonly aid?: number
   readonly cid?: number
   readonly title?: string
+  readonly owner?: { readonly name?: string }
   readonly duration?: number
 }
 
@@ -146,6 +147,7 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
       url: input,
       title: view.title,
       platform: 'Bilibili',
+      author: view.owner?.name?.trim() || undefined,
       duration: view.duration,
       platformVideoId: view.bvid ?? videoId,
       platformContentId: String(view.cid),

@@ -15,10 +15,18 @@ interface YouTubeMessageTarget {
   removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void
 }
 
+type YouTubeTimerHandle = ReturnType<typeof setInterval>
+
+interface YouTubeTimer {
+  setInterval(callback: () => void, delay: number): YouTubeTimerHandle
+  clearInterval(handle: YouTubeTimerHandle): void
+}
+
 export interface YouTubePlayerOptions {
   readonly iframe?: YouTubeIframeLike
   readonly document?: Pick<Document, 'createElement'>
   readonly eventTarget?: YouTubeMessageTarget
+  readonly timer?: YouTubeTimer
 }
 
 /** 使用 YouTube IFrame 播放器驱动统一受控播放边界。 */
@@ -27,26 +35,38 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   readonly element: YouTubeIframeLike
   private readonly document?: Pick<Document, 'createElement'>
   private readonly eventTarget?: YouTubeMessageTarget
+  private readonly timer: YouTubeTimer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
   private readonly handleMessage = (event: MessageEvent) => this.readPlayerInfo(event)
   private loadedDuration = 0
   private playbackTime = 0
+  private pollingHandle: YouTubeTimerHandle | null = null
+
+  private static readonly pollingIntervalMs = 250
 
   constructor(options: YouTubePlayerOptions = {}) {
     this.document = options.document ?? (typeof document === 'undefined' ? undefined : document)
     this.element = options.iframe ?? this.createIframe()
     this.eventTarget = options.eventTarget ?? (typeof globalThis.addEventListener === 'function' && typeof globalThis.removeEventListener === 'function' ? globalThis : undefined)
+    this.timer = options.timer ?? {
+      setInterval: (callback, delay) => globalThis.setInterval(callback, delay),
+      clearInterval: (handle) => globalThis.clearInterval(handle),
+    }
     this.eventTarget?.addEventListener('message', this.handleMessage)
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     if (sessionContext) throw new Error('绑定 YouTube 视频不能使用默认 iframe，请使用 Electron 平台会话播放器')
     if (video.platform !== 'YouTube' || !video.platformVideoId) throw new Error('YouTube 视频信息不完整，无法播放')
+    this.pollingHandle && this.timer.clearInterval(this.pollingHandle)
+    this.pollingHandle = null
     this.loadedDuration = Math.max(0, video.duration ?? 0)
     this.playbackTime = 0
     this.element.src = `https://www.youtube.com/embed/${encodeURIComponent(video.platformVideoId)}?enablejsapi=1&origin=${encodeURIComponent(globalThis.location?.origin ?? 'http://localhost')}`
     this.element.title = video.title
     this.element.load?.()
+    this.subscribeToPlayer()
+    this.pollingHandle = this.timer.setInterval(() => this.requestPlaybackInfo(), YouTubePublicPlayer.pollingIntervalMs)
   }
 
   play(): Promise<void> {
@@ -90,6 +110,22 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.element.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*')
   }
 
+  private subscribeToPlayer(): void {
+    this.sendListening()
+    this.command('addEventListener', ['onStateChange'])
+  }
+
+  private requestPlaybackInfo(): void {
+    // iframe 初次加载期间可能丢弃消息；轮询时重复 listening 确保订阅最终建立。
+    this.sendListening()
+    this.command('getCurrentTime')
+    this.command('getDuration')
+  }
+
+  private sendListening(): void {
+    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'easy-note' }), '*')
+  }
+
   private readPlayerInfo(event: MessageEvent): void {
     if (event.source && this.element.contentWindow && event.source !== this.element.contentWindow) return
     if (event.origin && !/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(event.origin)) return
@@ -97,10 +133,10 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     if (!payload || payload.event !== 'infoDelivery' || !payload.info || typeof payload.info !== 'object') return
     const info = payload.info as Record<string, unknown>
     const nextTime = typeof info.currentTime === 'number' ? info.currentTime : Number(info.currentTime)
-    if (!Number.isFinite(nextTime) || nextTime < 0) return
-    this.playbackTime = nextTime
     const nextDuration = typeof info.duration === 'number' ? info.duration : Number(info.duration)
     if (Number.isFinite(nextDuration) && nextDuration > 0) this.loadedDuration = nextDuration
+    if (!Number.isFinite(nextTime) || nextTime < 0) return
+    this.playbackTime = nextTime
     this.timeUpdateListeners.forEach((listener) => listener(nextTime))
   }
 

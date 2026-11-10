@@ -23,7 +23,7 @@ describe('YouTube 公共视频平台边界', () => {
       fetch: async (input) => {
         if (input.includes('/oembed')) return response(JSON.stringify({ title: 'YouTube Fixture' }), true, 'application/json')
         if (input.includes('youtube.com/watch')) {
-          return response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube Fixture","lengthSeconds":"125"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>')
+          return response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"YouTube Fixture","author":"Fixture 作者","lengthSeconds":"125"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://fixture.youtube.test/captions","languageCode":"zh-CN","name":{"simpleText":"中文"}}]}}};</script>')
         }
         return response('<text start="0" dur="4">第一句 &amp; 说明</text><text start="4" dur="5">第二句</text>')
       },
@@ -32,7 +32,7 @@ describe('YouTube 公共视频平台边界', () => {
     const video = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
     const transcript = await platform.getTranscript(video)
 
-    expect(video).toMatchObject({ title: 'YouTube Fixture', platform: 'YouTube', duration: 125, platformVideoId: 'dQw4w9WgXcQ' })
+    expect(video).toMatchObject({ title: 'YouTube Fixture', author: 'Fixture 作者', platform: 'YouTube', duration: 125, platformVideoId: 'dQw4w9WgXcQ' })
     expect(transcript).toEqual({
       language: '中文',
       text: '第一句 & 说明\n第二句',
@@ -113,6 +113,41 @@ describe('YouTube 公共视频平台边界', () => {
     expect(await player.currentTime()).toBe(42)
     expect(await player.duration()).toBe(125)
     expect(updates).toEqual([42])
+  })
+
+  it('YouTube iframe 通过 listening 订阅和定时查询请求实际播放时间', async () => {
+    const messages: string[] = []
+    const timerCallbacks = new Set<() => void>()
+    const iframe = {
+      src: '',
+      contentWindow: { postMessage: (message: string) => messages.push(message) },
+      load: () => undefined,
+    }
+    const player = new YouTubePublicPlayer({
+      iframe,
+      timer: {
+        setInterval: (callback: () => void) => {
+          timerCallbacks.add(callback)
+          return callback as unknown as ReturnType<typeof setInterval>
+        },
+        clearInterval: (handle: ReturnType<typeof setInterval>) => {
+          timerCallbacks.delete(handle as unknown as () => void)
+        },
+      },
+    })
+
+    await player.load({
+      url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      title: 'YouTube Fixture',
+      platform: 'YouTube',
+      duration: 125,
+      platformVideoId: 'dQw4w9WgXcQ',
+    })
+    expect(messages.some((message) => JSON.parse(message).event === 'listening')).toBe(true)
+
+    timerCallbacks.forEach((callback) => callback())
+    expect(messages.some((message) => JSON.parse(message).func === 'getCurrentTime')).toBe(true)
+    expect(messages.some((message) => JSON.parse(message).func === 'getDuration')).toBe(true)
   })
 
   it('受控播放器加载 YouTube iframe 并复用播放控制边界', async () => {

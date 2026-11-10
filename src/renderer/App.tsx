@@ -417,6 +417,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
               <div className="video-metadata">
                 <h3>{video.title}</h3>
                 <p>来源：{video.platform}</p>
+                <p>作者：{video.author ?? '未知'}</p>
                 <p>时长：{formatTime(duration)}</p>
               </div>
               {transcript && (
