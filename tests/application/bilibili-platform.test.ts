@@ -46,6 +46,24 @@ describe('Bilibili 公共视频平台边界', () => {
     })
   })
 
+  it('字幕按语言偏好、中文、英文顺序选择并返回实际语言', async () => {
+    const platform = new BilibiliPublicPlatform({
+      fetch: async (input) => {
+        if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '多语言 Fixture', duration: 60 } })
+        if (input.includes('/x/player/v2')) return jsonResponse({ code: 0, data: { subtitle: { list: [
+          { lan: 'en', lan_doc: 'English', subtitle_url: '/en.json' },
+          { lan: 'ja', lan_doc: '日本語', subtitle_url: '/ja.json' },
+          { lan: 'zh-CN', lan_doc: '中文', subtitle_url: '/zh.json' },
+        ] } } })
+        if (input.includes('/ja.json')) return jsonResponse({ body: [{ from: 0, to: 1, content: '日本語字幕' }] })
+        return jsonResponse({ body: [{ from: 0, to: 1, content: input.includes('/en.json') ? 'English subtitle' : '中文字幕' }] })
+      },
+    })
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+    await expect(platform.getTranscript(video, 'ja-JP')).resolves.toMatchObject({ language: '日本語', text: '日本語字幕' })
+    await expect(platform.getTranscript(video, 'fr-FR')).resolves.toMatchObject({ language: '中文', text: '中文字幕' })
+  })
+
   it('公共视频没有字幕时返回明确错误', async () => {
     const platform = new BilibiliPublicPlatform({
       fetch: async (input) => input.includes('/x/web-interface/view')

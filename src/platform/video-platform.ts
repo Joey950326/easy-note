@@ -17,9 +17,9 @@ export class PublicVideoPlatform implements PlatformBoundary {
     throw new Error('不支持的视频 URL，请使用 Bilibili 或 YouTube 公共视频链接')
   }
 
-  async getTranscript(video: VideoReference): Promise<TranscriptText> {
+  async getTranscript(video: VideoReference, languagePreference?: string): Promise<TranscriptText> {
     const platform = video.platform.toLowerCase().includes('youtube') ? this.youtube : this.bilibili
     if (!platform.getTranscript) throw new Error('当前平台暂不支持字幕')
-    return platform.getTranscript(video)
+    return platform.getTranscript(video, languagePreference)
   }
 }

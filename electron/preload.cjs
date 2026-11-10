@@ -1,1 +1,7 @@
-// 预加载脚本保留最小权限；应用能力通过明确的 IPC 边界逐步加入。
+const { contextBridge, ipcRenderer } = require('electron')
+
+contextBridge.exposeInMainWorld('easyNote', {
+  ai: {
+    analyze: (input) => ipcRenderer.invoke('easy-note:deepseek-analyze', input),
+  },
+})

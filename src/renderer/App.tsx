@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { ApplicationServices, TranscriptText, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import './app.css'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -100,6 +100,20 @@ function formatTime(seconds: number) {
   return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
 }
 
+type AnalysisPhase = 'idle' | 'reading' | 'analyzing' | 'highlights' | 'note' | 'complete' | 'failed'
+
+const analysisPhaseLabels: ReadonlyArray<{ phase: Exclude<AnalysisPhase, 'idle' | 'failed'>; label: string }> = [
+  { phase: 'reading', label: '读取字幕' },
+  { phase: 'analyzing', label: '分析内容' },
+  { phase: 'highlights', label: '生成看点' },
+  { phase: 'note', label: '生成笔记' },
+]
+
+function noteSections(note: AnalysisResult['note']): VideoNote {
+  if (typeof note !== 'string') return note
+  return { overview: note, keyPoints: [], actionItems: [], summary: note }
+}
+
 function WorkspacePage({ services }: { readonly services: ApplicationServices }) {
   const [videoUrl, setVideoUrl] = useState('')
   const [video, setVideo] = useState<VideoReference | null>(null)
@@ -109,6 +123,10 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
   const [jumpTime, setJumpTime] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('idle')
+  const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
+  const [analysisError, setAnalysisError] = useState('')
+  const [analysisTab, setAnalysisTab] = useState<'highlights' | 'note'>('highlights')
   const playerMountRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -128,6 +146,9 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
     setError('')
     setVideo(null)
     setTranscript(null)
+    setAnalysisResult(null)
+    setAnalysisPhase('idle')
+    setAnalysisError('')
     try {
       const nextVideo = await services.platform.openVideo(url)
       await services.player.load(nextVideo)
@@ -137,7 +158,7 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
       ])
       const nextDuration = playerDuration > 0 ? playerDuration : (nextVideo.duration ?? 0)
       const nextTranscript = services.platform.getTranscript
-        ? await services.platform.getTranscript(nextVideo)
+        ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
         : null
       if (nextTranscript && nextTranscript.cues.length === 0) {
         throw new Error('视频没有可用字幕')
@@ -185,6 +206,63 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
       return
     }
     await seekTo(target)
+  }
+
+  async function analyzeVideo() {
+    if (!video || !transcript || analysisPhase === 'reading' || analysisPhase === 'analyzing' || analysisPhase === 'highlights' || analysisPhase === 'note') return
+    setAnalysisError('')
+    setAnalysisPhase('reading')
+    await Promise.resolve()
+    try {
+      setAnalysisPhase('analyzing')
+      const result = await services.ai.analyze({ video, transcript: transcript.text })
+      setAnalysisPhase('highlights')
+      await Promise.resolve()
+      setAnalysisPhase('note')
+      await Promise.resolve()
+      setAnalysisResult(result)
+      setAnalysisTab('highlights')
+      setAnalysisPhase('complete')
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
+      setAnalysisError(`分析失败：${message}`)
+      setAnalysisPhase('failed')
+    }
+  }
+
+  function analysisInProgress() {
+    return analysisPhase === 'reading' || analysisPhase === 'analyzing' || analysisPhase === 'highlights' || analysisPhase === 'note'
+  }
+
+  function renderAnalysis() {
+    if (!transcript) return <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>等待视频</h3><p>选择带字幕的视频后，可以生成视频看点和视频笔记。</p></div>
+    const note = analysisResult ? noteSections(analysisResult.note) : null
+    return <div className="analysis-panel">
+      <div className="subtitle-language">实际使用字幕：{transcript.language}</div>
+      <button type="button" className="primary-button analysis-button" disabled={analysisInProgress()} onClick={() => { void analyzeVideo() }}>{analysisInProgress() ? '分析中…' : analysisResult ? '重新生成视频笔记' : '生成视频笔记'}</button>
+      <ol className="analysis-stages" aria-label="分析阶段状态">
+        {analysisPhaseLabels.map(({ phase, label }) => {
+          const phaseIndex = analysisPhaseLabels.findIndex((item) => item.phase === phase)
+          const currentIndex = analysisPhaseLabels.findIndex((item) => item.phase === analysisPhase)
+          const complete = analysisPhase === 'complete' || (currentIndex >= 0 && phaseIndex < currentIndex)
+          const active = phase === analysisPhase
+          return <li key={phase} className={complete ? 'complete' : active ? 'active' : ''}>{complete ? '✓' : active ? '…' : '○'} {label}</li>
+        })}
+      </ol>
+      {analysisError && <div className="analysis-error" role="alert">{analysisError}<button type="button" className="player-button" onClick={() => { void analyzeVideo() }}>重试分析</button></div>}
+      {analysisResult && note && <>
+        <div className="analysis-tabs" role="tablist" aria-label="视频分析结果">
+          <button type="button" role="tab" aria-selected={analysisTab === 'highlights'} className={analysisTab === 'highlights' ? 'analysis-tab active' : 'analysis-tab'} onClick={() => setAnalysisTab('highlights')}>视频看点</button>
+          <button type="button" role="tab" aria-selected={analysisTab === 'note'} className={analysisTab === 'note' ? 'analysis-tab active' : 'analysis-tab'} onClick={() => setAnalysisTab('note')}>视频笔记</button>
+        </div>
+        {analysisTab === 'highlights' ? <section aria-label="视频看点结果" className="analysis-result">
+          <h3>视频看点</h3>
+          {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{analysisResult.highlights.slice(0, 10).map((highlight) => <li key={`${highlight.startTime}-${highlight.title}`}><button type="button" className="highlight-item" onClick={() => { void seekTo(highlight.startTime) }}><span className="highlight-time">{formatTime(highlight.startTime)}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
+        </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
+          <h3>视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
+        </section>}
+      </>}
+    </div>
   }
 
   return (
@@ -296,11 +374,7 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
               <h2>AI 助手</h2>
             </div>
           </div>
-          <div className="assistant-empty-state">
-            <span className="assistant-icon" aria-hidden="true">✦</span>
-            <h3>等待视频</h3>
-            <p>选择视频后，AI 助手将在这里提供分析与笔记。</p>
-          </div>
+          {renderAnalysis()}
         </section>
       </div>
       <div className="boundary-list" aria-label="可替换服务边界">

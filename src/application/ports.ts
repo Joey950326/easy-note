@@ -24,9 +24,28 @@ export interface AnalysisInput {
   readonly transcript: string
 }
 
+export interface VideoHighlight {
+  readonly startTime: number
+  readonly title: string
+  readonly description: string
+}
+
+export interface VideoNoteKeyPoint {
+  readonly text: string
+  readonly timestamp?: number
+}
+
+export interface VideoNote {
+  readonly overview: string
+  readonly keyPoints: readonly VideoNoteKeyPoint[]
+  readonly actionItems: readonly string[]
+  readonly summary: string
+}
+
 export interface AnalysisResult {
-  readonly highlights: readonly unknown[]
-  readonly note: string
+  readonly highlights: readonly VideoHighlight[]
+  /** string 保留早期 AI 替身兼容性，生产服务返回结构化视频笔记。 */
+  readonly note: VideoNote | string
 }
 
 /**
@@ -35,7 +54,7 @@ export interface AnalysisResult {
 export interface PlatformBoundary {
   readonly name: string
   openVideo(url: string): Promise<VideoReference>
-  getTranscript?(video: VideoReference): Promise<TranscriptText>
+  getTranscript?(video: VideoReference, languagePreference?: string): Promise<TranscriptText>
 }
 
 export interface WorkspacePersistenceBoundary {

@@ -151,8 +151,14 @@ function captionTracks(playerResponse: unknown): YouTubeCaptionTrack[] {
   })
 }
 
-function chooseCaptionTrack(tracks: readonly YouTubeCaptionTrack[]): YouTubeCaptionTrack | null {
-  return tracks.find((track) => /^zh(?:-|$)/i.test(track.languageCode))
+function chooseCaptionTrack(tracks: readonly YouTubeCaptionTrack[], languagePreference = 'zh-CN'): YouTubeCaptionTrack | null {
+  const matchesPreference = (track: YouTubeCaptionTrack) => {
+    const preferred = languagePreference.toLowerCase().replace('_', '-')
+    const language = track.languageCode.toLowerCase().replace('_', '-')
+    return language === preferred || language.startsWith(`${preferred}-`) || preferred.startsWith(`${language}-`)
+  }
+  return tracks.find(matchesPreference)
+    ?? tracks.find((track) => /^zh(?:-|$)/i.test(track.languageCode))
     ?? tracks.find((track) => /^en(?:-|$)/i.test(track.languageCode))
     ?? tracks[0]
     ?? null
@@ -225,11 +231,11 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     }
   }
 
-  async getTranscript(video: VideoReference): Promise<TranscriptText> {
+  async getTranscript(video: VideoReference, languagePreference = 'zh-CN'): Promise<TranscriptText> {
     const videoId = video.platformVideoId
     if (!videoId) throw new Error('YouTube 视频信息不完整，无法获取字幕')
     const tracks = this.tracks.get(videoId) ?? []
-    const track = chooseCaptionTrack(tracks)
+    const track = chooseCaptionTrack(tracks, languagePreference)
     if (!track) throw new Error('视频没有可用字幕')
 
     const response = await this.fetcher(track.baseUrl)

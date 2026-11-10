@@ -11,10 +11,14 @@ const unavailableAi = {
   analyze: async () => { throw new Error('AI 服务尚未配置') },
 }
 
+const configuredAi = window.easyNote?.ai
+  ? { name: 'DeepSeek 视频分析', analyze: window.easyNote.ai.analyze }
+  : unavailableAi
+
 const services: ApplicationServices = {
   platform: new PublicVideoPlatform(),
   player: new PublicVideoPlayer(),
-  ai: unavailableAi,
+  ai: configuredAi,
   persistence: new LocalStorageWorkspacePersistence(),
 }
 

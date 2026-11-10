@@ -84,6 +84,21 @@ function subtitleUrl(value: string): string {
   return value
 }
 
+function isLanguageMatch(value: string, preference: string): boolean {
+  const normalizedValue = value.toLowerCase().replace('_', '-')
+  const normalizedPreference = preference.toLowerCase().replace('_', '-')
+  return normalizedValue === normalizedPreference || normalizedValue.startsWith(`${normalizedPreference}-`) || normalizedPreference.startsWith(`${normalizedValue}-`)
+}
+
+function chooseSubtitle(items: readonly BilibiliSubtitleItem[], languagePreference = 'zh-CN'): BilibiliSubtitleItem | null {
+  const withUrl = items.filter((item) => item.subtitle_url)
+  return withUrl.find((item) => isLanguageMatch(item.lan ?? '', languagePreference) || isLanguageMatch(item.lan_doc ?? '', languagePreference))
+    ?? withUrl.find((item) => /^(zh|cmn|中文|简体中文|繁體中文)/i.test(`${item.lan ?? ''} ${item.lan_doc ?? ''}`.trim()))
+    ?? withUrl.find((item) => /^(en|英语|英文)/i.test(`${item.lan ?? ''} ${item.lan_doc ?? ''}`.trim()))
+    ?? withUrl[0]
+    ?? null
+}
+
 function subtitleCues(value: unknown): SubtitleCue[] {
   const record = asRecord(value)
   const body = record && Array.isArray(record.body) ? record.body : Array.isArray(value) ? value : []
@@ -137,7 +152,7 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
     }
   }
 
-  async getTranscript(video: VideoReference): Promise<TranscriptText> {
+  async getTranscript(video: VideoReference, languagePreference = 'zh-CN'): Promise<TranscriptText> {
     const videoId = video.platformVideoId
     const cid = video.platformContentId
     if (!videoId || !cid) throw new Error('Bilibili 视频信息不完整，无法获取字幕')
@@ -145,7 +160,7 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
     const subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/v2?${idQuery}&cid=${encodeURIComponent(cid)}`)
     if (!subtitleResponse.ok) throw new Error('Bilibili 字幕加载失败')
     const subtitleData = apiData<BilibiliSubtitleData>(asApiResponse(await subtitleResponse.json()), 'Bilibili 字幕加载失败')
-    const subtitle = subtitleData.subtitle?.list?.find((item) => item.subtitle_url)
+    const subtitle = chooseSubtitle(subtitleData.subtitle?.list ?? [], languagePreference)
     if (!subtitle?.subtitle_url) throw new Error('视频没有可用字幕')
 
     const bodyResponse = await this.fetcher(subtitleUrl(subtitle.subtitle_url))
