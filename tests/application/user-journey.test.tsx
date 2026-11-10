@@ -333,6 +333,164 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('一个值得实践的方法。')).toBeVisible()
   })
 
+  it('设置页展示 Bilibili 和 YouTube 平台绑定状态', () => {
+    render(<EasyNoteApp services={createJourneyServices()} />)
+    loginToWorkspace()
+
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+
+    expect(screen.getByText('Bilibili')).toBeVisible()
+    expect(screen.getByText('YouTube')).toBeVisible()
+    expect(screen.getAllByText('未绑定')).toHaveLength(2)
+  })
+
+  it('可以在应用内打开平台页面、登录并选择视频后自动加载当前工作区', async () => {
+    const calls: string[] = []
+    const services = {
+      ...createJourneyServices(),
+      platformBrowser: {
+        platforms: ['Bilibili', 'YouTube'],
+        open: async (platform: string) => { calls.push(`open:${platform}`) },
+        login: async (platform: string) => { calls.push(`login:${platform}`); return { platform, session: 'opaque-fixture-session' } },
+        selectVideo: async (platform: string) => {
+          calls.push(`select:${platform}`)
+          return { url: 'https://www.bilibili.com/video/BV1selected', title: '浏览选择的视频', platform: 'Bilibili', duration: 120 }
+        },
+        getSession: async () => null,
+        unbind: async () => undefined,
+      },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开 Bilibili' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
+
+    expect(await screen.findByRole('heading', { name: '浏览选择的视频' })).toBeVisible()
+    expect(calls).toEqual(['open:Bilibili', 'login:Bilibili', 'select:Bilibili'])
+  })
+
+  it('未绑定平台账号时仍允许加载公开视频', async () => {
+    render(<EasyNoteApp services={createJourneyServices()} />)
+    loginToWorkspace()
+
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=publicfixture' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('heading', { name: '测试视频' })).toBeVisible()
+  })
+
+  it('平台会话过期时提示重新登录且保留已有工作区数据', async () => {
+    let expired = false
+    const services = {
+      ...createJourneyServices(),
+      platformBrowser: {
+        platforms: ['Bilibili', 'YouTube'],
+        open: async () => undefined,
+        login: async () => ({ platform: 'Bilibili', session: 'opaque-fixture-session' }),
+        selectVideo: async () => {
+          if (expired) throw new Error('平台会话已过期，请重新登录 Bilibili')
+          return { url: 'https://www.bilibili.com/video/BV1selected', title: '已有工作区视频', platform: 'Bilibili', duration: 120 }
+        },
+        getSession: async () => expired ? { platform: 'Bilibili', session: 'expired-fixture-session', expired: true } : null,
+        unbind: async () => undefined,
+      },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/video/existing-workspace' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '测试视频' })).toBeVisible()
+
+    expired = true
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('平台会话已过期，请重新登录 Bilibili')
+    fireEvent.click(screen.getByRole('button', { name: '工作区' }))
+    expect(screen.getByRole('heading', { name: '测试视频' })).toBeVisible()
+  })
+
+  it('平台会话跨应用重启保留绑定状态', async () => {
+    const sessions: Record<string, unknown> = {}
+    const services = {
+      ...createJourneyServices(),
+      platformBrowser: {
+        platforms: ['Bilibili', 'YouTube'],
+        open: async () => undefined,
+        login: async () => { const session = { platform: 'Bilibili', session: 'opaque-restart-session' }; sessions.Bilibili = session; return session },
+        selectVideo: async () => ({ url: 'https://www.bilibili.com/video/BV1selected', title: '重启视频', platform: 'Bilibili' }),
+        getSession: async () => null,
+        unbind: async () => undefined,
+      },
+    } as ApplicationServices
+
+    const firstRender = render(<EasyNoteApp services={services} />)
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByLabelText('记住登录状态'))
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
+    await waitFor(() => expect(localStorage.getItem('easy-note.platform-sessions')).toContain('opaque-restart-session'))
+    firstRender.unmount()
+
+    render(<EasyNoteApp services={services} />)
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(await screen.findByText('已绑定')).toBeVisible()
+    expect(JSON.stringify(localStorage)).not.toContain('password')
+  })
+
+  it('解除绑定删除平台会话但不要求删除当前工作区', async () => {
+    const sessions: Record<string, unknown> = { Bilibili: { platform: 'Bilibili', session: 'opaque-fixture-session' } }
+    const services = {
+      ...createJourneyServices(),
+      platformBrowser: {
+        platforms: ['Bilibili', 'YouTube'],
+        open: async () => undefined,
+        login: async () => sessions.Bilibili,
+        selectVideo: async () => ({ url: 'https://www.bilibili.com/video/BV1selected', title: '绑定视频', platform: 'Bilibili', duration: 120 }),
+        getSession: async (platform: string) => sessions[platform] ?? null,
+        unbind: async (platform: string) => { delete sessions[platform] },
+      },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(await screen.findByText('已绑定')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '解除 Bilibili 绑定' }))
+
+    await waitFor(() => expect(screen.getByText('未绑定')).toBeVisible())
+    expect(sessions.Bilibili).toBeUndefined()
+  })
+
+  it('平台会话保存为不含明文密码的可替换会话状态', async () => {
+    const services = {
+      ...createJourneyServices(),
+      platformBrowser: {
+        platforms: ['Bilibili', 'YouTube'],
+        open: async () => undefined,
+        login: async () => ({ platform: 'Bilibili', session: 'opaque-fixture-session' }),
+        selectVideo: async () => ({ url: 'https://www.bilibili.com/video/BV1selected', title: '安全测试视频', platform: 'Bilibili' }),
+        getSession: async () => null,
+        unbind: async () => undefined,
+      },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
+
+    const serialized = JSON.stringify(localStorage)
+    expect(serialized).not.toContain('password')
+    expect(serialized).not.toContain('123456')
+  })
+
   it('Bilibili 视频没有字幕时显示明确提示且不进入保存边界', async () => {
     let saveCount = 0
     const services = createJourneyServices()

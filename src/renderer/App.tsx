@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import type { AnalysisResult, ApplicationServices, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import { ElectronPlatformSessionStore, LocalStoragePlatformSessionStore } from '../application/persistence'
 import './app.css'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -14,7 +15,10 @@ interface LocalSession {
   readonly username: string
 }
 
-type AppPage = 'workspace' | 'settings'
+type AppPage = 'workspace' | 'browse' | 'settings'
+
+const supportedPlatforms: readonly SupportedPlatform[] = ['Bilibili', 'YouTube']
+type PlatformStatus = 'unbound' | 'bound' | 'expired'
 
 function loadRememberedSession(): LocalSession | null {
   try {
@@ -114,9 +118,9 @@ function noteSections(note: AnalysisResult['note']): VideoNote {
   return { overview: note, keyPoints: [], actionItems: [], summary: note }
 }
 
-function WorkspacePage({ services }: { readonly services: ApplicationServices }) {
-  const [videoUrl, setVideoUrl] = useState('')
-  const [video, setVideo] = useState<VideoReference | null>(null)
+function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }: { readonly services: ApplicationServices; readonly selectedVideo: VideoReference | null; readonly initialVideo: VideoReference | null; readonly onVideoLoaded: (video: VideoReference) => void }) {
+  const [videoUrl, setVideoUrl] = useState(initialVideo?.url ?? '')
+  const [video, setVideo] = useState<VideoReference | null>(initialVideo)
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
   const [duration, setDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
@@ -134,14 +138,7 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
     return services.player.mount(playerMountRef.current)
   }, [services.player, video])
 
-  async function loadVideo(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const url = videoUrl.trim()
-    if (!url) {
-      setError('请输入视频 URL')
-      return
-    }
-
+  async function loadVideoReference(nextVideo: VideoReference) {
     setLoading(true)
     setError('')
     setVideo(null)
@@ -150,7 +147,6 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
     setAnalysisPhase('idle')
     setAnalysisError('')
     try {
-      const nextVideo = await services.platform.openVideo(url)
       await services.player.load(nextVideo)
       const [playerDuration, nextCurrentTime] = await Promise.all([
         services.player.duration(),
@@ -160,24 +156,39 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
       const nextTranscript = services.platform.getTranscript
         ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN')
         : null
-      if (nextTranscript && nextTranscript.cues.length === 0) {
-        throw new Error('视频没有可用字幕')
-      }
-      if (nextTranscript && !nextTranscript.text.trim()) {
-        throw new Error('视频没有可用字幕')
-      }
+      if (nextTranscript && nextTranscript.cues.length === 0) throw new Error('视频没有可用字幕')
+      if (nextTranscript && !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
       setVideo(nextVideo)
+      onVideoLoaded(nextVideo)
+      setVideoUrl(nextVideo.url)
       setTranscript(nextTranscript)
       setDuration(Math.max(0, nextDuration))
       setCurrentTime(Math.max(0, nextCurrentTime))
-      if (nextTranscript && services.persistence) {
-        await services.persistence.saveWorkspace(nextVideo, nextTranscript)
-      }
+      if (nextTranscript && services.persistence) await services.persistence.saveWorkspace(nextVideo, nextTranscript)
     } catch (cause) {
       const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
       setError(message)
     } finally {
       setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    if (selectedVideo) void loadVideoReference(selectedVideo)
+  }, [selectedVideo])
+
+  async function loadVideo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const url = videoUrl.trim()
+    if (!url) {
+      setError('请输入视频 URL')
+      return
+    }
+    try {
+      const nextVideo = await services.platform.openVideo(url)
+      await loadVideoReference(nextVideo)
+    } catch (cause) {
+      setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
     }
   }
 
@@ -386,18 +397,129 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
   )
 }
 
-function SettingsPage({ username }: { readonly username: string }) {
-  return (
-    <section className="settings-page" aria-label="设置页面">
-      <p className="section-kicker">应用设置</p>
-      <h2>设置</h2>
-      <div className="settings-placeholder">
-        <h3>账户信息</h3>
-        <p>当前本地用户：{username}</p>
-        <p>设置页面暂未提供更多配置。</p>
+function sessionStoreFor(services: ApplicationServices) {
+  if (services.platformSessionStore) return services.platformSessionStore
+  if (window.easyNote?.platformSession) return new ElectronPlatformSessionStore(window.easyNote.platformSession)
+  return new LocalStoragePlatformSessionStore()
+}
+
+async function readPlatformSession(services: ApplicationServices, platform: SupportedPlatform): Promise<PlatformSession | null> {
+  const browserSession = services.platformBrowser ? await services.platformBrowser.getSession(platform) : null
+  return browserSession ?? await sessionStoreFor(services).get(platform)
+}
+
+function platformStatus(session: PlatformSession | null): PlatformStatus {
+  if (!session) return 'unbound'
+  if (session.expired || (session.expiresAt !== undefined && session.expiresAt <= Date.now())) return 'expired'
+  return 'bound'
+}
+
+function statusLabel(status: PlatformStatus) {
+  return status === 'bound' ? '已绑定' : status === 'expired' ? '会话已过期' : '未绑定'
+}
+
+function PlatformBrowsePage({ services, onSelectedVideo }: {
+  readonly services: ApplicationServices
+  readonly onSelectedVideo: (video: VideoReference) => void
+}) {
+  const browser = services.platformBrowser
+  const [statuses, setStatuses] = useState<Record<SupportedPlatform, PlatformStatus>>({ Bilibili: 'unbound', YouTube: 'unbound' })
+  const [error, setError] = useState('')
+
+  async function refreshStatuses() {
+    const next = await Promise.all(supportedPlatforms.map(async (platform) => [platform, platformStatus(await readPlatformSession(services, platform))] as const))
+    setStatuses(Object.fromEntries(next) as Record<SupportedPlatform, PlatformStatus>)
+  }
+
+  useEffect(() => { void refreshStatuses() }, [services.platformBrowser, services.platformSessionStore])
+
+  async function open(platform: SupportedPlatform) {
+    if (!browser) return setError('平台浏览适配器尚未配置')
+    try { setError(''); await browser.open(platform) } catch (cause) { setError(cause instanceof Error ? cause.message : '平台页面打开失败') }
+  }
+
+  async function login(platform: SupportedPlatform) {
+    if (!browser) return setError('平台浏览适配器尚未配置')
+    try {
+      setError('')
+      const session = await browser.login(platform)
+      await sessionStoreFor(services).save(session)
+      await refreshStatuses()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '平台登录失败') }
+  }
+
+  async function select(platform: SupportedPlatform) {
+    if (!browser) return setError('平台浏览适配器尚未配置')
+    try {
+      setError('')
+      const session = await readPlatformSession(services, platform)
+      if (session?.expired || (session?.expiresAt !== undefined && session.expiresAt <= Date.now())) {
+        setStatuses((current) => ({ ...current, [platform]: 'expired' }))
+      }
+      const video = await browser.selectVideo(platform)
+      onSelectedVideo(video)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '平台视频选择失败')
+      await refreshStatuses()
+    }
+  }
+
+  return <section className="settings-page platform-browser-page" aria-label="平台浏览页面">
+    <p className="section-kicker">应用内视频浏览</p>
+    <h2>平台浏览</h2>
+    <p className="browser-intro">在平台页面完成登录或发现视频，再将选中的视频加载到当前工作区。</p>
+    {error && <p className="video-error" role="alert">{error}</p>}
+    <div className="platform-card-list">
+      {supportedPlatforms.map((platform) => <article className="platform-card" key={platform}>
+        <div><h3>{platform}</h3><p>绑定状态：{statusLabel(statuses[platform])}</p></div>
+        <div className="platform-actions">
+          <button type="button" className="player-button" onClick={() => { void open(platform) }}>打开 {platform}</button>
+          <button type="button" className="player-button" onClick={() => { void login(platform) }}>登录 {platform}</button>
+          <button type="button" className="primary-button" onClick={() => { void select(platform) }}>选择 {platform} 视频</button>
+        </div>
+      </article>)}
+    </div>
+  </section>
+}
+
+function SettingsPage({ username, services }: { readonly username: string; readonly services: ApplicationServices }) {
+  const browser = services.platformBrowser
+  const [statuses, setStatuses] = useState<Record<SupportedPlatform, PlatformStatus>>({ Bilibili: 'unbound', YouTube: 'unbound' })
+  const [error, setError] = useState('')
+
+  async function refreshStatuses() {
+    const next = await Promise.all(supportedPlatforms.map(async (platform) => [platform, platformStatus(await readPlatformSession(services, platform))] as const))
+    setStatuses(Object.fromEntries(next) as Record<SupportedPlatform, PlatformStatus>)
+  }
+
+  useEffect(() => { void refreshStatuses() }, [services.platformBrowser, services.platformSessionStore])
+
+  async function unbind(platform: SupportedPlatform) {
+    try {
+      setError('')
+      if (browser) await browser.unbind(platform)
+      await sessionStoreFor(services).remove(platform)
+      await refreshStatuses()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '解除平台绑定失败') }
+  }
+
+  return <section className="settings-page" aria-label="设置页面">
+    <p className="section-kicker">应用设置</p>
+    <h2>设置</h2>
+    {error && <p className="video-error" role="alert">{error}</p>}
+    <div className="settings-placeholder">
+      <h3>账户信息</h3>
+      <p>当前本地用户：{username}</p>
+      <p>设置页面暂未提供更多配置。</p>
+      <h3>平台绑定</h3>
+      <div className="settings-platform-list">
+        {supportedPlatforms.map((platform) => <div className="settings-platform-row" key={platform}>
+          <span>{platform}</span><span>{statusLabel(statuses[platform])}</span>
+          {statuses[platform] !== 'unbound' && <button type="button" className="player-button" onClick={() => { void unbind(platform) }}>解除 {platform} 绑定</button>}
+        </div>)}
       </div>
-    </section>
-  )
+    </div>
+  </section>
 }
 
 function Sidebar({ page, onPageChange, username }: {
@@ -424,6 +546,15 @@ function Sidebar({ page, onPageChange, username }: {
         </button>
         <button
           type="button"
+          className={`nav-item ${page === 'browse' ? 'active' : ''}`}
+          aria-current={page === 'browse' ? 'page' : undefined}
+          onClick={() => onPageChange('browse')}
+        >
+          <span aria-hidden="true">◉</span>
+          平台浏览
+        </button>
+        <button
+          type="button"
           className={`nav-item ${page === 'settings' ? 'active' : ''}`}
           aria-current={page === 'settings' ? 'page' : undefined}
           onClick={() => onPageChange('settings')}
@@ -443,6 +574,8 @@ function Sidebar({ page, onPageChange, username }: {
 export function EasyNoteApp({ services }: EasyNoteAppProps) {
   const [session, setSession] = useState<LocalSession | null>(() => loadRememberedSession())
   const [page, setPage] = useState<AppPage>('workspace')
+  const [selectedVideo, setSelectedVideo] = useState<VideoReference | null>(null)
+  const [workspaceVideo, setWorkspaceVideo] = useState<VideoReference | null>(null)
 
   function login(username: string, password: string, remember: boolean) {
     if (username !== defaultUsername || password !== defaultPassword) return false
@@ -482,7 +615,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
       <div className="workspace-layout">
         <Sidebar page={page} onPageChange={setPage} username={session.username} />
         <div className="page-content">
-          {page === 'workspace' ? <WorkspacePage services={services} /> : <SettingsPage username={session.username} />}
+          {page === 'workspace' ? <WorkspacePage services={services} selectedVideo={selectedVideo} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} /> : page === 'browse' ? <PlatformBrowsePage services={services} onSelectedVideo={(video) => { setSelectedVideo(video); setPage('workspace') }} /> : <SettingsPage username={session.username} services={services} />}
         </div>
       </div>
     </main>
