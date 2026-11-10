@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from 'react'
-import type { ApplicationServices, VideoReference } from '../application/ports'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import type { ApplicationServices, TranscriptText, VideoReference } from '../application/ports'
 import './app.css'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -103,11 +103,18 @@ function formatTime(seconds: number) {
 function WorkspacePage({ services }: { readonly services: ApplicationServices }) {
   const [videoUrl, setVideoUrl] = useState('')
   const [video, setVideo] = useState<VideoReference | null>(null)
+  const [transcript, setTranscript] = useState<TranscriptText | null>(null)
   const [duration, setDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [jumpTime, setJumpTime] = useState('')
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const playerMountRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!playerMountRef.current || !services.player.mount) return
+    return services.player.mount(playerMountRef.current)
+  }, [services.player, video])
 
   async function loadVideo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -120,16 +127,31 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
     setLoading(true)
     setError('')
     setVideo(null)
+    setTranscript(null)
     try {
       const nextVideo = await services.platform.openVideo(url)
       await services.player.load(nextVideo)
-      const [nextDuration, nextCurrentTime] = await Promise.all([
+      const [playerDuration, nextCurrentTime] = await Promise.all([
         services.player.duration(),
         services.player.currentTime(),
       ])
+      const nextDuration = playerDuration > 0 ? playerDuration : (nextVideo.duration ?? 0)
+      const nextTranscript = services.platform.getTranscript
+        ? await services.platform.getTranscript(nextVideo)
+        : null
+      if (nextTranscript && nextTranscript.cues.length === 0) {
+        throw new Error('视频没有可用字幕')
+      }
+      if (nextTranscript && !nextTranscript.text.trim()) {
+        throw new Error('视频没有可用字幕')
+      }
       setVideo(nextVideo)
+      setTranscript(nextTranscript)
       setDuration(Math.max(0, nextDuration))
       setCurrentTime(Math.max(0, nextCurrentTime))
+      if (nextTranscript && services.persistence) {
+        await services.persistence.saveWorkspace(nextVideo, nextTranscript)
+      }
     } catch (cause) {
       const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
       setError(message)
@@ -198,7 +220,30 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
                 <p>来源：{video.platform}</p>
                 <p>时长：{formatTime(duration)}</p>
               </div>
+              {transcript && (
+                <section className="transcript-panel" aria-label="字幕文本">
+                  <div className="transcript-heading">
+                    <h4>字幕文本</h4>
+                    <span>字幕语言：{transcript.language}</span>
+                  </div>
+                  <ol className="transcript-cues">
+                    {transcript.cues.map((cue) => (
+                      <li key={`${cue.startTime}-${cue.endTime}-${cue.text}`}>
+                        <button
+                          type="button"
+                          className="transcript-cue"
+                          onClick={() => { void seekTo(cue.startTime) }}
+                        >
+                          <span>{formatTime(cue.startTime)}</span>
+                          <span>{cue.text}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
               <div className="controlled-player" aria-label="受控播放器">
+                <div ref={playerMountRef} className="player-video-surface" aria-label="视频播放画面" />
                 <div className="player-time">
                   <span>当前时间：{formatTime(currentTime)}</span>
                   <span>总时长：{formatTime(duration)}</span>

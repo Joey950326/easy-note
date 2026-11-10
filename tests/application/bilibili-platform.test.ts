@@ -1,0 +1,81 @@
+import { describe, expect, it } from 'vitest'
+import { BilibiliPublicPlatform, extractBilibiliVideoId, isBilibiliVideoUrl } from '../../src/platform/bilibili'
+import { BilibiliPublicPlayer } from '../../src/platform/bilibili-player'
+
+function jsonResponse(value: unknown, ok = true): Response {
+  return new Response(JSON.stringify(value), { status: ok ? 200 : 502, headers: { 'content-type': 'application/json' } })
+}
+
+describe('Bilibili 公共视频平台边界', () => {
+  it('识别 BV、av 视频链接并拒绝其他平台', () => {
+    expect(extractBilibiliVideoId('https://www.bilibili.com/video/BV1fixture')).toBe('BV1fixture')
+    expect(extractBilibiliVideoId('https://www.bilibili.com/video/av12345')).toBe('av12345')
+    expect(isBilibiliVideoUrl('https://b23.tv/abc123')).toBe(true)
+    expect(extractBilibiliVideoId('https://www.youtube.com/watch?v=abc')).toBeNull()
+    expect(isBilibiliVideoUrl('not a url')).toBe(false)
+  })
+
+  it('通过公共接口加载元数据和带时间信息的字幕 fixture', async () => {
+    const platform = new BilibiliPublicPlatform({
+      apiBaseUrl: 'https://fixture.bilibili.test',
+      fetch: async (input) => {
+        if (input.includes('/x/web-interface/view')) {
+          return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '公共视频 Fixture', duration: 125 } })
+        }
+        if (input.includes('/x/player/v2')) {
+          return jsonResponse({ code: 0, data: { subtitle: { list: [{ lan: 'zh-CN', lan_doc: '中文', subtitle_url: '/subtitle.json' }] } } })
+        }
+        return jsonResponse({ body: [
+          { from: 0, to: 4, content: '第一句' },
+          { from: 4, to: 9, content: '第二句' },
+        ] })
+      },
+    })
+
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+    const transcript = await platform.getTranscript(video)
+
+    expect(video).toMatchObject({ title: '公共视频 Fixture', platform: 'Bilibili', duration: 125, platformVideoId: 'BV1fixture', platformContentId: '42' })
+    expect(transcript).toEqual({
+      language: '中文',
+      text: '第一句\n第二句',
+      cues: [
+        { startTime: 0, endTime: 4, text: '第一句' },
+        { startTime: 4, endTime: 9, text: '第二句' },
+      ],
+    })
+  })
+
+  it('公共视频没有字幕时返回明确错误', async () => {
+    const platform = new BilibiliPublicPlatform({
+      fetch: async (input) => input.includes('/x/web-interface/view')
+        ? jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '无字幕 Fixture', duration: 60 } })
+        : jsonResponse({ code: 0, data: { subtitle: { list: [] } } }),
+    })
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+
+    await expect(platform.getTranscript(video)).rejects.toThrow('视频没有可用字幕')
+  })
+
+  it('受控播放器通过公共播放地址驱动媒体元素', async () => {
+    const media = {
+      src: '', currentTime: 0, duration: 125,
+      load: () => undefined,
+      play: async () => undefined,
+      pause: () => undefined,
+    }
+    let requestedUrl = ''
+    const player = new BilibiliPublicPlayer({
+      mediaElement: media,
+      fetch: async (input) => {
+        requestedUrl = input
+        return jsonResponse({ code: 0, data: { durl: [{ url: 'https://video.example/stream.m4s' }] } })
+      },
+    })
+    await player.load({ url: 'https://www.bilibili.com/video/BV1fixture', title: '视频', platform: 'Bilibili', platformVideoId: 'BV1fixture', platformContentId: '42' })
+
+    expect(requestedUrl).toContain('/x/player/playurl')
+    expect(media.src).toBe('https://video.example/stream.m4s')
+    expect(await player.duration()).toBe(125)
+  })
+})

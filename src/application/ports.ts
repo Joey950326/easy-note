@@ -2,6 +2,21 @@ export interface VideoReference {
   readonly url: string
   readonly title: string
   readonly platform: string
+  readonly duration?: number
+  readonly platformVideoId?: string
+  readonly platformContentId?: string
+}
+
+export interface SubtitleCue {
+  readonly startTime: number
+  readonly endTime: number
+  readonly text: string
+}
+
+export interface TranscriptText {
+  readonly language: string
+  readonly text: string
+  readonly cues: readonly SubtitleCue[]
 }
 
 export interface AnalysisInput {
@@ -20,6 +35,11 @@ export interface AnalysisResult {
 export interface PlatformBoundary {
   readonly name: string
   openVideo(url: string): Promise<VideoReference>
+  getTranscript?(video: VideoReference): Promise<TranscriptText>
+}
+
+export interface WorkspacePersistenceBoundary {
+  saveWorkspace(video: VideoReference, transcript: TranscriptText): Promise<void>
 }
 
 export interface PlayerBoundary {
@@ -30,6 +50,7 @@ export interface PlayerBoundary {
   seek(seconds: number): Promise<void>
   currentTime(): Promise<number>
   duration(): Promise<number>
+  mount?(container: HTMLElement): () => void
 }
 
 export interface AiServiceBoundary {
@@ -41,4 +62,5 @@ export interface ApplicationServices {
   readonly platform: PlatformBoundary
   readonly player: PlayerBoundary
   readonly ai: AiServiceBoundary
+  persistence?: WorkspacePersistenceBoundary
 }

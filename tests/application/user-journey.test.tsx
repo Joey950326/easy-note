@@ -201,4 +201,64 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('不支持的视频 URL')
     expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
   })
+
+  it('加载 Bilibili 视频后显示带时间信息的字幕并交给本地保存边界', async () => {
+    const saved: Array<{ video: string; transcript: string }> = []
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({
+      url,
+      title: 'Bilibili 测试视频',
+      platform: 'Bilibili',
+      duration: 125,
+    })
+    services.platform.getTranscript = async () => ({
+      language: '中文',
+      text: '第一段字幕\\n第二段字幕',
+      cues: [
+        { startTime: 0, endTime: 4, text: '第一段字幕' },
+        { startTime: 4, endTime: 9, text: '第二段字幕' },
+      ],
+    })
+    services.persistence = {
+      saveWorkspace: async (video, transcript) => {
+        saved.push({ video: video.title, transcript: transcript.text })
+      },
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://www.bilibili.com/video/BV1fixture' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('heading', { name: 'Bilibili 测试视频' })).toBeVisible()
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
+    expect(screen.getByRole('button', { name: /00:00第一段字幕/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /00:04第二段字幕/ })).toBeVisible()
+    await waitFor(() => expect(saved).toEqual([{ video: 'Bilibili 测试视频', transcript: '第一段字幕\\n第二段字幕' }]))
+  })
+
+  it('Bilibili 视频没有字幕时显示明确提示且不进入保存边界', async () => {
+    let saveCount = 0
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '无字幕视频', platform: 'Bilibili', duration: 60 })
+    services.platform.getTranscript = async () => {
+      throw new Error('视频没有可用字幕')
+    }
+    services.persistence = {
+      saveWorkspace: async () => { saveCount += 1 },
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://www.bilibili.com/video/BV1nosubtitle' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('视频没有可用字幕')
+    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+    expect(saveCount).toBe(0)
+  })
 })
