@@ -1,0 +1,28 @@
+:root {
+  color: #1c2530;
+  background: #f4f7fa;
+  font-family: Inter, "Microsoft YaHei", sans-serif;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; min-width: 1280px; min-height: 800px; }
+
+.app-shell { min-height: 100vh; padding: 28px 36px; }
+
+.app-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 28px; }
+.eyebrow, .sidebar-label { margin: 0 0 8px; color: #718096; font-size: 13px; letter-spacing: .08em; }
+h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
+.status-badge { padding: 8px 14px; border: 1px solid #b5dfc5; border-radius: 999px; color: #187343; background: #ecfaf1; font-size: 13px; }
+.workspace-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 690px; gap: 20px; }
+.sidebar { padding: 22px 14px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
+.nav-item { display: block; margin: 4px 0; padding: 12px 14px; border-radius: 10px; color: #526170; text-decoration: none; }
+.nav-item.active { color: #145ec4; background: #edf5ff; font-weight: 600; }
+.workspace { display: flex; flex-direction: column; gap: 16px; padding: 28px; border: 1px solid #e1e8ef; border-radius: 16px; background: white; }
+.workspace-placeholder { display: grid; flex: 1; place-items: center; align-content: center; min-height: 500px; border: 1px dashed #cbd7e3; border-radius: 12px; background: #fbfcfe; text-align: center; }
+.placeholder-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 50%; color: white; background: #3178d5; }
+h2 { margin: 0 0 8px; font-size: 22px; }
+.workspace-placeholder p { margin: 0; color: #718096; }
+.boundary-list { display: flex; gap: 12px; flex-wrap: wrap; color: #607083; font-size: 12px; }
+.boundary-list span { padding: 7px 10px; border-radius: 6px; background: #f1f4f7; }

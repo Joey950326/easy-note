@@ -1,0 +1,41 @@
+{
+  "name": "easy-note",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "author": "Easy Note",
+  "description": "Easy Note 桌面视频笔记工作区",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
+    "test": "vitest",
+    "build": "tsc --noEmit && vite build",
+    "build:electron": "npm run build && electron-builder --dir"
+  },
+  "dependencies": {
+    "react": "latest",
+    "react-dom": "latest"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "latest",
+    "@testing-library/react": "latest",
+    "@types/node": "latest",
+    "@types/react": "latest",
+    "@types/react-dom": "latest",
+    "@vitejs/plugin-react": "latest",
+    "concurrently": "latest",
+    "cross-env": "latest",
+    "electron": "latest",
+    "electron-builder": "latest",
+    "jsdom": "latest",
+    "typescript": "latest",
+    "vite": "latest",
+    "vitest": "latest",
+    "wait-on": "latest"
+  },
+  "build": {
+    "appId": "com.easynote.app",
+    "productName": "Easy Note",
+    "files": ["dist/**/*", "electron/**/*"]
+  }
+}

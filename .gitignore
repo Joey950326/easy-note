@@ -1,2 +1,5 @@
 .env
 .pi/
+node_modules/
+dist/
+out/
