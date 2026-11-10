@@ -57,9 +57,26 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
 .video-empty-state p, .assistant-empty-state p { max-width: 340px; margin: 0; color: #718096; line-height: 1.6; }
 .placeholder-icon, .assistant-icon { display: grid; place-items: center; width: 56px; height: 56px; margin-bottom: 16px; border-radius: 50%; color: white; background: #3178d5; }
 .assistant-icon { color: #3178d5; background: #eaf3ff; font-size: 24px; }
-.video-url-field { display: grid; width: min(100%, 430px); gap: 7px; margin-top: 28px; color: #526170; font-size: 13px; font-weight: 600; text-align: left; }
+.video-load-form { display: flex; align-items: flex-end; gap: 10px; }
+.video-url-field { display: grid; flex: 1; gap: 7px; color: #526170; font-size: 13px; font-weight: 600; text-align: left; }
 .video-url-field input { width: 100%; padding: 11px 12px; border: 1px solid #cbd7e3; border-radius: 8px; color: #1c2530; background: white; font: inherit; font-weight: 400; }
 .video-url-field input::placeholder { color: #9aa8b7; }
+.video-load-form .primary-button { white-space: nowrap; }
+.video-load-form .primary-button:disabled { cursor: wait; opacity: .65; }
+.video-error { margin: 14px 0 0; color: #b42318; font-size: 14px; }
+.current-video { display: grid; gap: 20px; margin-top: 22px; padding: 20px; border: 1px solid #dce8f5; border-radius: 12px; background: white; }
+.video-metadata h3 { margin: 0 0 10px; font-size: 20px; }
+.video-metadata p { margin: 5px 0; color: #607083; font-size: 14px; }
+.controlled-player { display: grid; gap: 14px; padding: 16px; border-radius: 10px; background: #f4f7fa; }
+.player-time { display: flex; justify-content: space-between; color: #526170; font-size: 13px; }
+.progress-field { display: grid; gap: 7px; color: #526170; font-size: 13px; }
+.progress-field input { width: 100%; accent-color: #3178d5; }
+.player-controls { display: flex; gap: 8px; }
+.player-button { padding: 8px 14px; border: 1px solid #cbd7e3; border-radius: 8px; color: #245c9e; background: white; font: inherit; cursor: pointer; }
+.player-button:hover { background: #edf5ff; }
+.jump-form { display: flex; align-items: flex-end; gap: 8px; }
+.jump-form label { display: grid; flex: 1; gap: 7px; color: #526170; font-size: 13px; }
+.jump-form input { width: 100%; padding: 8px 10px; border: 1px solid #cbd7e3; border-radius: 8px; font: inherit; }
 .boundary-list { display: flex; gap: 12px; flex-wrap: wrap; color: #607083; font-size: 12px; }
 .boundary-list span { padding: 7px 10px; border-radius: 6px; background: #f1f4f7; }
 .settings-page { min-height: 690px; background: white; }

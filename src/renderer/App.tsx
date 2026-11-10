@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import type { ApplicationServices } from '../application/ports'
+import type { ApplicationServices, VideoReference } from '../application/ports'
 import './app.css'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -93,7 +93,78 @@ function LoginPage({ onLogin }: { readonly onLogin: (username: string, password:
   )
 }
 
+function formatTime(seconds: number) {
+  const safeSeconds = Math.max(0, Math.floor(seconds))
+  const minutes = Math.floor(safeSeconds / 60)
+  const remainder = safeSeconds % 60
+  return `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`
+}
+
 function WorkspacePage({ services }: { readonly services: ApplicationServices }) {
+  const [videoUrl, setVideoUrl] = useState('')
+  const [video, setVideo] = useState<VideoReference | null>(null)
+  const [duration, setDuration] = useState(0)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [jumpTime, setJumpTime] = useState('')
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+
+  async function loadVideo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const url = videoUrl.trim()
+    if (!url) {
+      setError('请输入视频 URL')
+      return
+    }
+
+    setLoading(true)
+    setError('')
+    setVideo(null)
+    try {
+      const nextVideo = await services.platform.openVideo(url)
+      await services.player.load(nextVideo)
+      const [nextDuration, nextCurrentTime] = await Promise.all([
+        services.player.duration(),
+        services.player.currentTime(),
+      ])
+      setVideo(nextVideo)
+      setDuration(Math.max(0, nextDuration))
+      setCurrentTime(Math.max(0, nextCurrentTime))
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
+      setError(message)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function runPlayerAction(action: () => Promise<void>) {
+    try {
+      setError('')
+      await action()
+      setCurrentTime(Math.max(0, await services.player.currentTime()))
+    } catch (cause) {
+      const message = cause instanceof Error && cause.message ? cause.message : '播放器操作失败'
+      setError(message)
+    }
+  }
+
+  async function seekTo(seconds: number) {
+    const target = duration > 0 ? Math.min(Math.max(0, seconds), duration) : Math.max(0, seconds)
+    await runPlayerAction(async () => services.player.seek(target))
+    setJumpTime(String(target))
+  }
+
+  async function jumpToTime(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const target = Number(jumpTime)
+    if (!Number.isFinite(target)) {
+      setError('请输入有效的跳转时间')
+      return
+    }
+    await seekTo(target)
+  }
+
   return (
     <section className="workspace" aria-label="视频工作区">
       <div className="workspace-grid">
@@ -103,17 +174,74 @@ function WorkspacePage({ services }: { readonly services: ApplicationServices })
               <p className="section-kicker">当前工作区</p>
               <h2>视频区域</h2>
             </div>
-            <span className="empty-state-badge">空工作区</span>
+            <span className="empty-state-badge">{video ? '当前视频' : '空工作区'}</span>
           </div>
-          <div className="video-empty-state">
-            <span className="placeholder-icon" aria-hidden="true">▶</span>
-            <h3>准备开始</h3>
-            <p>粘贴视频链接，开始创建你的学习工作区。</p>
+          <form className="video-load-form" onSubmit={loadVideo}>
             <label className="video-url-field">
               视频 URL
-              <input type="url" placeholder="粘贴 Bilibili 或 YouTube 视频链接" />
+              <input
+                type="url"
+                placeholder="粘贴 Bilibili 或 YouTube 视频链接"
+                value={videoUrl}
+                onChange={(event) => setVideoUrl(event.target.value)}
+              />
             </label>
-          </div>
+            <button type="submit" className="primary-button" disabled={loading}>
+              {loading ? '加载中…' : '加载视频'}
+            </button>
+          </form>
+          {error && <p className="video-error" role="alert">{error}</p>}
+          {video ? (
+            <section className="current-video" aria-label="当前视频">
+              <div className="video-metadata">
+                <h3>{video.title}</h3>
+                <p>来源：{video.platform}</p>
+                <p>时长：{formatTime(duration)}</p>
+              </div>
+              <div className="controlled-player" aria-label="受控播放器">
+                <div className="player-time">
+                  <span>当前时间：{formatTime(currentTime)}</span>
+                  <span>总时长：{formatTime(duration)}</span>
+                </div>
+                <label className="progress-field">
+                  播放进度
+                  <input
+                    type="range"
+                    min="0"
+                    max={duration}
+                    step="1"
+                    value={Math.min(currentTime, duration)}
+                    aria-label="播放进度"
+                    onChange={(event) => { void seekTo(Number(event.target.value)) }}
+                  />
+                </label>
+                <div className="player-controls">
+                  <button type="button" className="player-button" onClick={() => { void runPlayerAction(() => services.player.play()) }}>播放</button>
+                  <button type="button" className="player-button" onClick={() => { void runPlayerAction(() => services.player.pause()) }}>暂停</button>
+                </div>
+                <form className="jump-form" onSubmit={jumpToTime}>
+                  <label>
+                    跳转时间（秒）
+                    <input
+                      type="number"
+                      min="0"
+                      max={duration}
+                      step="1"
+                      value={jumpTime}
+                      onChange={(event) => setJumpTime(event.target.value)}
+                    />
+                  </label>
+                  <button type="submit" className="player-button">跳转</button>
+                </form>
+              </div>
+            </section>
+          ) : (
+            <div className="video-empty-state">
+              <span className="placeholder-icon" aria-hidden="true">▶</span>
+              <h3>准备开始</h3>
+              <p>粘贴视频链接，开始创建你的学习工作区。</p>
+            </div>
+          )}
         </section>
 
         <section className="assistant-area" aria-label="AI 助手区域">

@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
@@ -11,10 +11,12 @@ function createJourneyServices(): ApplicationServices {
     },
     player: {
       name: '测试播放器边界',
+      load: async () => undefined,
       play: async () => undefined,
       pause: async () => undefined,
       seek: async () => undefined,
       currentTime: async () => 0,
+      duration: async () => 0,
     },
     ai: {
       name: '测试 AI 服务边界',
@@ -27,6 +29,12 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
 })
+
+function loginToWorkspace() {
+  fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+  fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+  fireEvent.click(screen.getByRole('button', { name: '登录' }))
+}
 
 describe('本地用户登录用户旅程', () => {
   it('未登录时阻止进入工作区，使用默认凭证登录后进入基础工作区', () => {
@@ -100,9 +108,7 @@ describe('本地用户登录用户旅程', () => {
 
   it('可以在工作区和设置占位页面之间切换', () => {
     render(<EasyNoteApp services={createJourneyServices()} />)
-    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
-    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
-    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    loginToWorkspace()
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
 
@@ -113,6 +119,86 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '工作区' }))
 
     expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
+  })
+
+  it('输入测试视频 URL 后加载当前视频及其标题、来源和时长', async () => {
+    let openedUrl = ''
+    let loadedTitle = ''
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => {
+      openedUrl = url
+      return { url, title: '测试视频', platform: '测试平台' }
+    }
+    services.player.load = async (video) => {
+      loadedTitle = video.title
+    }
+    services.player.duration = async () => 125
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://fixture.test/video/controlled-player' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: '测试视频' })).toBeVisible())
+    expect(openedUrl).toBe('https://fixture.test/video/controlled-player')
+    expect(loadedTitle).toBe('测试视频')
+    expect(screen.getByText('来源：测试平台')).toBeVisible()
+    expect(screen.getByText('时长：02:05')).toBeVisible()
+    expect(screen.getByRole('region', { name: '当前视频' })).toBeVisible()
+  })
+
+  it('通过受控播放器边界播放、暂停、调整进度并跳转到指定时间点', async () => {
+    let currentTime = 0
+    let playCount = 0
+    let pauseCount = 0
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '受控测试视频', platform: '测试平台' })
+    services.player.load = async () => undefined
+    services.player.play = async () => { playCount += 1 }
+    services.player.pause = async () => { pauseCount += 1 }
+    services.player.seek = async (seconds) => { currentTime = seconds }
+    services.player.currentTime = async () => currentTime
+    services.player.duration = async () => 125
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://fixture.test/video/controlled-player' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '受控测试视频' })).toBeVisible())
+
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    expect(playCount).toBe(1)
+    expect(pauseCount).toBe(1)
+
+    fireEvent.change(screen.getByRole('slider', { name: '播放进度' }), { target: { value: '42' } })
+    await waitFor(() => expect(screen.getByText('当前时间：00:42')).toBeVisible())
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: '跳转时间（秒）' }), { target: { value: '88' } })
+    fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    await waitFor(() => expect(screen.getByText('当前时间：01:28')).toBeVisible())
+    expect(screen.getByText('总时长：02:05')).toBeVisible()
+  })
+
+  it('测试平台拒绝无效视频 URL 时显示明确错误', async () => {
+    const services = createJourneyServices()
+    services.platform.openVideo = async () => {
+      throw new Error('不支持的视频 URL')
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://fixture.test/not-supported' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('不支持的视频 URL')
     expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
   })
 })

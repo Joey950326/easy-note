@@ -24,10 +24,12 @@ export interface PlatformBoundary {
 
 export interface PlayerBoundary {
   readonly name: string
+  load(video: VideoReference): Promise<void>
   play(): Promise<void>
   pause(): Promise<void>
   seek(seconds: number): Promise<void>
   currentTime(): Promise<number>
+  duration(): Promise<number>
 }
 
 export interface AiServiceBoundary {

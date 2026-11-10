@@ -10,10 +10,12 @@ const unavailableServices: ApplicationServices = {
   },
   player: {
     name: '未连接',
+    load: async () => { throw new Error('播放器服务尚未配置') },
     play: async () => { throw new Error('播放器服务尚未配置') },
     pause: async () => { throw new Error('播放器服务尚未配置') },
     seek: async () => { throw new Error('播放器服务尚未配置') },
     currentTime: async () => { throw new Error('播放器服务尚未配置') },
+    duration: async () => { throw new Error('播放器服务尚未配置') },
   },
   ai: {
     name: '未连接',
