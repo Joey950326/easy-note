@@ -9,6 +9,11 @@ contextBridge.exposeInMainWorld('easyNote', {
     get: (platform) => ipcRenderer.invoke('easy-note:platform-session:get', platform),
     save: (session) => ipcRenderer.invoke('easy-note:platform-session:save', session),
     remove: (platform) => ipcRenderer.invoke('easy-note:platform-session:remove', platform),
+    onExpired: (listener) => {
+      const handler = (_event, platform) => listener(platform)
+      ipcRenderer.on('easy-note:platform-session:expired', handler)
+      return () => ipcRenderer.removeListener('easy-note:platform-session:expired', handler)
+    },
   },
   platformFetch: (input, init, sessionContext) => ipcRenderer.invoke('easy-note:platform-fetch', input, init, sessionContext),
   platformBrowser: {

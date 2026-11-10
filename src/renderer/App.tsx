@@ -152,6 +152,11 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     return services.player.onTimeUpdate((seconds) => setCurrentTime(Math.max(0, seconds)))
   }, [services.player])
 
+  useEffect(() => {
+    if (!services.player.onAuthenticationExpired) return
+    return services.player.onAuthenticationExpired(() => setError('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'))
+  }, [services.player])
+
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext']) {
     setLoading(true)
     setError('')

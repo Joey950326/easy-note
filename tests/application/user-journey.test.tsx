@@ -5,6 +5,7 @@ import type { ApplicationServices } from '../../src/application/ports'
 import { YouTubePublicPlatform } from '../../src/platform/youtube'
 import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
 import { ElectronPlatformBrowser } from '../../src/platform/platform-browser'
+import { DeepSeekAiService } from '../../src/application/deepseek'
 
 function createJourneyServices(): ApplicationServices {
   return {
@@ -310,6 +311,37 @@ describe('本地用户登录用户旅程', () => {
 
     listeners.forEach((listener) => listener({ data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 37, duration: 125 } }) } as MessageEvent))
     await waitFor(() => expect(screen.getByText('当前时间：00:37')).toBeVisible())
+  })
+
+  it('畸形 AI 分析响应不会使工作区崩溃并显示明确的可重试错误', async () => {
+    const baseServices = createJourneyServices()
+    baseServices.platform.openVideo = async (url) => ({ url, title: '畸形响应测试视频', platform: 'Bilibili', duration: 180 })
+    baseServices.platform.getTranscript = async () => ({
+      language: '中文',
+      text: '测试字幕',
+      cues: [{ startTime: 0, endTime: 3, text: '测试字幕' }],
+    })
+    const services: ApplicationServices = {
+      ...baseServices,
+      ai: new DeepSeekAiService({
+        apiKey: 'fixture-key',
+        fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+          highlights: [{ startTime: '错误类型', title: '错误', description: '错误' }],
+          note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' },
+        }) } }] }), { status: 200 }),
+      }),
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BV1malformed' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(await screen.findByText('分析失败：DeepSeek 视频看点格式无效')).toBeVisible()
+    expect(screen.getByRole('button', { name: '重试分析' })).toBeVisible()
+    expect(screen.getByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
   })
 
   it('Bilibili 视频分析同时展示看点、视频笔记并支持时间戳跳转和失败重试', async () => {

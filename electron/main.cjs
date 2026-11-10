@@ -48,6 +48,7 @@ function createPlatformBrowserWindow(platform) {
   })
   const state = { window, url: platformHomepages[platform], title: platform, closeWaiters: [] }
   platformBrowserWindows.set(platform, state)
+  monitorPlatformSession(platform, window.webContents.session)
   const updateUrl = (_event, url) => { state.url = url }
   window.webContents.on('did-navigate', updateUrl)
   window.webContents.on('did-navigate-in-page', updateUrl)
@@ -85,6 +86,46 @@ const authenticatedCookieNames = {
   Bilibili: new Set(['SESSDATA', 'DedeUserID', 'bili_jct']),
   YouTube: new Set(['SID', 'HSID', 'SSID', 'SAPISID', '__Secure-3PSID', 'LOGIN_INFO']),
 }
+const expiredPlatforms = new Set()
+const platformSessionMonitors = new WeakSet()
+const platformAuthenticationError = '平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'
+
+function markPlatformSessionExpired(platform) {
+  expiredPlatforms.add(platform)
+  if (typeof BrowserWindow.getAllWindows === 'function') {
+    BrowserWindow.getAllWindows().forEach((window) => window.webContents.send('easy-note:platform-session:expired', platform))
+  }
+  const stored = decryptPlatformSession(platform)
+  if (!stored || stored.expired === true) return
+  const sessions = readPlatformSessions()
+  sessions[platform] = safeStorage.encryptString(JSON.stringify({ ...stored, expired: true, expiresAt: Date.now() })).toString('base64')
+  writePlatformSessions(sessions)
+}
+
+function clearPlatformSessionExpired(platform) {
+  expiredPlatforms.delete(platform)
+  const stored = decryptPlatformSession(platform)
+  if (!stored || stored.expired !== true) return
+  const sessions = readPlatformSessions()
+  const { expired: _expired, expiresAt: _expiresAt, ...active } = stored
+  sessions[platform] = safeStorage.encryptString(JSON.stringify(active)).toString('base64')
+  writePlatformSessions(sessions)
+}
+
+function isPlatformSessionExpired(platform) {
+  if (expiredPlatforms.has(platform)) return true
+  const stored = decryptPlatformSession(platform)
+  return Boolean(stored?.expired || (stored?.expiresAt !== undefined && stored.expiresAt <= Date.now()))
+}
+
+function monitorPlatformSession(platform, platformSession) {
+  if (!platformSession?.webRequest || platformSessionMonitors.has(platform)) return
+  platformSessionMonitors.add(platformSession)
+  platformSession.webRequest.onHeadersReceived({ urls: ['*://*/*'] }, (details, callback) => {
+    if (details.statusCode === 401 || details.statusCode === 403) markPlatformSessionExpired(platform)
+    callback({})
+  })
+}
 
 async function hasAuthenticatedPlatformCookie(platform, windowOrSession) {
   const cookies = await (windowOrSession.webContents ? windowOrSession.webContents.session : windowOrSession).cookies.get({})
@@ -102,7 +143,12 @@ function browserSession(platform) {
 ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionContext) => {
   if (typeof input !== 'string' || !sessionContext || !supportedPlatforms.has(sessionContext.platform) || sessionContext.partition !== platformPartition(sessionContext.platform)) throw new Error('平台会话上下文无效')
   const platformSession = session.fromPartition(sessionContext.partition)
+  monitorPlatformSession(sessionContext.platform, platformSession)
   const response = await platformSession.fetch(input, init)
+  if (response.status === 401 || response.status === 403) {
+    markPlatformSessionExpired(sessionContext.platform)
+    throw new Error(platformAuthenticationError)
+  }
   return {
     ok: response.ok,
     status: response.status,
@@ -121,18 +167,22 @@ ipcMain.handle('easy-note:platform-browser:login', async (_event, platform) => {
   await waitForPlatformBrowserClose(platform)
   const platformSession = session.fromPartition(platformPartition(platform))
   if (!await hasAuthenticatedPlatformCookie(platform, platformSession)) throw new Error(`未检测到 ${platform} 登录状态，请在平台页面完成网页登录后再关闭窗口`)
+  clearPlatformSessionExpired(platform)
   return { ...browserSession(platform), session: `electron-platform-cookie:${platform}:${randomUUID()}` }
 })
 
 ipcMain.handle('easy-note:platform-browser:select', async (_event, platform) => {
   const state = createPlatformBrowserWindow(platform)
   const snapshot = await waitForPlatformBrowserClose(platform)
+  if (isPlatformSessionExpired(platform)) throw new Error(platformAuthenticationError)
   return platformVideoFromUrl(platform, snapshot.url, snapshot.title)
 })
 
 ipcMain.handle('easy-note:platform-browser:get-session', async (_event, platform) => {
   assertSupportedPlatform(platform)
   const platformSession = session.fromPartition(platformPartition(platform))
+  monitorPlatformSession(platform, platformSession)
+  if (isPlatformSessionExpired(platform)) return { ...browserSession(platform), expired: true }
   if (await hasAuthenticatedPlatformCookie(platform, platformSession)) return browserSession(platform)
   return null
 })
@@ -143,6 +193,7 @@ ipcMain.handle('easy-note:platform-browser:unbind', async (_event, platform) => 
   if (state && !state.window.isDestroyed()) state.window.close()
   const platformSession = session.fromPartition(platformPartition(platform))
   await platformSession.clearStorageData({ storages: ['cookies', 'localstorage', 'serviceworkers'] })
+  clearPlatformSessionExpired(platform)
 })
 
 async function database() {
@@ -323,11 +374,31 @@ async function requestDeepSeek(input, mode) {
     body: JSON.stringify({ model, temperature: isAnalysis ? 0.2 : 0.3, ...(isAnalysis ? { response_format: { type: 'json_object' } } : {}), messages }),
   })
   if (!response.ok) throw new Error(`DeepSeek 服务请求失败（HTTP ${response.status}）`)
-  const payload = await response.json()
+  let payload
+  try { payload = await response.json() } catch { throw new Error('DeepSeek 返回内容格式无效') }
   const content = payload?.choices?.[0]?.message?.content
   if (typeof content !== 'string' || (!isAnalysis && !content.trim())) throw new Error('DeepSeek 返回内容格式无效')
   if (!isAnalysis) return content.trim()
-  try { return JSON.parse(content.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim()) } catch { throw new Error('DeepSeek 返回内容不是有效 JSON') }
+  let parsed
+  try { parsed = JSON.parse(content.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim()) } catch { throw new Error('DeepSeek 返回内容不是有效 JSON') }
+  return validateDeepSeekAnalysisResult(parsed)
+}
+
+function validateDeepSeekAnalysisResult(value) {
+  if (!value || typeof value !== 'object') throw new Error('DeepSeek 分析结果格式无效')
+  if (!Array.isArray(value.highlights)) throw new Error('DeepSeek 视频看点格式无效')
+  const highlights = value.highlights.map((item) => {
+    if (!item || typeof item !== 'object' || typeof item.startTime !== 'number' || !Number.isFinite(item.startTime) || typeof item.title !== 'string' || typeof item.description !== 'string') throw new Error('DeepSeek 视频看点格式无效')
+    return { startTime: Math.max(0, item.startTime), title: item.title, description: item.description }
+  }).slice(0, 10)
+  const note = value.note
+  if (!note || typeof note !== 'object' || typeof note.overview !== 'string' || typeof note.summary !== 'string' || !Array.isArray(note.keyPoints) || !Array.isArray(note.actionItems)) throw new Error('DeepSeek 视频笔记格式无效')
+  const keyPoints = note.keyPoints.map((item) => {
+    if (!item || typeof item !== 'object' || typeof item.text !== 'string' || (item.timestamp !== undefined && (typeof item.timestamp !== 'number' || !Number.isFinite(item.timestamp)))) throw new Error('DeepSeek 核心观点格式无效')
+    return { text: item.text, ...(typeof item.timestamp === 'number' ? { timestamp: Math.max(0, item.timestamp) } : {}) }
+  })
+  if (note.actionItems.some((item) => typeof item !== 'string')) throw new Error('DeepSeek 行动清单格式无效')
+  return { highlights, note: { overview: note.overview, keyPoints, actionItems: note.actionItems, summary: note.summary } }
 }
 
 ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => requestDeepSeek(input, 'analyze'))

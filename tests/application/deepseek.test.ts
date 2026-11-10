@@ -51,6 +51,33 @@ describe('DeepSeek 视频分析服务边界', () => {
     expect(requestBody).not.toContain('videoFile')
   })
 
+  it('畸形分析响应明确拒绝而不是把缺失字段交给渲染层', async () => {
+    const service = new DeepSeekAiService({
+      apiKey: 'fixture-key',
+      fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+        highlights: [{ startTime: '不是数字', title: '关键点', description: '说明' }],
+        note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' },
+      }) } }] }), { status: 200 }),
+    })
+
+    await expect(service.analyze({ video: { url: 'fixture', title: '视频', platform: 'Bilibili' }, transcript: '字幕' }))
+      .rejects.toThrow('DeepSeek 视频看点格式无效')
+  })
+
+  it('畸形追问响应明确拒绝而不是返回非字符串内容', async () => {
+    const service = new DeepSeekAiService({
+      apiKey: 'fixture-key',
+      fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: { answer: '不应渲染' } } }] }), { status: 200 }),
+    })
+
+    await expect(service.ask({
+      video: { url: 'fixture', title: '视频', platform: 'Bilibili' },
+      transcript: '字幕',
+      question: '问题',
+      history: [],
+    })).rejects.toThrow('DeepSeek 返回内容格式无效')
+  })
+
   it('没有 API Key 时拒绝请求', async () => {
     const service = new DeepSeekAiService({ apiKey: '', fetch: async () => new Response('{}') })
     await expect(service.analyze({ video: { url: 'fixture', title: '视频', platform: 'Bilibili' }, transcript: '字幕' })).rejects.toThrow('API Key 未配置')

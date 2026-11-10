@@ -8,7 +8,9 @@ export class PublicVideoPlayer implements PlayerBoundary {
   readonly name = 'Bilibili 与 YouTube 公共播放器'
   private active: PlayerBoundary | null = null
   private activeTimeUpdateCleanup: (() => void) | null = null
+  private activeAuthenticationExpiredCleanup: (() => void) | null = null
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly authenticationExpiredListeners = new Set<(platform: 'Bilibili' | 'YouTube') => void>()
 
   constructor(
     private readonly bilibili: PlayerBoundary = new BilibiliPublicPlayer(),
@@ -20,6 +22,8 @@ export class PublicVideoPlayer implements PlayerBoundary {
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     this.activeTimeUpdateCleanup?.()
     this.activeTimeUpdateCleanup = null
+    this.activeAuthenticationExpiredCleanup?.()
+    this.activeAuthenticationExpiredCleanup = null
     const isYouTube = video.platform.toLowerCase().includes('youtube')
     this.active = sessionContext
       ? (isYouTube ? this.youtubeSession : this.bilibiliSession)
@@ -28,6 +32,11 @@ export class PublicVideoPlayer implements PlayerBoundary {
     if (this.active.onTimeUpdate && this.timeUpdateListeners.size > 0) {
       this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
         this.timeUpdateListeners.forEach((listener) => listener(seconds))
+      })
+    }
+    if (this.active.onAuthenticationExpired && this.authenticationExpiredListeners.size > 0) {
+      this.activeAuthenticationExpiredCleanup = this.active.onAuthenticationExpired((platform) => {
+        this.authenticationExpiredListeners.forEach((listener) => listener(platform))
       })
     }
   }
@@ -50,6 +59,22 @@ export class PublicVideoPlayer implements PlayerBoundary {
 
   async duration(): Promise<number> {
     return this.active ? this.active.duration() : 0
+  }
+
+  onAuthenticationExpired(listener: (platform: 'Bilibili' | 'YouTube') => void): () => void {
+    this.authenticationExpiredListeners.add(listener)
+    if (this.active?.onAuthenticationExpired && !this.activeAuthenticationExpiredCleanup) {
+      this.activeAuthenticationExpiredCleanup = this.active.onAuthenticationExpired((platform) => {
+        this.authenticationExpiredListeners.forEach((registered) => registered(platform))
+      })
+    }
+    return () => {
+      this.authenticationExpiredListeners.delete(listener)
+      if (this.authenticationExpiredListeners.size === 0) {
+        this.activeAuthenticationExpiredCleanup?.()
+        this.activeAuthenticationExpiredCleanup = null
+      }
+    }
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {

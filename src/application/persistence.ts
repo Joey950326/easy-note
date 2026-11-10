@@ -18,6 +18,7 @@ export interface PlatformSessionSecureBridge {
   get(platform: SupportedPlatform): Promise<PlatformSession | null>
   save(session: PlatformSession): Promise<void>
   remove(platform: SupportedPlatform): Promise<void>
+  onExpired?(listener: (platform: SupportedPlatform) => void): () => void
 }
 
 /** 通过 Electron 主进程安全存储保存不透明平台会话；平台密码不经过该边界。 */

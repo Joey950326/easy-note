@@ -76,6 +76,43 @@ describe('主进程平台绑定边界', () => {
     expect(handlers.has('easy-note:complete-note:export')).toBe(true)
   })
 
+  it('平台请求收到 401 时标记会话过期并保留本地工作区数据', async () => {
+    const handlers = new Map<string, (...args: any[]) => Promise<unknown>>()
+    const platformSession = {
+      cookies: { get: async () => [{ name: 'SESSDATA' }] },
+      fetch: async () => new Response('登录已失效', { status: 401 }),
+    }
+    const fakeElectron = {
+      app: {
+        getPath: () => '/tmp/easy-note-platform-expired',
+        whenReady: () => new Promise<void>(() => undefined),
+        on: () => undefined,
+        quit: () => undefined,
+      },
+      BrowserWindow: FakeBrowserWindow,
+      dialog: {},
+      ipcMain: { handle: (name: string, handler: (...args: any[]) => Promise<unknown>) => handlers.set(name, handler) },
+      safeStorage: { isEncryptionAvailable: () => false },
+      session: { fromPartition: () => platformSession },
+    }
+
+    electronModule._load = (request, parent, isMain) => {
+      if (request === 'electron') return fakeElectron
+      if (request.includes('.prisma') || request === '@prisma/client') return { PrismaClient: class {} }
+      return originalLoad(request, parent, isMain)
+    }
+
+    require('../../electron/main.cjs')
+    const platformFetch = handlers.get('easy-note:platform-fetch')
+    const getSession = handlers.get('easy-note:platform-browser:get-session')
+    if (!platformFetch || !getSession) throw new Error('平台会话 IPC 未注册')
+
+    await expect(platformFetch(null, 'https://api.fixture.test/private', undefined, {
+      platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili',
+    })).rejects.toThrow('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留')
+    await expect(getSession(null, 'Bilibili')).resolves.toMatchObject({ platform: 'Bilibili', expired: true })
+  })
+
   it.each([
     ['Bilibili', 'SESSDATA', 'persist:easy-note-platform-bilibili'],
     ['YouTube', 'SID', 'persist:easy-note-platform-youtube'],

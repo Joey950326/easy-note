@@ -68,6 +68,26 @@ describe('Electron 平台会话播放器边界', () => {
     expect(updates).toEqual([12, 13])
   })
 
+  it('受控播放器收到平台会话失效信号时通知工作区重新登录', async () => {
+    let expiredListener: ((platform: 'Bilibili' | 'YouTube') => void) | undefined
+    const webview = document.createElement('div') as unknown as HTMLElement & { src: string; partition?: string; executeJavaScript: (code: string) => Promise<unknown> }
+    webview.executeJavaScript = async () => 0
+    const player = new ElectronSessionPlayer({
+      document: { createElement: () => webview as unknown as HTMLElement },
+      sessionExpired: (listener) => {
+        expiredListener = listener
+        return () => { expiredListener = undefined }
+      },
+    })
+    const expired: string[] = []
+    player.onAuthenticationExpired?.((platform) => expired.push(platform))
+
+    await player.load(video, sessionContext)
+    expiredListener?.('Bilibili')
+
+    expect(expired).toEqual(['Bilibili'])
+  })
+
   it('没有平台会话上下文时明确拒绝受控播放', async () => {
     const player = new ElectronSessionPlayer({ document })
 

@@ -77,21 +77,27 @@ export class DeepSeekAiService implements AiServiceBoundary {
 function validateResult(value: unknown): AnalysisResult {
   if (!value || typeof value !== 'object') throw new Error('DeepSeek 分析结果格式无效')
   const record = value as Record<string, unknown>
-  const highlights = Array.isArray(record.highlights) ? record.highlights.flatMap((item) => {
-    if (!item || typeof item !== 'object') return []
+  if (!Array.isArray(record.highlights)) throw new Error('DeepSeek 视频看点格式无效')
+  const highlights = record.highlights.map((item) => {
+    if (!item || typeof item !== 'object') throw new Error('DeepSeek 视频看点格式无效')
     const candidate = item as Record<string, unknown>
-    return typeof candidate.startTime === 'number' && typeof candidate.title === 'string' && typeof candidate.description === 'string'
-      ? [{ startTime: Math.max(0, candidate.startTime), title: candidate.title, description: candidate.description }]
-      : []
-  }).slice(0, 10) : []
+    if (typeof candidate.startTime !== 'number' || !Number.isFinite(candidate.startTime) || typeof candidate.title !== 'string' || typeof candidate.description !== 'string') {
+      throw new Error('DeepSeek 视频看点格式无效')
+    }
+    return { startTime: Math.max(0, candidate.startTime), title: candidate.title, description: candidate.description }
+  }).slice(0, 10)
   const note = record.note && typeof record.note === 'object' ? record.note as Record<string, unknown> : null
   if (!note || typeof note.overview !== 'string' || typeof note.summary !== 'string') throw new Error('DeepSeek 视频笔记格式无效')
-  const keyPoints = Array.isArray(note.keyPoints) ? note.keyPoints.flatMap((item) => {
-    if (!item || typeof item !== 'object') return []
+  if (!Array.isArray(note.keyPoints) || !Array.isArray(note.actionItems)) throw new Error('DeepSeek 视频笔记格式无效')
+  const keyPoints = note.keyPoints.map((item) => {
+    if (!item || typeof item !== 'object') throw new Error('DeepSeek 核心观点格式无效')
     const point = item as Record<string, unknown>
-    if (typeof point.text !== 'string') return []
-    return [{ text: point.text, ...(typeof point.timestamp === 'number' ? { timestamp: Math.max(0, point.timestamp) } : {}) }]
-  }) : []
-  const actionItems = Array.isArray(note.actionItems) ? note.actionItems.filter((item): item is string => typeof item === 'string') : []
+    if (typeof point.text !== 'string' || (point.timestamp !== undefined && (typeof point.timestamp !== 'number' || !Number.isFinite(point.timestamp)))) throw new Error('DeepSeek 核心观点格式无效')
+    return { text: point.text, ...(typeof point.timestamp === 'number' ? { timestamp: Math.max(0, point.timestamp) } : {}) }
+  })
+  const actionItems = note.actionItems.map((item) => {
+    if (typeof item !== 'string') throw new Error('DeepSeek 行动清单格式无效')
+    return item
+  })
   return { highlights, note: { overview: note.overview, keyPoints, actionItems, summary: note.summary } }
 }

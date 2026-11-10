@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, SupportedPlatform, VideoReference } from '../application/ports'
 
 interface SessionWebviewLike extends HTMLElement {
   src: string
@@ -16,6 +16,7 @@ interface SessionTimer {
 export interface ElectronSessionPlayerOptions {
   readonly document?: Pick<Document, 'createElement'>
   readonly timer?: SessionTimer
+  readonly sessionExpired?: (listener: (platform: SupportedPlatform) => void) => () => void
 }
 
 /**
@@ -27,6 +28,8 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   private readonly document?: Pick<Document, 'createElement'>
   private readonly timer: SessionTimer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly authenticationExpiredListeners = new Set<(platform: SupportedPlatform) => void>()
+  private readonly removeSessionExpiredListener: (() => void) | null
   private webview: SessionWebviewLike | null = null
   private video: VideoReference | null = null
   private sessionContext: PlatformSessionContext | null = null
@@ -40,6 +43,10 @@ export class ElectronSessionPlayer implements PlayerBoundary {
       setInterval: (callback, delay) => globalThis.setInterval(callback, delay),
       clearInterval: (handle) => globalThis.clearInterval(handle),
     }
+    const sessionExpired = options.sessionExpired ?? (typeof window !== 'undefined' ? window.easyNote?.platformSession?.onExpired : undefined)
+    this.removeSessionExpiredListener = sessionExpired?.((platform) => {
+      if (this.sessionContext?.platform === platform) this.authenticationExpiredListeners.forEach((listener) => listener(platform))
+    }) ?? null
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
@@ -80,6 +87,11 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     this.timeUpdateListeners.add(listener)
     this.startPolling()
     return () => this.timeUpdateListeners.delete(listener)
+  }
+
+  onAuthenticationExpired(listener: (platform: SupportedPlatform) => void): () => void {
+    this.authenticationExpiredListeners.add(listener)
+    return () => this.authenticationExpiredListeners.delete(listener)
   }
 
   mount(container: HTMLElement): () => void {
