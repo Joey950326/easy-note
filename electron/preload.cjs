@@ -9,4 +9,7 @@ contextBridge.exposeInMainWorld('easyNote', {
     save: (session) => ipcRenderer.invoke('easy-note:platform-session:save', session),
     remove: (platform) => ipcRenderer.invoke('easy-note:platform-session:remove', platform),
   },
+  noteExport: {
+    exportMarkdown: (filename, content) => ipcRenderer.invoke('easy-note:markdown-export', { filename, content }),
+  },
 })

@@ -10,6 +10,9 @@ declare global {
         analyze(input: AnalysisInput): Promise<AnalysisResult>
       }
       readonly platformSession?: PlatformSessionSecureBridge
+      readonly noteExport?: {
+        exportMarkdown(filename: string, content: string): Promise<void>
+      }
     }
   }
 }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import { formatNoteTimestamp, formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, LocalStoragePlatformSessionStore } from '../application/persistence'
 import './app.css'
 
@@ -118,6 +119,77 @@ function noteSections(note: AnalysisResult['note']): VideoNote {
   return { overview: note, keyPoints: [], actionItems: [], summary: note }
 }
 
+function CompleteNoteDialog({ services, video, note, onClose }: {
+  readonly services: ApplicationServices
+  readonly video: VideoReference
+  readonly note: VideoNote
+  readonly onClose: () => void
+}) {
+  const [operationError, setOperationError] = useState('')
+  const [copied, setCopied] = useState(false)
+  const markdown = formatVideoNoteMarkdown(video, note)
+
+  async function copyNote() {
+    try {
+      setOperationError('')
+      if (services.clipboard) {
+        await services.clipboard.writeText(markdown)
+      } else if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(markdown)
+      } else {
+        throw new Error('当前环境不支持复制')
+      }
+      setCopied(true)
+    } catch (cause) {
+      setCopied(false)
+      setOperationError(`复制失败：${cause instanceof Error && cause.message ? cause.message : '当前环境不支持复制'}`)
+    }
+  }
+
+  async function exportNote() {
+    try {
+      setOperationError('')
+      const filename = noteExportFilename(video.title)
+      if (services.noteExport) {
+        await services.noteExport.exportMarkdown(filename, markdown)
+      } else {
+        const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = filename
+        link.click()
+        URL.revokeObjectURL(url)
+      }
+    } catch (cause) {
+      setOperationError(`导出失败：${cause instanceof Error && cause.message ? cause.message : '无法保存 Markdown 文件'}`)
+    }
+  }
+
+  return <div className="note-dialog-backdrop" role="presentation">
+    <section className="note-dialog" role="dialog" aria-modal="true" aria-label="完整笔记">
+      <div className="note-dialog-header">
+        <div><p className="section-kicker">完整笔记</p><h2>{video.title}</h2></div>
+        <button type="button" className="player-button" onClick={onClose}>关闭</button>
+      </div>
+      <div className="note-dialog-actions">
+        <button type="button" className="player-button" onClick={() => { void copyNote() }}>{copied ? '已复制' : '复制完整笔记'}</button>
+        <button type="button" className="primary-button" onClick={() => { void exportNote() }}>导出 Markdown</button>
+      </div>
+      {operationError && <p className="note-operation-error" role="alert">{operationError}</p>}
+      <article className="complete-note-content">
+        <div className="complete-note-source"><p>来源：{video.platform}</p><p>视频链接：{video.url}</p></div>
+        <h3>内容概览</h3><p>{note.overview}</p>
+        <h3>核心观点</h3>
+        {note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <span className="note-timestamp">{formatNoteTimestamp(point.timestamp)}</span>}{point.text}</li>)}</ul> : <p>暂无核心观点。</p>}
+        <h3>行动清单</h3>
+        {note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}
+        <h3>一句话总结</h3><p>{note.summary}</p>
+      </article>
+    </section>
+  </div>
+}
+
 function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }: { readonly services: ApplicationServices; readonly selectedVideo: VideoReference | null; readonly initialVideo: VideoReference | null; readonly onVideoLoaded: (video: VideoReference) => void }) {
   const [videoUrl, setVideoUrl] = useState(initialVideo?.url ?? '')
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
@@ -129,6 +201,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
   const [loading, setLoading] = useState(false)
   const [analysisPhase, setAnalysisPhase] = useState<AnalysisPhase>('idle')
   const [analysisResult, setAnalysisResult] = useState<AnalysisResult | null>(null)
+  const [completeNoteOpen, setCompleteNoteOpen] = useState(false)
   const [analysisError, setAnalysisError] = useState('')
   const [analysisTab, setAnalysisTab] = useState<'highlights' | 'note'>('highlights')
   const [conversation, setConversation] = useState<readonly NoteConversationMessage[]>([])
@@ -149,6 +222,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     setVideo(null)
     setTranscript(null)
     setAnalysisResult(null)
+    setCompleteNoteOpen(false)
     setAnalysisPhase('idle')
     setAnalysisError('')
     setConversation([])
@@ -317,6 +391,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
         </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
           <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
         </section>}
+        <button type="button" className="primary-button complete-note-button" onClick={() => setCompleteNoteOpen(true)}>查看完整内容</button>
       </>}
       {analysisResult && <section className="note-conversation" aria-label="笔记对话">
         <div className="conversation-heading">
@@ -337,9 +412,11 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     </div>
   }
 
+  const completeNote = analysisResult ? noteSections(analysisResult.note) : null
+
   return (
     <section className="workspace" aria-label="视频工作区">
-      <div className="workspace-grid">
+      <div className="workspace-grid" aria-hidden={completeNoteOpen}>
         <section className="video-area" aria-label="视频区域">
           <div className="section-heading">
             <div>
@@ -449,6 +526,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
           {renderAnalysis()}
         </section>
       </div>
+      {completeNoteOpen && video && completeNote && <CompleteNoteDialog services={services} video={video} note={completeNote} onClose={() => setCompleteNoteOpen(false)} />}
       <div className="boundary-list" aria-label="可替换服务边界">
         <span>平台：{services.platform.name}</span>
         <span>播放器：{services.player.name}</span>

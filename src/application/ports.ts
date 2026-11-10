@@ -115,10 +115,20 @@ export interface AiServiceBoundary {
   ask?(input: NoteConversationInput): Promise<string>
 }
 
+export interface ClipboardBoundary {
+  writeText(text: string): Promise<void>
+}
+
+export interface NoteExportBoundary {
+  exportMarkdown(filename: string, content: string): Promise<void>
+}
+
 export interface ApplicationServices {
   readonly platform: PlatformBoundary
   readonly player: PlayerBoundary
   readonly ai: AiServiceBoundary
+  clipboard?: ClipboardBoundary
+  noteExport?: NoteExportBoundary
   persistence?: WorkspacePersistenceBoundary
   platformBrowser?: PlatformBrowserBoundary
   platformSessionStore?: PlatformSessionStore

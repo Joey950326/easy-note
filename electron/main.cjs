@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, safeStorage } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 
@@ -61,6 +61,18 @@ ipcMain.handle('easy-note:platform-session:remove', async (_event, platform) => 
   const sessions = readPlatformSessions()
   delete sessions[platform]
   writePlatformSessions(sessions)
+})
+
+ipcMain.handle('easy-note:markdown-export', async (event, { filename, content }) => {
+  if (typeof filename !== 'string' || !filename.trim() || typeof content !== 'string') throw new Error('Markdown 导出内容无效')
+  const owner = BrowserWindow.fromWebContents(event.sender)
+  const result = await dialog.showSaveDialog(owner, {
+    title: '导出 Markdown 笔记',
+    defaultPath: filename,
+    filters: [{ name: 'Markdown', extensions: ['md'] }],
+  })
+  if (result.canceled || !result.filePath) return
+  await fs.promises.writeFile(result.filePath, content, 'utf8')
 })
 
 ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => {

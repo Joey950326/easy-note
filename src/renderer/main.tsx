@@ -20,6 +20,7 @@ const services: ApplicationServices = {
   platform: new PublicVideoPlatform(),
   player: new PublicVideoPlayer(),
   ai: configuredAi,
+  noteExport: window.easyNote?.noteExport,
   persistence: new LocalStorageWorkspacePersistence(),
   platformBrowser: new WindowPlatformBrowser(),
 }

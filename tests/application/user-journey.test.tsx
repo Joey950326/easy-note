@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '../../src/application/ports'
@@ -658,6 +658,96 @@ describe('本地用户登录用户旅程', () => {
     const serialized = JSON.stringify(localStorage)
     expect(serialized).not.toContain('password')
     expect(serialized).not.toContain('123456')
+  })
+
+  it('完整笔记视图展示元数据和时间戳，并支持复制与 Markdown 导出', async () => {
+    let copied = ''
+    let exported: { filename: string; content: string } | null = null
+    const services = {
+      ...createJourneyServices(),
+      platform: {
+        ...createJourneyServices().platform,
+        openVideo: async (url: string) => ({ url, title: '完整笔记测试视频', platform: 'Bilibili', duration: 180 }),
+        getTranscript: async () => ({
+          language: '中文',
+          text: '完整笔记字幕',
+          cues: [{ startTime: 0, endTime: 5, text: '完整笔记字幕' }],
+        }),
+      },
+      ai: {
+        ...createJourneyServices().ai,
+        analyze: async () => ({
+          highlights: [],
+          note: {
+            overview: '这是一段完整内容概览。',
+            keyPoints: [{ text: '核心观点带有原视频时间点。', timestamp: 42 }],
+            actionItems: ['完成一次实践'],
+            summary: '用一句话总结视频价值。',
+          },
+        }),
+      },
+      clipboard: { writeText: async (text: string) => { copied = text } },
+      noteExport: { exportMarkdown: async (filename: string, content: string) => { exported = { filename, content } } },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BVfullnote' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '完整笔记测试视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }))
+
+    const dialog = screen.getByRole('dialog', { name: '完整笔记' })
+    expect(dialog).toBeVisible()
+    expect(within(dialog).getByRole('heading', { name: '完整笔记测试视频' })).toBeVisible()
+    expect(within(dialog).getByText('来源：Bilibili')).toBeVisible()
+    expect(within(dialog).getByText('这是一段完整内容概览。')).toBeVisible()
+    expect(within(dialog).getByText('核心观点带有原视频时间点。')).toBeVisible()
+    expect(within(dialog).getByText('完成一次实践')).toBeVisible()
+    expect(within(dialog).getByText('用一句话总结视频价值。')).toBeVisible()
+    expect(within(dialog).getByText('00:42')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: '复制完整笔记' }))
+    await waitFor(() => expect(copied).toContain('# 完整笔记测试视频'))
+    expect(copied).toContain('来源：Bilibili')
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }))
+    await waitFor(() => expect(exported).not.toBeNull())
+    const exportedNote = exported as unknown as { filename: string; content: string }
+    expect(exportedNote.filename).toContain('完整笔记测试视频')
+    expect(exportedNote.content).toContain('核心观点带有原视频时间点。')
+    expect(exportedNote.content).toContain('00:42')
+  })
+
+  it('Markdown 导出失败时在完整笔记视图显示明确提示', async () => {
+    const services = {
+      ...createJourneyServices(),
+      platform: {
+        ...createJourneyServices().platform,
+        openVideo: async (url: string) => ({ url, title: '导出失败测试视频', platform: 'YouTube', duration: 60 }),
+        getTranscript: async () => ({ language: '中文', text: '字幕', cues: [{ startTime: 0, endTime: 5, text: '字幕' }] }),
+      },
+      ai: {
+        ...createJourneyServices().ai,
+        analyze: async () => ({ highlights: [], note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' } }),
+      },
+      noteExport: { exportMarkdown: async () => { throw new Error('保存位置不可用') } },
+    } as ApplicationServices
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=export-failure' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '导出失败测试视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }))
+    fireEvent.click(screen.getByRole('button', { name: '导出 Markdown' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('导出失败：保存位置不可用')
   })
 
   it('Bilibili 视频没有字幕时显示明确提示且不进入保存边界', async () => {
