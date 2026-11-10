@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
-import type { AnalysisInput, AnalysisResult } from './application/ports'
-import type { PlatformSessionSecureBridge } from './application/persistence'
+import type { AnalysisInput, AnalysisResult, NoteConversationMessage, PersistedWorkspace, TranscriptText, VideoReference } from './application/ports'
+import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from './application/persistence'
 
 declare global {
   interface Window {
@@ -13,6 +13,7 @@ declare global {
       readonly noteExport?: {
         exportMarkdown(filename: string, content: string): Promise<void>
       }
+      readonly workspacePersistence?: WorkspacePersistenceBridge
     }
   }
 }

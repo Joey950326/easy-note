@@ -13,6 +13,7 @@
     "build:electron": "npm run build && electron-builder --dir"
   },
   "dependencies": {
+    "@prisma/client": "^6.16.2",
     "react": "latest",
     "react-dom": "latest"
   },
@@ -28,6 +29,7 @@
     "electron": "latest",
     "electron-builder": "latest",
     "jsdom": "latest",
+    "prisma": "^6.16.2",
     "typescript": "latest",
     "vite": "latest",
     "vitest": "latest",
@@ -36,6 +38,23 @@
   "build": {
     "appId": "com.easynote.app",
     "productName": "Easy Note",
-    "files": ["dist/**/*", "electron/**/*"]
+    "asarUnpack": ["node_modules/.prisma/**/*"],
+    "extraResources": [
+      {
+        "from": "node_modules/.prisma/client/query_engine-windows.dll.node",
+        "to": "prisma-engine/query_engine-windows.dll.node"
+      },
+      {
+        "from": "node_modules/.prisma/client",
+        "to": "node_modules/.prisma/client"
+      }
+    ],
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "prisma/**/*",
+      "node_modules/@prisma/client/**/*",
+      "node_modules/.prisma/**/*"
+    ]
   }
 }

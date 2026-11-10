@@ -750,6 +750,68 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('导出失败：保存位置不可用')
   })
 
+  it('应用重启后恢复最近工作区、分析结果和笔记对话且不自动播放', async () => {
+    let playCount = 0
+    let persisted: any = null
+    const persistence = {
+      saveWorkspace: async (video: any, transcript: any) => { persisted = { ...(persisted ?? {}), video, transcript } },
+      saveAnalysis: async (_video: any, _transcript: any, analysisResult: any) => { persisted = { ...persisted, analysisResult } },
+      saveConversation: async (_video: any, conversation: any) => { persisted = { ...persisted, conversation } },
+      loadWorkspace: async () => persisted,
+      clearData: async () => { persisted = null },
+    }
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '可恢复视频', platform: 'Bilibili', duration: 120 })
+    services.platform.getTranscript = async () => ({ language: '中文', text: '可恢复字幕', cues: [{ startTime: 0, endTime: 5, text: '可恢复字幕' }] })
+    services.ai.analyze = async () => ({ highlights: [{ startTime: 12, title: '恢复看点', description: '恢复说明' }], note: { overview: '恢复概览', keyPoints: [], actionItems: [], summary: '恢复总结' } })
+    services.ai.ask = async () => '恢复回答'
+    services.player.play = async () => { playCount += 1 }
+    services.persistence = persistence
+
+    const firstRender = render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/recover' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '可恢复视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
+    fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: '如何复习？' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
+    expect(await screen.findByText('恢复回答')).toBeVisible()
+    firstRender.unmount()
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    expect(await screen.findByRole('heading', { name: '可恢复视频' })).toBeVisible()
+    expect(screen.getByText('恢复看点')).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByText('恢复概览')).toBeVisible()
+    expect(screen.getByText('恢复回答')).toBeVisible()
+    expect(playCount).toBe(0)
+  })
+
+  it('设置页清除本地数据后不再恢复工作区并删除平台会话', async () => {
+    let persisted: any = { video: { url: 'https://fixture.test/old', title: '旧工作区', platform: 'Bilibili' }, transcript: { language: '中文', text: '旧字幕', cues: [] } }
+    const removed: string[] = []
+    const services = {
+      ...createJourneyServices(),
+      persistence: { loadWorkspace: async () => persisted, clearData: async () => { persisted = null }, saveWorkspace: async () => undefined },
+      platformSessionStore: { get: async () => ({ platform: 'Bilibili' as const, session: 'opaque' }), save: async () => undefined, remove: async (platform: any) => { removed.push(platform) } },
+    } as ApplicationServices
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    expect(await screen.findByRole('heading', { name: '旧工作区' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
+
+    await waitFor(() => expect(screen.getByRole('heading', { name: '登录 Easy Note' })).toBeVisible())
+    expect(confirm).toHaveBeenCalled()
+    expect(removed).toEqual(['Bilibili', 'YouTube'])
+    confirm.mockRestore()
+  })
+
   it('Bilibili 视频没有字幕时显示明确提示且不进入保存边界', async () => {
     let saveCount = 0
     const services = createJourneyServices()

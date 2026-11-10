@@ -1,10 +1,15 @@
-import type { PlatformSession, PlatformSessionStore, SupportedPlatform, TranscriptText, VideoReference, WorkspacePersistenceBoundary } from './ports'
+import type { AnalysisResult, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionStore, SupportedPlatform, TranscriptText, VideoReference, WorkspacePersistenceBoundary } from './ports'
 
 export const workspaceSnapshotKey = 'easy-note.workspace-snapshot'
 
-export interface WorkspaceSnapshot {
-  readonly video: VideoReference
-  readonly transcript: TranscriptText
+export interface WorkspaceSnapshot extends PersistedWorkspace {}
+
+export interface WorkspacePersistenceBridge {
+  saveWorkspace(video: VideoReference, transcript: TranscriptText): Promise<void>
+  loadWorkspace(): Promise<PersistedWorkspace | null>
+  saveAnalysis(video: VideoReference, transcript: TranscriptText, analysisResult: AnalysisResult): Promise<void>
+  saveConversation(video: VideoReference, conversation: readonly NoteConversationMessage[]): Promise<void>
+  clearData(): Promise<void>
 }
 
 export const platformSessionStorageKey = 'easy-note.platform-sessions'
@@ -72,11 +77,50 @@ export class LocalStoragePlatformSessionStore implements PlatformSessionStore {
   }
 }
 
-/** 将当前视频和字幕写入可替换的本地保存边界，恢复流程留给后续持久化切片。 */
+/** Electron 渲染层只通过 IPC 使用主进程中的 SQLite/Prisma 持久化。 */
+export class ElectronWorkspacePersistence implements WorkspacePersistenceBoundary {
+  constructor(private readonly bridge: WorkspacePersistenceBridge) {}
+
+  saveWorkspace(video: VideoReference, transcript: TranscriptText) { return this.bridge.saveWorkspace(video, transcript) }
+  loadWorkspace() { return this.bridge.loadWorkspace() }
+  saveAnalysis(video: VideoReference, transcript: TranscriptText, analysisResult: AnalysisResult) { return this.bridge.saveAnalysis(video, transcript, analysisResult) }
+  saveConversation(video: VideoReference, conversation: readonly NoteConversationMessage[]) { return this.bridge.saveConversation(video, conversation) }
+  clearData() { return this.bridge.clearData() }
+}
+
+/** 测试和非 Electron 环境使用的可替换持久化边界。 */
 export class LocalStorageWorkspacePersistence implements WorkspacePersistenceBoundary {
-  constructor(private readonly storage: Pick<Storage, 'setItem'> = window.localStorage) {}
+  constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = window.localStorage) {}
 
   async saveWorkspace(video: VideoReference, transcript: TranscriptText): Promise<void> {
-    this.storage.setItem(workspaceSnapshotKey, JSON.stringify({ video, transcript } satisfies WorkspaceSnapshot))
+    const existing = await this.loadWorkspace()
+    this.storage.setItem(workspaceSnapshotKey, JSON.stringify({ ...existing, video, transcript } satisfies WorkspaceSnapshot))
+  }
+
+  async loadWorkspace(): Promise<PersistedWorkspace | null> {
+    try {
+      const value = this.storage.getItem(workspaceSnapshotKey)
+      if (!value) return null
+      const snapshot: unknown = JSON.parse(value)
+      if (typeof snapshot !== 'object' || snapshot === null || !('video' in snapshot) || !('transcript' in snapshot)) return null
+      return snapshot as PersistedWorkspace
+    } catch {
+      this.storage.removeItem(workspaceSnapshotKey)
+      return null
+    }
+  }
+
+  async saveAnalysis(video: VideoReference, transcript: TranscriptText, analysisResult: AnalysisResult): Promise<void> {
+    this.storage.setItem(workspaceSnapshotKey, JSON.stringify({ video, transcript, analysisResult, conversation: (await this.loadWorkspace())?.conversation } satisfies WorkspaceSnapshot))
+  }
+
+  async saveConversation(video: VideoReference, conversation: readonly NoteConversationMessage[]): Promise<void> {
+    const existing = await this.loadWorkspace()
+    if (!existing || existing.video.url !== video.url) return
+    this.storage.setItem(workspaceSnapshotKey, JSON.stringify({ ...existing, conversation } satisfies WorkspaceSnapshot))
+  }
+
+  async clearData(): Promise<void> {
+    this.storage.removeItem(workspaceSnapshotKey)
   }
 }

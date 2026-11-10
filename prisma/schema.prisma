@@ -1,0 +1,115 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model LocalUser {
+  id        String   @id @default(cuid())
+  username  String   @unique
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  bindings  PlatformBinding[]
+  workspace Workspace?
+}
+
+model PlatformBinding {
+  id        String   @id @default(cuid())
+  platform  String
+  sessionRef String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  userId    String
+  user      LocalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@unique([userId, platform])
+}
+
+model Video {
+  id               String @id @default(cuid())
+  url              String @unique
+  title            String
+  platform         String
+  duration         Float?
+  platformVideoId  String?
+  platformContentId String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  transcript       Transcript?
+  highlights       VideoHighlight[]
+  note             VideoNote?
+  conversation     NoteConversation?
+  workspace        Workspace?
+}
+
+model Transcript {
+  id        String @id @default(cuid())
+  language  String
+  text      String
+  cuesJson  String
+  videoId   String @unique
+  video     Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}
+
+model VideoHighlight {
+  id          String @id @default(cuid())
+  startTime   Float
+  title       String
+  description String
+  videoId     String
+  video       Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  @@index([videoId])
+}
+
+model VideoNote {
+  id        String @id @default(cuid())
+  overview  String
+  summary   String
+  videoId   String @unique
+  video     Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  keyPoints VideoNoteKeyPoint[]
+  actionItems VideoNoteActionItem[]
+}
+
+model VideoNoteKeyPoint {
+  id        String @id @default(cuid())
+  text      String
+  timestamp Float?
+  noteId    String
+  note      VideoNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+}
+
+model VideoNoteActionItem {
+  id     String @id @default(cuid())
+  text   String
+  noteId String
+  note   VideoNote @relation(fields: [noteId], references: [id], onDelete: Cascade)
+}
+
+model NoteConversation {
+  id      String @id @default(cuid())
+  videoId String @unique
+  video   Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  messages NoteConversationMessage[]
+}
+
+model NoteConversationMessage {
+  id           String @id @default(cuid())
+  role         String
+  content      String
+  sequence     Int
+  conversationId String
+  conversation NoteConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  @@unique([conversationId, sequence])
+}
+
+model Workspace {
+  id        String @id @default(cuid())
+  userId    String @unique
+  videoId   String @unique
+  updatedAt DateTime @updatedAt
+  user      LocalUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video     Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+}

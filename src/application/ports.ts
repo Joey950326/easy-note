@@ -94,8 +94,19 @@ export interface PlatformSessionStore {
   remove(platform: SupportedPlatform): Promise<void>
 }
 
+export interface PersistedWorkspace {
+  readonly video: VideoReference
+  readonly transcript: TranscriptText
+  readonly analysisResult?: AnalysisResult
+  readonly conversation?: readonly NoteConversationMessage[]
+}
+
 export interface WorkspacePersistenceBoundary {
   saveWorkspace(video: VideoReference, transcript: TranscriptText): Promise<void>
+  loadWorkspace?(): Promise<PersistedWorkspace | null>
+  saveAnalysis?(video: VideoReference, transcript: TranscriptText, analysisResult: AnalysisResult): Promise<void>
+  saveConversation?(video: VideoReference, conversation: readonly NoteConversationMessage[]): Promise<void>
+  clearData?(): Promise<void>
 }
 
 export interface PlayerBoundary {

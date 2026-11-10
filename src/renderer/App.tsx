@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatNoteTimestamp, formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
-import { ElectronPlatformSessionStore, LocalStoragePlatformSessionStore } from '../application/persistence'
+import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
 import './app.css'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -260,6 +260,31 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     if (selectedVideo) void loadVideoReference(selectedVideo)
   }, [selectedVideo])
 
+  useEffect(() => {
+    if (selectedVideo || initialVideo || !services.persistence?.loadWorkspace) return
+    let active = true
+    void services.persistence.loadWorkspace().then(async (snapshot) => {
+      if (!active || !snapshot) return
+      setVideo(snapshot.video)
+      setVideoUrl(snapshot.video.url)
+      setTranscript(snapshot.transcript)
+      setAnalysisResult(snapshot.analysisResult ?? null)
+      setConversation(snapshot.conversation ?? [])
+      setAnalysisPhase(snapshot.analysisResult ? 'complete' : 'idle')
+      onVideoLoaded(snapshot.video)
+      try {
+        await services.player.load(snapshot.video)
+        const [playerDuration, nextCurrentTime] = await Promise.all([services.player.duration(), services.player.currentTime()])
+        if (!active) return
+        setDuration(Math.max(0, playerDuration || snapshot.video.duration || 0))
+        setCurrentTime(Math.max(0, nextCurrentTime))
+      } catch {
+        if (active) setDuration(Math.max(0, snapshot.video.duration || 0))
+      }
+    }).catch(() => undefined)
+    return () => { active = false }
+  }, [initialVideo, onVideoLoaded, selectedVideo, services.persistence, services.player])
+
   async function loadVideo(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const url = videoUrl.trim()
@@ -318,6 +343,7 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
       setAnalysisResult(result)
       setAnalysisTab('highlights')
       setAnalysisPhase('complete')
+      if (services.persistence?.saveAnalysis) await services.persistence.saveAnalysis(video, transcript, result)
     } catch (cause) {
       const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
       setAnalysisError(`分析失败：${message}`)
@@ -343,7 +369,9 @@ function WorkspacePage({ services, selectedVideo, initialVideo, onVideoLoaded }:
     setConversationLoading(true)
     try {
       const answer = await services.ai.ask({ video, transcript: transcript.text, question: trimmedQuestion, history: conversation })
-      setConversation((current) => [...current, { role: 'user', content: trimmedQuestion }, { role: 'assistant', content: answer }])
+      const nextConversation = [...conversation, { role: 'user' as const, content: trimmedQuestion }, { role: 'assistant' as const, content: answer }]
+      setConversation(nextConversation)
+      if (services.persistence?.saveConversation) await services.persistence.saveConversation(video, nextConversation)
       setQuestion('')
       setLastQuestion('')
     } catch (cause) {
@@ -621,7 +649,7 @@ function PlatformBrowsePage({ services, onSelectedVideo }: {
   </section>
 }
 
-function SettingsPage({ username, services }: { readonly username: string; readonly services: ApplicationServices }) {
+function SettingsPage({ username, services, onLogout }: { readonly username: string; readonly services: ApplicationServices; readonly onLogout: () => void }) {
   const browser = services.platformBrowser
   const [statuses, setStatuses] = useState<Record<SupportedPlatform, PlatformStatus>>({ Bilibili: 'unbound', YouTube: 'unbound' })
   const [error, setError] = useState('')
@@ -642,6 +670,19 @@ function SettingsPage({ username, services }: { readonly username: string; reado
     } catch (cause) { setError(cause instanceof Error ? cause.message : '解除平台绑定失败') }
   }
 
+  async function clearLocalData() {
+    if (!window.confirm('清除本地数据将删除最近工作区、分析结果、笔记对话和平台会话，且无法恢复。是否继续？')) return
+    try {
+      setError('')
+      if (services.persistence?.clearData) await services.persistence.clearData()
+      await Promise.all(supportedPlatforms.map(async (platform) => {
+        if (browser) await browser.unbind(platform).catch(() => undefined)
+        await sessionStoreFor(services).remove(platform)
+      }))
+      onLogout()
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '清除本地数据失败') }
+  }
+
   return <section className="settings-page" aria-label="设置页面">
     <p className="section-kicker">应用设置</p>
     <h2>设置</h2>
@@ -650,12 +691,18 @@ function SettingsPage({ username, services }: { readonly username: string; reado
       <h3>账户信息</h3>
       <p>当前本地用户：{username}</p>
       <p>设置页面暂未提供更多配置。</p>
+      <button type="button" className="logout-button settings-logout" onClick={onLogout}>退出登录</button>
       <h3>平台绑定</h3>
       <div className="settings-platform-list">
         {supportedPlatforms.map((platform) => <div className="settings-platform-row" key={platform}>
           <span>{platform}</span><span>{statusLabel(statuses[platform])}</span>
           {statuses[platform] !== 'unbound' && <button type="button" className="player-button" onClick={() => { void unbind(platform) }}>解除 {platform} 绑定</button>}
         </div>)}
+      </div>
+      <div className="settings-danger-zone">
+        <h3>本地数据</h3>
+        <p>清除后，旧工作区、视频分析结果、笔记对话和平台会话都不会恢复。</p>
+        <button type="button" className="danger-button" onClick={() => { void clearLocalData() }}>清除本地数据</button>
       </div>
     </div>
   </section>
@@ -711,6 +758,10 @@ function Sidebar({ page, onPageChange, username }: {
 }
 
 export function EasyNoteApp({ services }: EasyNoteAppProps) {
+  const resolvedServices = useMemo<ApplicationServices>(() => {
+    if (services.persistence || !window.easyNote?.workspacePersistence) return services
+    return { ...services, persistence: new ElectronWorkspacePersistence(window.easyNote.workspacePersistence) }
+  }, [services])
   const [session, setSession] = useState<LocalSession | null>(() => loadRememberedSession())
   const [page, setPage] = useState<AppPage>('workspace')
   const [selectedVideo, setSelectedVideo] = useState<VideoReference | null>(null)
@@ -732,6 +783,8 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
 
   function logout() {
     window.localStorage.removeItem(rememberedSessionKey)
+    setWorkspaceVideo(null)
+    setSelectedVideo(null)
     setSession(null)
     setPage('workspace')
   }
@@ -754,7 +807,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
       <div className="workspace-layout">
         <Sidebar page={page} onPageChange={setPage} username={session.username} />
         <div className="page-content">
-          {page === 'workspace' ? <WorkspacePage services={services} selectedVideo={selectedVideo} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} /> : page === 'browse' ? <PlatformBrowsePage services={services} onSelectedVideo={(video) => { setSelectedVideo(video); setPage('workspace') }} /> : <SettingsPage username={session.username} services={services} />}
+          {page === 'workspace' ? <WorkspacePage services={resolvedServices} selectedVideo={selectedVideo} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} /> : page === 'browse' ? <PlatformBrowsePage services={resolvedServices} onSelectedVideo={(video) => { setSelectedVideo(video); setPage('workspace') }} /> : <SettingsPage username={session.username} services={resolvedServices} onLogout={logout} />}
         </div>
       </div>
     </main>

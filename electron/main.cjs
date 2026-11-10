@@ -1,6 +1,10 @@
 const { app, BrowserWindow, dialog, ipcMain, safeStorage } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
+const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
+const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
+const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
+if (fs.existsSync(bundledPrismaEngine)) process.env.PRISMA_QUERY_ENGINE_LIBRARY = bundledPrismaEngine
 
 function loadEnvFile() {
   const candidates = [path.join(process.cwd(), '.env'), path.join(__dirname, '../.env')]
@@ -17,7 +21,37 @@ function loadEnvFile() {
 loadEnvFile()
 
 const platformSessionFile = () => path.join(app.getPath('userData'), 'platform-sessions.json')
+const workspaceDatabaseFile = () => path.join(app.getPath('userData'), 'easy-note.sqlite')
 const supportedPlatforms = new Set(['Bilibili', 'YouTube'])
+let databasePromise
+
+async function database() {
+  if (!databasePromise) {
+    const client = new PrismaClient({ datasources: { db: { url: `file:${workspaceDatabaseFile()}` } } })
+    databasePromise = initializeDatabase(client).then(() => client)
+  }
+  return databasePromise
+}
+
+async function initializeDatabase(client) {
+  await client.$connect()
+  await client.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "_easy_note_migrations" ("name" TEXT NOT NULL PRIMARY KEY, "appliedAt" DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)')
+  const migrationRoot = [
+    path.join(__dirname, '../prisma/migrations'),
+    path.join(process.resourcesPath || '', 'prisma/migrations'),
+  ].find((candidate) => fs.existsSync(candidate))
+  if (!migrationRoot) throw new Error('Prisma migration files not found')
+  const migrations = fs.readdirSync(migrationRoot).filter((name) => name !== 'migration_lock.toml').sort()
+  for (const name of migrations) {
+    const applied = await client.$queryRawUnsafe('SELECT "name" FROM "_easy_note_migrations" WHERE "name" = ?', name)
+    if (applied.length) continue
+    const sql = fs.readFileSync(path.join(migrationRoot, name, 'migration.sql'), 'utf8')
+    for (const statement of sql.split(/;\s*(?:\r?\n|$)/).map((value) => value.replace(/--[^\n]*/g, '').trim()).filter(Boolean)) {
+      await client.$executeRawUnsafe(statement)
+    }
+    await client.$executeRawUnsafe('INSERT INTO "_easy_note_migrations" ("name") VALUES (?)', name)
+  }
+}
 
 function readPlatformSessions() {
   try {
@@ -54,6 +88,9 @@ ipcMain.handle('easy-note:platform-session:save', async (_event, session) => {
   const sessions = readPlatformSessions()
   sessions[session.platform] = safeStorage.encryptString(JSON.stringify(session)).toString('base64')
   writePlatformSessions(sessions)
+  const db = await database()
+  const user = await db.localUser.upsert({ where: { username: 'user' }, create: { username: 'user' }, update: {} })
+  await db.platformBinding.upsert({ where: { userId_platform: { userId: user.id, platform: session.platform } }, create: { userId: user.id, platform: session.platform, sessionRef: 'secure-storage' }, update: { sessionRef: 'secure-storage' } })
 })
 
 ipcMain.handle('easy-note:platform-session:remove', async (_event, platform) => {
@@ -61,6 +98,74 @@ ipcMain.handle('easy-note:platform-session:remove', async (_event, platform) => 
   const sessions = readPlatformSessions()
   delete sessions[platform]
   writePlatformSessions(sessions)
+  const db = await database()
+  const user = await db.localUser.findUnique({ where: { username: 'user' } })
+  if (user) await db.platformBinding.deleteMany({ where: { userId: user.id, platform } })
+})
+
+async function upsertVideo(db, video) {
+  if (!video || typeof video.url !== 'string' || typeof video.title !== 'string' || typeof video.platform !== 'string') throw new Error('视频数据无效')
+  return db.video.upsert({
+    where: { url: video.url },
+    create: { url: video.url, title: video.title, platform: video.platform, duration: typeof video.duration === 'number' ? video.duration : null, platformVideoId: video.platformVideoId || null, platformContentId: video.platformContentId || null },
+    update: { title: video.title, platform: video.platform, duration: typeof video.duration === 'number' ? video.duration : null, platformVideoId: video.platformVideoId || null, platformContentId: video.platformContentId || null },
+  })
+}
+
+async function saveWorkspace(db, video, transcript) {
+  if (!transcript || typeof transcript.language !== 'string' || typeof transcript.text !== 'string' || !Array.isArray(transcript.cues)) throw new Error('字幕数据无效')
+  const user = await db.localUser.upsert({ where: { username: 'user' }, create: { username: 'user' }, update: {} })
+  const storedVideo = await upsertVideo(db, video)
+  await db.transcript.upsert({ where: { videoId: storedVideo.id }, create: { videoId: storedVideo.id, language: transcript.language, text: transcript.text, cuesJson: JSON.stringify(transcript.cues) }, update: { language: transcript.language, text: transcript.text, cuesJson: JSON.stringify(transcript.cues) } })
+  await db.workspace.upsert({ where: { userId: user.id }, create: { userId: user.id, videoId: storedVideo.id }, update: { videoId: storedVideo.id } })
+}
+
+function videoReference(video) {
+  return { url: video.url, title: video.title, platform: video.platform, ...(video.duration === null ? {} : { duration: video.duration }), ...(video.platformVideoId ? { platformVideoId: video.platformVideoId } : {}), ...(video.platformContentId ? { platformContentId: video.platformContentId } : {}) }
+}
+
+async function loadWorkspace(db) {
+  const user = await db.localUser.findUnique({ where: { username: 'user' }, include: { workspace: { include: { video: { include: { transcript: true, highlights: true, note: { include: { keyPoints: true, actionItems: true } }, conversation: { include: { messages: { orderBy: { sequence: 'asc' } } } } } } } } } })
+  const video = user?.workspace?.video
+  if (!video?.transcript) return null
+  return {
+    video: videoReference(video),
+    transcript: { language: video.transcript.language, text: video.transcript.text, cues: JSON.parse(video.transcript.cuesJson) },
+    analysisResult: video.note ? { highlights: video.highlights.map((item) => ({ startTime: item.startTime, title: item.title, description: item.description })), note: { overview: video.note.overview, keyPoints: video.note.keyPoints.map((item) => ({ text: item.text, ...(item.timestamp === null ? {} : { timestamp: item.timestamp }) })), actionItems: video.note.actionItems.map((item) => item.text), summary: video.note.summary } } : undefined,
+    conversation: video.conversation?.messages.map((item) => ({ role: item.role, content: item.content })) || [],
+  }
+}
+
+ipcMain.handle('easy-note:workspace:save', async (_event, { video, transcript }) => saveWorkspace(await database(), video, transcript))
+ipcMain.handle('easy-note:workspace:load', async () => loadWorkspace(await database()))
+ipcMain.handle('easy-note:analysis:save', async (_event, { video, transcript, analysisResult }) => {
+  const db = await database()
+  await saveWorkspace(db, video, transcript)
+  const storedVideo = await db.video.findUnique({ where: { url: video.url } })
+  if (!storedVideo || !analysisResult || !Array.isArray(analysisResult.highlights)) throw new Error('分析结果无效')
+  const note = typeof analysisResult.note === 'string' ? { overview: analysisResult.note, keyPoints: [], actionItems: [], summary: analysisResult.note } : analysisResult.note
+  await db.$transaction(async (tx) => {
+    await tx.videoHighlight.deleteMany({ where: { videoId: storedVideo.id } })
+    await tx.videoNote.deleteMany({ where: { videoId: storedVideo.id } })
+    await tx.videoHighlight.createMany({ data: analysisResult.highlights.slice(0, 10).map((item) => ({ videoId: storedVideo.id, startTime: item.startTime, title: item.title, description: item.description })) })
+    await tx.videoNote.create({ data: { videoId: storedVideo.id, overview: note.overview, summary: note.summary, keyPoints: { create: note.keyPoints.map((item) => ({ text: item.text, timestamp: item.timestamp ?? null })) }, actionItems: { create: note.actionItems.map((item) => ({ text: item })) } } })
+  })
+})
+ipcMain.handle('easy-note:conversation:save', async (_event, { video, conversation }) => {
+  const db = await database()
+  const storedVideo = await db.video.findUnique({ where: { url: video.url } })
+  if (!storedVideo || !Array.isArray(conversation)) throw new Error('笔记对话数据无效')
+  await db.noteConversation.upsert({ where: { videoId: storedVideo.id }, create: { videoId: storedVideo.id, messages: { create: conversation.map((item, sequence) => ({ role: item.role, content: item.content, sequence })) } }, update: { messages: { deleteMany: {}, create: conversation.map((item, sequence) => ({ role: item.role, content: item.content, sequence })) } } })
+})
+ipcMain.handle('easy-note:data:clear', async () => {
+  const db = await database()
+  await db.$transaction(async (tx) => {
+    await tx.workspace.deleteMany()
+    await tx.video.deleteMany()
+    await tx.platformBinding.deleteMany()
+    await tx.localUser.deleteMany()
+  })
+  try { fs.unlinkSync(platformSessionFile()) } catch (cause) { if (cause.code !== 'ENOENT') throw cause }
 })
 
 ipcMain.handle('easy-note:markdown-export', async (event, { filename, content }) => {
@@ -123,7 +228,11 @@ function createWindow() {
   }
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
+  try { await database() } catch (cause) {
+    console.error('本地数据库初始化失败', cause)
+    try { fs.writeFileSync(path.join(app.getPath('userData'), 'database-error.log'), String(cause?.stack || cause)) } catch {}
+  }
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
