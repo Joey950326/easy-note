@@ -15,6 +15,7 @@ function errorStatus(kind) {
 function requestHeader(request, name) {
   const headers = request?.headers
   if (!headers) return undefined
+  if (typeof headers.get === 'function') return headers.get(name) ?? undefined
   for (const [key, value] of Object.entries(headers)) {
     if (key.toLowerCase() === name.toLowerCase()) return value
   }

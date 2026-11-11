@@ -277,6 +277,15 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     setJumpTime(String(target))
   }
 
+  async function seekAndPlay(seconds: number) {
+    const target = duration > 0 ? Math.min(Math.max(0, seconds), duration) : Math.max(0, seconds)
+    await runPlayerAction(async () => {
+      await services.player.seek(target)
+      await services.player.play()
+    })
+    setJumpTime(String(target))
+  }
+
   async function jumpToTime(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const target = Number(jumpTime)
@@ -393,7 +402,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         </div>
         {analysisTab === 'highlights' ? <section aria-label="视频看点结果" className="analysis-result">
           <h3>视频看点</h3>
-          {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{analysisResult.highlights.slice(0, 10).map((highlight) => <li key={`${highlight.startTime}-${highlight.title}`}><button type="button" className="highlight-item" onClick={() => { void seekTo(highlight.startTime) }}><span className="highlight-time">{formatTime(highlight.startTime)}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
+          {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{analysisResult.highlights.slice(0, 10).map((highlight) => <li key={`${highlight.startTime}-${highlight.title}`}><button type="button" className="highlight-item" onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(highlight.startTime)}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
         </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
           <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
         </section>}

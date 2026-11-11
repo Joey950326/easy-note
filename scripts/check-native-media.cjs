@@ -73,7 +73,7 @@ async function run() {
     if (!match) throw new Error(`Electron smoke exited ${exitCode} without a result`)
     const report = JSON.parse(match[1])
     if (!report.pass) throw new Error(`${report.error || 'native media smoke failed'}; requestAudit=${JSON.stringify(report.requestAudit || [])}; sessionAudit=${JSON.stringify(report.sessionAudit || [])}`)
-    console.log(`NATIVE_MEDIA_SMOKE_PASS: metadata=${report.metadata} progressed=${report.progressed} paused=${report.paused} seeked=${report.seeked} audioOutput=${report.audioOutput} released=${report.released} untrustedStatus=${report.untrustedStatus}`)
+    console.log(`NATIVE_MEDIA_SMOKE_PASS: metadata=${report.metadata} progressed=${report.progressed} paused=${report.paused} seeked=${report.seeked} pauseResumed=${report.pauseResumed} unbufferedSeekResumed=${report.unbufferedSeekResumed} audioOutput=${report.audioOutput} released=${report.released} untrustedStatus=${report.untrustedStatus}`)
   } finally {
     if (child && child.exitCode === null) child.kill()
     await fsp.rm(tempDir, { recursive: true, force: true })
@@ -96,7 +96,7 @@ async function createSyntheticSample(outputPath) {
     '-hide_banner', '-loglevel', 'error', '-y',
     '-f', 'lavfi', '-i', 'color=c=blue:s=320x180:r=24',
     '-f', 'lavfi', '-i', 'sine=frequency=880:sample_rate=48000',
-    '-t', '3', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-movflags', '+faststart', outputPath,
+    '-t', '120', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outputPath,
   ])
   const stat = await fsp.stat(outputPath)
   if (!stat.isFile() || stat.size < 1) throw new Error('ffmpeg produced an empty local media sample')
@@ -121,6 +121,13 @@ function rendererScript() {
       })
       const report = (value) => { document.getElementById('result').textContent = JSON.stringify(value); window.easyNote.report(value) }
       const evidence = {}
+      const until = async (predicate, label, timeout = 4000) => {
+        const started = performance.now()
+        while (!predicate()) {
+          if (performance.now() - started > timeout) throw new Error(label + ' timeout')
+          await new Promise((resolve) => setTimeout(resolve, 25))
+        }
+      }
       try {
         const opened = await window.easyNote.mediaBridge.open(
           { platform: 'Bilibili', platformVideoId: 'BVnativefixture', platformContentId: '1' },
@@ -160,11 +167,23 @@ function rendererScript() {
         video.pause()
         if (!video.paused) throw new Error('pause did not take effect')
         evidence.paused = true
-        const target = Math.max(0, Math.min(duration - 0.05, duration / 2))
+        const pausedTime = video.currentTime
+        await video.play()
+        await until(() => !video.paused && video.currentTime > pausedTime + 0.15, 'pause-only resume')
+        evidence.pauseResumed = true
+        video.pause()
+        const target = duration * 0.8
+        evidence.bufferedBeforeSeek = Array.from({ length: video.buffered.length }, (_, index) => [video.buffered.start(index), video.buffered.end(index)])
+        evidence.target = target
+        if (evidence.bufferedBeforeSeek.some(([, end]) => end >= target)) throw new Error('seek target must be beyond buffered media; use the synthetic sample or a longer local sample')
         video.currentTime = target
-        await waitFor('seeked')
-        if (Math.abs(video.currentTime - target) > 0.5) throw new Error('seek did not take effect')
+        video.play().catch((error) => { evidence.playError = error.message })
+        await until(() => !video.seeking && !video.paused && video.currentTime > target + 0.2, 'resume after unbuffered seek')
         evidence.seeked = true
+        evidence.unbufferedSeekResumed = true
+        evidence.resumedTime = video.currentTime
+        await until(() => !video.paused && video.currentTime > evidence.resumedTime + 0.25, 'continued playback after unbuffered seek')
+        evidence.continuedTime = video.currentTime
         evidence.audioOutput = audioOutput
         evidence.audioContextState = audioContext.state
         evidence.audioVariation = audioVariation
@@ -187,7 +206,7 @@ function rendererScript() {
         if (!progressed) throw new Error('play did not advance currentTime')
         report({ pass: true, ...evidence })
       } catch (error) {
-        report({ pass: false, ...evidence, error: String(error?.message || error) })
+        report({ pass: false, ...evidence, currentTime: video.currentTime, seeking: video.seeking, mediaError: video.error?.code || null, error: String(error?.message || error) })
       }
     })()
   `
@@ -197,7 +216,6 @@ function mainProcessScript({ indexPath, samplePath, sampleSize, preloadPath, pro
   return `
     const { app, BrowserWindow, ipcMain, protocol, session } = require('electron')
     const fs = require('node:fs')
-    const { Readable } = require('node:stream')
     const { createMediaBridge } = require(${JSON.stringify(productionBridge)})
     const { createMediaProtocolHandler } = require(${JSON.stringify(productionProtocol)})
     const sample = ${JSON.stringify(samplePath)}
@@ -213,14 +231,29 @@ function mainProcessScript({ indexPath, samplePath, sampleSize, preloadPath, pro
       sessionForPartition: (partition) => {
         if (partition !== mediaPartition) throw new Error('unexpected partition: ' + partition)
         return { fetch: async (_url, init = {}) => {
-          sessionAudit.push({ method: init.method || 'GET', hasRange: Boolean(init.headers?.Range), referer: init.headers?.Referer || null })
+          sessionAudit.push({ method: init.method || 'GET', hasRange: Boolean(init.headers?.Range), range: init.headers?.Range || null, referer: init.headers?.Referer || null })
           if (!init.headers?.Range) return new Response(JSON.stringify({ code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } }), { headers: { 'content-type': 'application/json' } })
           const match = String(init.headers.Range).match(/^bytes=(\\d+)-(\\d*)$/)
           if (!match) return new Response(null, { status: 416 })
           const start = Number(match[1])
           const end = match[2] ? Math.min(Number(match[2]), sampleSize - 1) : sampleSize - 1
           if (start >= sampleSize || end < start) return new Response(null, { status: 416, headers: { 'content-range': 'bytes */' + sampleSize } })
-          return new Response(Readable.toWeb(fs.createReadStream(sample, { start, end })), { status: 206, headers: { 'content-type': 'video/mp4', 'content-length': String(end - start + 1), 'accept-ranges': 'bytes', 'content-range': 'bytes ' + start + '-' + end + '/' + sampleSize } })
+          // Bound the buffer so a seek must issue a new Chromium Range request.
+          const bytes = fs.readFileSync(sample)
+          let offset = start
+          let cancelled = false
+          const body = new ReadableStream({
+            async pull(controller) {
+              if (offset > end) { controller.close(); return }
+              await new Promise((resolve) => setTimeout(resolve, 300))
+              if (cancelled) return
+              const next = Math.min(offset + 16384, end + 1)
+              controller.enqueue(bytes.subarray(offset, next))
+              offset = next
+            },
+            cancel() { cancelled = true },
+          })
+          return new Response(body, { status: 206, headers: { 'content-type': 'video/mp4', 'content-length': String(end - start + 1), 'accept-ranges': 'bytes', 'content-range': 'bytes ' + start + '-' + end + '/' + sampleSize } })
         } }
       },
     })
@@ -257,6 +290,7 @@ function mainProcessScript({ indexPath, samplePath, sampleSize, preloadPath, pro
           requestAudit.push({
             keys: Object.keys(request).sort(),
             method: request.method,
+            range: request.headers.get('Range'),
             scheme: (() => { try { return new URL(request.url).protocol } catch { return 'invalid' } })(),
             referrer: request.referrer,
             initiatorOrigin: request.initiatorOrigin,
@@ -268,6 +302,13 @@ function mainProcessScript({ indexPath, samplePath, sampleSize, preloadPath, pro
       const window = new BrowserWindow({ show: false, webPreferences: { partition: appPartition, contextIsolation: true, nodeIntegration: false, preload: ${JSON.stringify(preloadPath)} } })
       trustedWindow = window
       ipcMain.on('smoke:result', (_event, result) => {
+        if (result.pass) {
+          const ranges = requestAudit.map((request) => request.range)
+          const forwarded = sessionAudit.filter((request) => request.hasRange).map((request) => request.range)
+          if (!ranges.some((range) => /^bytes=[1-9]/.test(range)) || JSON.stringify(ranges) !== JSON.stringify(forwarded)) {
+            result = { ...result, pass: false, error: 'Chromium seek Range was not forwarded unchanged' }
+          }
+        }
         console.log('SMOKE_RESULT:' + JSON.stringify({ ...result, requestAudit, sessionAudit }))
         setTimeout(() => app.quit(), 50)
       })
