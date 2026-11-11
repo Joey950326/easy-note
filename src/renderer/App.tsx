@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
@@ -164,13 +164,15 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const playerMountRef = useRef<HTMLDivElement>(null)
   const playerUnmount = useRef<(() => void) | undefined>(undefined)
   const [playerRevision, setPlayerRevision] = useState(0)
+  const mediaOperation = useRef<Promise<void>>(Promise.resolve())
+  const playback = useRef<{ video: VideoReference; sessionContext?: PlatformSession['sessionContext'] } | null>(null)
 
   useEffect(() => () => {
     playerUnmount.current?.()
     playerUnmount.current = undefined
   }, [services.player])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!playerRevision || !playerMountRef.current || !services.player.mount) return
     try {
       playerUnmount.current = services.player.mount(playerMountRef.current)
@@ -191,37 +193,78 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext']) {
     invalidateAnalysis()
-    const requestGeneration = generation.current
+    let requestGeneration = generation.current
     setLoading(true)
     setError('')
-    setSubtitleError('')
     const previousVideo = video
     const sameVideo = Boolean(previousVideo
       && previousVideo.platform === nextVideo.platform
       && previousVideo.platformContentId === nextVideo.platformContentId
       && (previousVideo.url === nextVideo.url || (previousVideo.platformVideoId && previousVideo.platformVideoId === nextVideo.platformVideoId)))
-    if (!sameVideo) {
-      setTranscript(null)
-      setAnalysisResult(null)
-      setConversation([])
-      setQuestion('')
-      setLastQuestion('')
-      setConversationError('')
-    }
     try {
       const platform = supportedPlatforms.includes(nextVideo.platform as SupportedPlatform) ? nextVideo.platform as SupportedPlatform : null
       const session = platform && !providedSessionContext ? await readPlatformSession(services, platform) : null
       const sessionContext = providedSessionContext ?? session?.sessionContext
       if (requestGeneration !== generation.current) return
-      // mount cleanup may close its player's current handle: run it before replacing media.
-      playerUnmount.current?.()
-      playerUnmount.current = undefined
-      await services.player.load(nextVideo, sessionContext)
-      const [playerDuration, nextCurrentTime] = await Promise.all([
-        services.player.duration(),
-        services.player.currentTime(),
-      ])
-      if (requestGeneration !== generation.current) return
+      // A superseding selection/clear/logout must not let a late load close a newer handle.
+      const operation = mediaOperation.current.then(async () => {
+        if (requestGeneration !== generation.current) return null
+        const previousPlayback = playback.current
+        const previousTime = previousPlayback ? await services.player.currentTime() : 0
+        if (requestGeneration !== generation.current) return null
+        // Cleanup owns the old handle; never run it after loading the replacement.
+        playerUnmount.current?.()
+        playerUnmount.current = undefined
+        try {
+          let playerDuration: number
+          let nextCurrentTime: number
+          try {
+            await services.player.load(nextVideo, sessionContext)
+            ;[playerDuration, nextCurrentTime] = await Promise.all([
+              services.player.duration(),
+              services.player.currentTime(),
+            ])
+          } catch (cause) {
+            if (requestGeneration !== generation.current) return null
+            if (previousPlayback) {
+              try {
+                await services.player.load(previousPlayback.video, previousPlayback.sessionContext)
+                await services.player.seek(previousTime)
+                if (requestGeneration !== generation.current) return null
+                setCurrentTime(Math.max(0, previousTime))
+                setPlayerRevision((revision) => revision + 1)
+              } catch (recoveryCause) {
+                const message = recoveryCause instanceof Error ? recoveryCause.message : '播放器恢复失败'
+                throw new Error(`${cause instanceof Error ? cause.message : '视频加载失败'}；恢复原视频失败：${message}，请重新加载`)
+              }
+            }
+            throw cause
+          }
+          return { playerDuration, nextCurrentTime }
+        } finally {
+          if (requestGeneration !== generation.current) await services.player.close?.()
+        }
+      })
+      mediaOperation.current = operation.then(() => undefined, () => undefined)
+      const loadedPlayback = await operation
+      if (!loadedPlayback || requestGeneration !== generation.current) return
+      const { playerDuration, nextCurrentTime } = loadedPlayback
+      // Requests about the still-visible old video may have started during load.
+      // Commit starts a fresh generation without losing the user's pending tab intent.
+      requestGeneration = ++generation.current
+      analysisRequest.current = null
+      setAnalysisPhase('idle')
+      setConversationLoading(false)
+      playback.current = { video: nextVideo, sessionContext }
+      setSubtitleError('')
+      if (!sameVideo) {
+        setTranscript(null)
+        setAnalysisResult(null)
+        setConversation([])
+        setQuestion('')
+        setLastQuestion('')
+        setConversationError('')
+      }
       const nextDuration = playerDuration > 0 ? playerDuration : (nextVideo.duration ?? 0)
       setPlayerRevision((revision) => revision + 1)
       setVideo(nextVideo)
