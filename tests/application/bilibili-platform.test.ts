@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BilibiliPublicPlatform, extractBilibiliVideoId, isBilibiliVideoUrl } from '../../src/platform/bilibili'
+import { BilibiliPublicPlatform, BilibiliSubtitleError, extractBilibiliVideoId, isBilibiliVideoUrl } from '../../src/platform/bilibili'
 import { BilibiliPublicPlayer } from '../../src/platform/bilibili-player'
 
 function jsonResponse(value: unknown, ok = true): Response {
@@ -46,6 +46,21 @@ describe('Bilibili 公共视频平台边界', () => {
     })
   })
 
+  it('兼容线上 subtitle.subtitles 字段并返回实际语言', async () => {
+    const platform = new BilibiliPublicPlatform({
+      fetch: async (input) => {
+        if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '线上字段 Fixture', duration: 60 } })
+        if (input.includes('/x/player/v2')) return jsonResponse({ code: 0, data: { subtitle: {
+          subtitles: [{ lan: 'zh-CN', lan_doc: '中文（简体）', subtitle_url: '/online.json' }],
+        } } })
+        return jsonResponse({ body: [{ from: 0, to: 2, content: '线上字段字幕' }] })
+      },
+    })
+
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+    await expect(platform.getTranscript(video)).resolves.toMatchObject({ language: '中文（简体）', text: '线上字段字幕' })
+  })
+
   it('字幕按语言偏好、中文、英文顺序选择并返回实际语言', async () => {
     const platform = new BilibiliPublicPlatform({
       fetch: async (input) => {
@@ -62,6 +77,58 @@ describe('Bilibili 公共视频平台边界', () => {
     const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
     await expect(platform.getTranscript(video, 'ja-JP')).resolves.toMatchObject({ language: '日本語', text: '日本語字幕' })
     await expect(platform.getTranscript(video, 'fr-FR')).resolves.toMatchObject({ language: '中文', text: '中文字幕' })
+  })
+
+  it('need_login_subtitle 明确分类为需要登录，而不是无字幕', async () => {
+    const platform = new BilibiliPublicPlatform({
+      fetch: async (input) => input.includes('/x/web-interface/view')
+        ? jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '需登录字幕 Fixture', duration: 60 } })
+        : jsonResponse({ code: 0, data: { need_login_subtitle: true, subtitle: { subtitles: [] } } }),
+    })
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+
+    const error = await platform.getTranscript(video).catch((cause) => cause)
+    expect(error).toBeInstanceOf(BilibiliSubtitleError)
+    expect(error).toMatchObject({ kind: 'login-required' })
+    expect(error).toHaveProperty('message', 'Bilibili 字幕需要登录或当前会话无权访问')
+  })
+
+  it('字幕权限拒绝、目录为空和正文为空分别分类', async () => {
+    const cases = [
+      { name: '权限拒绝', response: jsonResponse({ code: -403, message: '无权访问' }), kind: 'permission-denied', message: 'Bilibili 字幕访问被拒绝' },
+      { name: '目录为空', response: jsonResponse({ code: 0, data: { subtitle: { subtitles: [] } } }), kind: 'unavailable', message: '视频没有可用字幕目录' },
+      { name: '正文为空', response: jsonResponse({ code: 0, data: { subtitle: { subtitles: [{ lan: 'zh-CN', lan_doc: '中文', subtitle_url: '/empty.json' }] } } }), kind: 'empty', message: 'Bilibili 字幕正文为空' },
+    ] as const
+
+    for (const testCase of cases) {
+      const platform = new BilibiliPublicPlatform({
+        fetch: async (input) => {
+          if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: testCase.name, duration: 60 } })
+          if (input.includes('/x/player/v2')) return testCase.response
+          return jsonResponse({ body: [] })
+        },
+      })
+      const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture')
+      const error = await platform.getTranscript(video).catch((cause) => cause)
+      expect(error).toMatchObject({ kind: testCase.kind, message: testCase.message })
+    }
+  })
+
+  it('字幕目录和正文的网络或不可解析响应分类为 network', async () => {
+    const directoryNetwork = new BilibiliPublicPlatform({ fetch: async (input) => {
+      if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '网络 Fixture', duration: 60 } })
+      throw new TypeError('network unavailable')
+    } })
+    const video = await directoryNetwork.openVideo('https://www.bilibili.com/video/BV1fixture')
+    await expect(directoryNetwork.getTranscript(video)).rejects.toMatchObject({ kind: 'network' })
+
+    const invalidBody = new BilibiliPublicPlatform({ fetch: async (input) => {
+      if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: '解析 Fixture', duration: 60 } })
+      if (input.includes('/x/player/v2')) return jsonResponse({ code: 0, data: { subtitle: { subtitles: [{ lan: 'zh-CN', subtitle_url: '/invalid.json' }] } } })
+      return new Response('<html>not json</html>', { status: 200, headers: { 'content-type': 'text/html' } })
+    } })
+    const invalidVideo = await invalidBody.openVideo('https://www.bilibili.com/video/BV1fixture')
+    await expect(invalidBody.getTranscript(invalidVideo)).rejects.toMatchObject({ kind: 'network' })
   })
 
   it('失效或私密视频返回明确错误', async () => {

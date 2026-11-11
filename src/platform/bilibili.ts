@@ -24,7 +24,24 @@ interface BilibiliSubtitleItem {
 }
 
 interface BilibiliSubtitleData {
-  readonly subtitle?: { readonly list?: readonly BilibiliSubtitleItem[] }
+  readonly need_login_subtitle?: boolean
+  readonly subtitle?: {
+    readonly list?: readonly BilibiliSubtitleItem[]
+    readonly subtitles?: readonly BilibiliSubtitleItem[]
+    readonly need_login_subtitle?: boolean
+  }
+}
+
+export type BilibiliSubtitleErrorKind = 'login-required' | 'permission-denied' | 'unavailable' | 'empty' | 'network'
+
+export class BilibiliSubtitleError extends Error {
+  readonly kind: BilibiliSubtitleErrorKind
+
+  constructor(kind: BilibiliSubtitleErrorKind, message: string) {
+    super(message)
+    this.name = 'BilibiliSubtitleError'
+    this.kind = kind
+  }
 }
 
 interface BilibiliSubtitleBodyItem {
@@ -157,18 +174,64 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
   async getTranscript(video: VideoReference, languagePreference = 'zh-CN', sessionContext?: PlatformSessionContext): Promise<TranscriptText> {
     const videoId = video.platformVideoId
     const cid = video.platformContentId
-    if (!videoId || !cid) throw new Error('Bilibili 视频信息不完整，无法获取字幕')
+    if (!videoId || !cid) throw new BilibiliSubtitleError('unavailable', 'Bilibili 视频信息不完整，无法获取字幕')
     const idQuery = videoId.startsWith('av') ? `aid=${videoId.slice(2)}` : `bvid=${encodeURIComponent(videoId)}`
-    const subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/v2?${idQuery}&cid=${encodeURIComponent(cid)}`, undefined, sessionContext)
-    if (!subtitleResponse.ok) throw new Error('Bilibili 字幕加载失败')
-    const subtitleData = apiData<BilibiliSubtitleData>(asApiResponse(await subtitleResponse.json()), 'Bilibili 字幕加载失败')
-    const subtitle = chooseSubtitle(subtitleData.subtitle?.list ?? [], languagePreference)
-    if (!subtitle?.subtitle_url) throw new Error('视频没有可用字幕')
+    let subtitleResponse: Response
+    try {
+      subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/v2?${idQuery}&cid=${encodeURIComponent(cid)}`, undefined, sessionContext)
+    } catch {
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    if (!subtitleResponse.ok) {
+      if (subtitleResponse.status === 401) throw new BilibiliSubtitleError('login-required', 'Bilibili 字幕需要登录或当前会话无权访问')
+      if (subtitleResponse.status === 403) throw new BilibiliSubtitleError('permission-denied', 'Bilibili 字幕访问被拒绝')
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
 
-    const bodyResponse = await this.fetcher(subtitleUrl(subtitle.subtitle_url), undefined, sessionContext)
-    if (!bodyResponse.ok) throw new Error('Bilibili 字幕加载失败')
-    const cues = subtitleCues(await bodyResponse.json())
-    if (!cues.length) throw new Error('视频没有可用字幕')
+    let subtitlePayload: unknown
+    try {
+      subtitlePayload = await subtitleResponse.json()
+    } catch {
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    const subtitleApi = asApiResponse(subtitlePayload)
+    const apiMessage = subtitleApi.message ?? ''
+    if (typeof subtitleApi.code === 'number' && subtitleApi.code !== 0) {
+      if (subtitleApi.code === -101 || /登录|login|not[ -]?logged/i.test(apiMessage)) {
+        throw new BilibiliSubtitleError('login-required', 'Bilibili 字幕需要登录或当前会话无权访问')
+      }
+      if (subtitleApi.code === -403 || /无权|权限|禁止|forbidden|permission/i.test(apiMessage)) {
+        throw new BilibiliSubtitleError('permission-denied', 'Bilibili 字幕访问被拒绝')
+      }
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+
+    const subtitleData = asRecord(subtitleApi.data) as BilibiliSubtitleData | null
+    if (subtitleData?.need_login_subtitle === true || subtitleData?.subtitle?.need_login_subtitle === true) {
+      throw new BilibiliSubtitleError('login-required', 'Bilibili 字幕需要登录或当前会话无权访问')
+    }
+    const subtitle = chooseSubtitle(subtitleData?.subtitle?.subtitles ?? subtitleData?.subtitle?.list ?? [], languagePreference)
+    if (!subtitle?.subtitle_url) throw new BilibiliSubtitleError('unavailable', '视频没有可用字幕目录')
+
+    let bodyResponse: Response
+    try {
+      bodyResponse = await this.fetcher(subtitleUrl(subtitle.subtitle_url), undefined, sessionContext)
+    } catch {
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    if (!bodyResponse.ok) {
+      if (bodyResponse.status === 401) throw new BilibiliSubtitleError('login-required', 'Bilibili 字幕需要登录或当前会话无权访问')
+      if (bodyResponse.status === 403) throw new BilibiliSubtitleError('permission-denied', 'Bilibili 字幕访问被拒绝')
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    let bodyPayload: unknown
+    try {
+      bodyPayload = await bodyResponse.json()
+    } catch {
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    const cues = subtitleCues(bodyPayload)
+    if (!cues.length) throw new BilibiliSubtitleError('empty', 'Bilibili 字幕正文为空')
     return {
       language: subtitle.lan_doc ?? subtitle.lan ?? '未知',
       text: cues.map((cue) => cue.text).join('\n'),

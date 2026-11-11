@@ -28,3 +28,16 @@ Status: ready-for-agent
 ## Blockers
 
 若 API 字段或权限语义无法从 fixture/脱敏证据判定，停止并报告；不得用 ASR、音轨下载、模型或付费服务填补缺口。
+
+## 实现状态
+
+- [x] `subtitle.subtitles` 与旧 `subtitle.list` 字段兼容，保留用户偏好、中文、英文、首个可用字幕选择顺序。
+- [x] 通过脱敏 fixture 覆盖 `need_login_subtitle`、权限拒绝、目录为空、正文为空、网络/非 JSON 响应，并暴露 `BilibiliSubtitleError.kind`：`login-required`、`permission-denied`、`unavailable`、`empty`、`network`。
+- [x] 复用同一 `sessionContext` 到元数据、字幕目录和字幕正文请求（已有聚焦测试覆盖）。
+- [ ] 目标视频登录态及真实平台字幕：未执行，留给独立人工验收 worker；不能据 fixture 结论推断目标视频无字幕。
+- [ ] renderer 文案与应用接线：未执行，属于 integration lane。
+
+独占改动：`src/platform/bilibili.ts`、`tests/application/bilibili-platform.test.ts`。
+公开接口：`BilibiliPublicPlatform.getTranscript(video, languagePreference?, sessionContext?) -> Promise<TranscriptText>`；字幕失败抛出带公开 `kind` 的 `BilibiliSubtitleError`，中文消息契约为登录“Bilibili 字幕需要登录或当前会话无权访问”、权限“Bilibili 字幕访问被拒绝”、无目录“视频没有可用字幕目录”、空正文“Bilibili 字幕正文为空”、网络“Bilibili 字幕网络请求失败”。
+
+验证命令：`npx vitest run tests/application/bilibili-platform.test.ts`、`npx tsc --noEmit`、`git diff --check` 均通过。工作树：独立 worktree `C:/Users/Joey/wt/easy-note/pi-worktree-3b14fc93-dafc-4792-8711-2823053e7812-s0-0`；分支：`pi-subagents/subtitle-implementation-3b14fc9-4c42-s0-t0`。
