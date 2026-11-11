@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
-import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '../platform/bilibili'
@@ -9,6 +9,10 @@ import './app.css'
 const rememberedSessionKey = 'easy-note.local-session'
 const defaultUsername = 'user'
 const defaultPassword = '123456'
+
+// One Workspace owner per shared player, including across logout/login mounts.
+// Late bridge handles are released by the player; only this owner may close it.
+const playerOwners = new WeakMap<PlayerBoundary, symbol>()
 
 export interface EasyNoteAppProps {
   readonly services: ApplicationServices
@@ -148,19 +152,21 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [conversationLoading, setConversationLoading] = useState(false)
   const generation = useRef(0)
   const analysisRequest = useRef<Promise<void> | null>(null)
-  const waitingForTranscript = useRef(false)
-  useEffect(() => () => { generation.current += 1 }, [])
+  const waitingForTranscript = useRef<number | null>(null)
+  useEffect(() => () => { generation.current += 1; waitingForTranscript.current = null }, [])
 
   function invalidateAnalysis() {
     generation.current += 1
     analysisRequest.current = null
-    waitingForTranscript.current = false
+    waitingForTranscript.current = null
     setAnalysisPhase('idle')
     setAnalysisError('')
     setAnalysisTab('subtitle')
     setConversationLoading(false)
     setLoading(false)
   }
+  const playerOwner = useRef(Symbol('Workspace player owner'))
+  const ownsPlayer = () => playerOwners.get(services.player) === playerOwner.current
   const playerMountRef = useRef<HTMLDivElement>(null)
   const playerUnmount = useRef<(() => void) | undefined>(undefined)
   const [playerRevision, setPlayerRevision] = useState(0)
@@ -168,12 +174,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const playback = useRef<{ video: VideoReference; sessionContext?: PlatformSession['sessionContext'] } | null>(null)
 
   useEffect(() => () => {
-    playerUnmount.current?.()
+    if (ownsPlayer()) {
+      playerUnmount.current?.()
+      void services.player.close?.()
+      playerOwners.delete(services.player)
+    }
     playerUnmount.current = undefined
   }, [services.player])
 
   useLayoutEffect(() => {
-    if (!playerRevision || !playerMountRef.current || !services.player.mount) return
+    if (!ownsPlayer() || !playerRevision || !playerMountRef.current || !services.player.mount) return
     try {
       playerUnmount.current = services.player.mount(playerMountRef.current)
     } catch (cause) {
@@ -213,8 +223,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         const previousTime = previousPlayback ? await services.player.currentTime() : 0
         if (requestGeneration !== generation.current) return null
         // Cleanup owns the old handle; never run it after loading the replacement.
-        playerUnmount.current?.()
+        if (ownsPlayer()) playerUnmount.current?.()
         playerUnmount.current = undefined
+        playerOwners.set(services.player, playerOwner.current)
         try {
           let playerDuration: number
           let nextCurrentTime: number
@@ -242,7 +253,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
           }
           return { playerDuration, nextCurrentTime }
         } finally {
-          if (requestGeneration !== generation.current) await services.player.close?.()
+          if (requestGeneration !== generation.current && ownsPlayer()) await services.player.close?.()
         }
       })
       mediaOperation.current = operation.then(() => undefined, () => undefined)
@@ -251,7 +262,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const { playerDuration, nextCurrentTime } = loadedPlayback
       // Requests about the still-visible old video may have started during load.
       // Commit starts a fresh generation without losing the user's pending tab intent.
+      const pendingTabIntent = waitingForTranscript.current === requestGeneration
       requestGeneration = ++generation.current
+      waitingForTranscript.current = pendingTabIntent ? requestGeneration : null
       analysisRequest.current = null
       setAnalysisPhase('idle')
       setConversationLoading(false)
@@ -288,8 +301,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (requestGeneration !== generation.current) return
       setTranscript(nextTranscript)
       setLoading(false)
-      if (waitingForTranscript.current) {
-        waitingForTranscript.current = false
+      if (waitingForTranscript.current === requestGeneration) {
+        waitingForTranscript.current = null
         void analyzeVideo(false, nextVideo, nextTranscript)
       }
       if (services.persistence) await services.persistence.saveWorkspace(nextVideo, nextTranscript)
@@ -298,7 +311,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
       setError(message)
     } finally {
-      if (requestGeneration === generation.current) setLoading(false)
+      if (requestGeneration === generation.current) {
+        waitingForTranscript.current = null
+        setLoading(false)
+      }
     }
   }
 
@@ -345,7 +361,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (requestGeneration !== generation.current) return
       setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
     } finally {
-      if (requestGeneration === generation.current) setLoading(false)
+      if (requestGeneration === generation.current) {
+        waitingForTranscript.current = null
+        setLoading(false)
+      }
     }
   }
 
@@ -421,7 +440,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   function activateTab(tab: AnalysisTab) {
     setAnalysisTab(tab)
-    waitingForTranscript.current = tab !== 'subtitle' && loading && !transcript
+    // Visible A subtitles are not the pending replacement's transcript.
+    waitingForTranscript.current = tab !== 'subtitle' && loading ? generation.current : null
     if (tab !== 'subtitle' && !loading) void analyzeVideo()
   }
 

@@ -6,6 +6,7 @@ import { ElectronSessionPlayer } from './electron-session-player'
 /** 根据当前视频选择平台播放器，同时保持工作区唯一的受控播放器边界。 */
 export class PublicVideoPlayer implements PlayerBoundary {
   readonly name = 'Bilibili 与 YouTube 公共播放器'
+  private generation = 0
   private active: PlayerBoundary | null = null
   private activeTimeUpdateCleanup: (() => void) | null = null
   private activeAuthenticationExpiredCleanup: (() => void) | null = null
@@ -20,16 +21,19 @@ export class PublicVideoPlayer implements PlayerBoundary {
   ) {}
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    const generation = ++this.generation
     this.activeTimeUpdateCleanup?.()
     this.activeTimeUpdateCleanup = null
     this.activeAuthenticationExpiredCleanup?.()
     this.activeAuthenticationExpiredCleanup = null
     await this.active?.close?.()
+    if (generation !== this.generation) return
     const isYouTube = video.platform.toLowerCase().includes('youtube')
     this.active = sessionContext
       ? (isYouTube ? this.youtubeSession : this.bilibiliSession)
       : (isYouTube ? this.youtube : this.bilibili)
     await this.active.load(video, sessionContext)
+    if (generation !== this.generation) return
     if (this.active.onTimeUpdate && this.timeUpdateListeners.size > 0) {
       this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
         this.timeUpdateListeners.forEach((listener) => listener(seconds))
@@ -51,8 +55,10 @@ export class PublicVideoPlayer implements PlayerBoundary {
   }
 
   async close(): Promise<void> {
-    await this.active?.close?.()
+    ++this.generation
+    const active = this.active
     this.active = null
+    await active?.close?.()
   }
 
   async seek(seconds: number): Promise<void> {

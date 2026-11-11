@@ -312,13 +312,16 @@ it('A requests started while B is loading cannot populate B after the successful
   await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
   tab('视频笔记')
   f.services.ai.ask = async () => lateAnswer.promise
-  f.services.ai.analyze = async () => lateAnalysis.promise
+  const pendingBAnalysis = deferred<AnalysisResult>()
+  const analyzeDuringLoad = vi.fn(async (input: { video: VideoReference }) => input.video === videoA ? lateAnalysis.promise : pendingBAnalysis.promise)
+  f.services.ai.analyze = analyzeDuringLoad
   ask('A-question-during-load')
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: '重新生成视频笔记' }))
   await act(async () => { pending.resolve(f.opened(videoB)) })
   await screen.findByRole('heading', { name: videoB.title })
   await waitFor(() => expect(f.saves).toHaveLength(4))
+  expect(analyzeDuringLoad.mock.calls.filter(([input]) => input.video === videoB)).toHaveLength(1)
   await act(async () => { lateAnswer.resolve('late-during-load-answer'); lateAnalysis.resolve({ highlights: [], note: 'late-during-load-note' }) })
   tab('视频笔记')
   expect(screen.queryByText('late-during-load-answer')).not.toBeInTheDocument()
@@ -327,4 +330,125 @@ it('A requests started while B is loading cannot populate B after the successful
   expect(f.persisted()).toMatchObject({ video: videoB })
   expect(f.persisted()?.conversation).toBeUndefined()
   expect(f.persisted()?.analysisResult).toBeUndefined()
+})
+
+it('cross-mount ownership: late B after logout/login cannot replace or close current C', async () => {
+  const f = await fixture()
+  const pending = deferred<BilibiliMediaOpenResult>()
+  f.bridge.open.mockImplementationOnce(async () => pending.promise)
+  load(videoB.url)
+  await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
+  fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+  await screen.findByRole('button', { name: '登录' })
+  fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+  fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+  fireEvent.click(screen.getByRole('button', { name: '登录' }))
+  const videoC = { ...videoB, title: 'C-current-owner', url: 'https://fixture.test/c', platformVideoId: 'BVfixtureC', platformContentId: '3' }
+  f.services.platform.openVideo = async () => videoC
+  f.services.platform.getTranscript = async () => ({ ...transcriptA, text: 'C-transcript', cues: [{ startTime: 1, endTime: 2, text: 'C-transcript' }] })
+  load(videoC.url)
+  await screen.findByText('C-transcript')
+  const sourceC = f.element.src
+  expect(sourceC).toBe('easy-note-media://fixture-handle-BVfixtureC-2')
+  const savesBeforeLateB = f.saves.length
+  await act(async () => { pending.resolve(f.opened(videoB)) })
+  expect.soft(f.element.src).toBe(sourceC)
+  expect.soft(f.element.isConnected).toBe(true)
+  expect.soft(f.calls.filter((call) => call.startsWith('bridge.close:'))).toEqual([
+    'bridge.close:fixture-handle-BVfixtureA-1', 'bridge.close:fixture-handle-BVfixtureB-3',
+  ])
+  fireEvent.click(screen.getByRole('button', { name: '播放' }))
+  await waitFor(() => expect(f.calls).toContain('element.play'))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  expect(screen.getByRole('heading', { name: videoC.title })).toBeVisible()
+  expect(screen.getByText('C-transcript')).toBeVisible()
+  expect(f.saves).toHaveLength(savesBeforeLateB)
+  expect(f.persisted()?.video).toEqual(videoC)
+  fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+  await waitFor(() => expect(f.calls.filter((call) => call === 'bridge.close:fixture-handle-BVfixtureC-2')).toHaveLength(1))
+})
+
+it('pending replacement tab intent: B analyzes once when its transcript arrives without a second click', async () => {
+  const f = await fixture()
+  const pendingMedia = deferred<BilibiliMediaOpenResult>()
+  const pendingTranscript = deferred<typeof transcriptA>()
+  const pendingAnalysis = deferred<AnalysisResult>()
+  f.bridge.open.mockImplementationOnce(async () => pendingMedia.promise)
+  f.services.platform.getTranscript = async () => pendingTranscript.promise
+  const analyze = vi.fn(async () => pendingAnalysis.promise)
+  f.services.ai.analyze = analyze
+  load(videoB.url)
+  await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
+  tab('视频笔记')
+  expect(screen.getByText('A-note')).toBeVisible()
+  expect(analyze).not.toHaveBeenCalled()
+  await act(async () => { pendingMedia.resolve(f.opened(videoB)) })
+  await screen.findByRole('heading', { name: videoB.title })
+  expect(analyze).not.toHaveBeenCalled()
+  await act(async () => { pendingTranscript.resolve({ ...transcriptA, text: 'B-transcript', cues: [{ startTime: 20, endTime: 22, text: 'B-transcript' }] }) })
+  await waitFor(() => expect(analyze).toHaveBeenCalledTimes(1))
+  expect(analyze).toHaveBeenCalledWith({ video: videoB, transcript: 'B-transcript' })
+  expect(screen.getByRole('tab', { name: '视频笔记' })).toHaveAttribute('aria-selected', 'true')
+  tab('视频看点')
+  tab('视频笔记')
+  expect(analyze).toHaveBeenCalledTimes(1)
+  await act(async () => { pendingAnalysis.resolve({ highlights: [], note: 'B-intended-note' }) })
+  await screen.findAllByText('B-intended-note')
+  tab('视频看点')
+  tab('视频笔记')
+  expect(analyze).toHaveBeenCalledTimes(1)
+  expect(screen.getByRole('tab', { name: '视频笔记' })).toHaveAttribute('aria-selected', 'true')
+})
+
+it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 'subtitle-tab'] as const)('pending replacement intent is discarded on %s and never analyzes an unrequested selection', async (cancel) => {
+  const f = await fixture()
+  let rejectMedia!: (error: Error) => void
+  const pending = deferred<BilibiliMediaOpenResult>()
+  const media = new Promise<BilibiliMediaOpenResult>((resolve, reject) => { pending.promise.then(resolve); rejectMedia = reject })
+  f.bridge.open.mockImplementationOnce(async () => media)
+  const analyze = vi.fn(async () => ({ highlights: [], note: 'unrequested-note' }))
+  f.services.ai.analyze = analyze
+  f.services.platform.getTranscript = async () => {
+    if (cancel === 'subtitle-failure') throw new Error('fixture subtitle rejected')
+    return transcriptA
+  }
+  load(videoB.url)
+  await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
+  tab('视频笔记')
+  if (cancel === 'subtitle-tab') tab('字幕')
+  if (cancel === 'logout' || cancel === 'clear') {
+    if (cancel === 'clear') {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      fireEvent.click(screen.getByRole('button', { name: '设置' }))
+      fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
+      fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
+    } else fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await screen.findByRole('button', { name: '登录' })
+    await act(async () => { pending.resolve(f.opened(videoB)) })
+    expect(analyze).not.toHaveBeenCalled()
+    expect(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
+    return
+  }
+  const videoC = { ...videoB, title: 'C-no-tab-intent', platformVideoId: 'BVfixtureC', platformContentId: '3' }
+  if (cancel === 'supersede') {
+    f.services.platformBrowser!.selectVideo = async () => videoC
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
+    await screen.findByRole('tab', { name: '字幕' })
+  }
+  await act(async () => {
+    if (cancel === 'media-failure') rejectMedia(new Error('fixture B rejected'))
+    else pending.resolve(f.opened(videoB))
+  })
+  await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+  expect(analyze).not.toHaveBeenCalled()
+  if (cancel === 'media-failure') expect(screen.getByRole('alert')).toHaveTextContent('fixture B rejected')
+  if (cancel === 'subtitle-failure') expect(screen.getByText('fixture subtitle rejected')).toBeVisible()
+  f.services.platform.openVideo = async () => videoC
+  f.services.platform.getTranscript = async () => transcriptA
+  load('https://fixture.test/c')
+  await screen.findByRole('heading', { name: videoC.title })
+  await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+  expect(analyze).not.toHaveBeenCalled()
 })

@@ -38,6 +38,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
   readonly element: NativeVideoElement
   private readonly bridge: BilibiliMediaBridge
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private generation = 0
   private handle: string | null = null
   private mountedContainer: HTMLElement | null = null
 
@@ -55,18 +56,33 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     this.assertVideo(video, sessionContext)
+    const generation = ++this.generation
     const opened = await this.bridge.open(video, sessionContext)
+    // A late open owns only its returned handle, never the current video.
+    if (generation !== this.generation) {
+      await this.bridge.close(opened.handle)
+      return
+    }
     if (opened.sourceKind !== 'muxed' || !opened.handle || !/^easy-note-media:\/\/[A-Za-z0-9_-]+$/.test(opened.source)) {
       await this.bridge.close(opened.handle).catch(() => undefined)
       throw new Error('Bilibili 媒体桥返回了无效的 opaque 媒体地址')
     }
-    await this.close()
+    await this.releaseCurrentHandle()
+    if (generation !== this.generation) {
+      await this.bridge.close(opened.handle)
+      return
+    }
     this.handle = opened.handle
     this.element.src = opened.source
     this.element.load()
   }
 
   async close(): Promise<void> {
+    ++this.generation
+    await this.releaseCurrentHandle()
+  }
+
+  private async releaseCurrentHandle(): Promise<void> {
     const handle = this.handle
     if (!handle) return
     this.handle = null
