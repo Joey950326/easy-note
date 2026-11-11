@@ -10,8 +10,10 @@
     "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
     "test": "vitest",
     "build": "prisma generate && tsc --noEmit && vite build",
-    "build:electron": "npm run build && electron-builder --win --x64 --dir",
-    "package:win": "npm run build && electron-builder --win --x64"
+    "build:electron": "npm run build && electron-builder --win --x64 --dir && npm run check:packaged-prisma",
+    "package:win": "npm run build && electron-builder --win --x64 && npm run check:packaged-prisma",
+    "check:packaged-prisma": "node scripts/check-packaged-prisma.cjs",
+    "check:session-webview": "node scripts/check-session-webview.cjs"
   },
   "dependencies": {
     "@prisma/client": "^6.16.2",
@@ -48,6 +50,10 @@
       {
         "from": "node_modules/.prisma/client",
         "to": "node_modules/.prisma/client"
+      },
+      {
+        "from": "node_modules/@prisma/client",
+        "to": "node_modules/@prisma/client"
       }
     ],
     "files": [

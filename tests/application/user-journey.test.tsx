@@ -6,6 +6,8 @@ import { YouTubePublicPlatform } from '../../src/platform/youtube'
 import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
 import { ElectronPlatformBrowser } from '../../src/platform/platform-browser'
 import { DeepSeekAiService } from '../../src/application/deepseek'
+import { ElectronSessionPlayer } from '../../src/platform/electron-session-player'
+import { PublicVideoPlayer } from '../../src/platform/video-player'
 
 function createJourneyServices(): ApplicationServices {
   return {
@@ -39,6 +41,55 @@ function loginToWorkspace() {
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
   fireEvent.click(screen.getByRole('button', { name: '登录' }))
 }
+
+describe('已绑定平台 WebView 加载旅程', () => {
+  it('先显示并挂载播放器，dom-ready 后才执行 WebView 脚本', async () => {
+    let ready = false
+    const executed: string[] = []
+    const webview = document.createElement('div') as HTMLDivElement & {
+      src: string
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    webview.executeJavaScript = async (code) => {
+      if (!webview.isConnected || !ready) {
+        throw new Error('The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.')
+      }
+      executed.push(code)
+      return code.includes('duration') ? 180 : 17
+    }
+    const sessionPlayer = new ElectronSessionPlayer({
+      document: { createElement: () => webview },
+      timer: { setInterval: () => 1 as unknown as ReturnType<typeof setInterval>, clearInterval: () => undefined },
+    })
+    const base = createJourneyServices()
+    const services: ApplicationServices = { ...base, player: new PublicVideoPlayer(base.player, base.player, sessionPlayer, sessionPlayer) }
+    services.platform.openVideo = async (url) => ({ url, title: '已登录视频', platform: 'Bilibili', duration: 180 })
+    services.platform.getTranscript = async () => ({ language: 'zh-CN', text: '字幕内容', cues: [{ startTime: 0, endTime: 10, text: '字幕内容' }] })
+    services.platformBrowser = {
+      platforms: ['Bilibili', 'YouTube'], open: async () => undefined, unbind: async () => undefined,
+      login: async () => ({ platform: 'Bilibili', session: 'opaque-fixture-session' }),
+      selectVideo: async () => ({ url: '', title: '', platform: 'Bilibili' }),
+      getSession: async () => ({ platform: 'Bilibili', session: 'opaque-fixture-session', sessionContext: { platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili' } }),
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://www.bilibili.com/video/BV19P4i68Eqg/' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+
+    expect(await screen.findByRole('heading', { name: '已登录视频' })).toBeVisible()
+    expect(webview.isConnected).toBe(true)
+    expect(executed).toEqual([])
+    expect(screen.getByText('时长：03:00')).toBeVisible()
+    ready = true
+    fireEvent(webview, new Event('dom-ready'))
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await waitFor(() => expect(screen.getByText('当前时间：00:17')).toBeVisible())
+    expect(screen.queryByText(/The WebView must be attached/)).not.toBeInTheDocument()
+  })
+})
 
 describe('本地用户登录用户旅程', () => {
   it('未登录时阻止进入工作区，使用默认凭证登录后进入基础工作区', () => {

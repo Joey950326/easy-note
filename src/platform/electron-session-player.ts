@@ -34,6 +34,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   private video: VideoReference | null = null
   private sessionContext: PlatformSessionContext | null = null
   private pollingHandle: SessionTimerHandle | null = null
+  private domReady = false
 
   private static readonly pollingIntervalMs = 250
 
@@ -53,11 +54,13 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     if (!sessionContext) throw new Error('绑定平台视频需要 Electron 会话播放器，未提供平台会话上下文')
     if (sessionContext.platform !== video.platform) throw new Error('播放器平台会话与当前视频不匹配')
     this.stopPolling()
+    this.domReady = false
+    // A new view also allows switching partitions without mutating an attached guest.
+    this.webview = null
     this.video = video
     this.sessionContext = sessionContext
     this.ensureWebview()
     this.configureWebview()
-    this.startPolling()
   }
 
   async play(): Promise<void> {
@@ -74,13 +77,16 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   async currentTime(): Promise<number> {
+    if (!this.canEvaluate()) return 0
     const value = await this.evaluate("document.querySelector('video')?.currentTime || 0")
     return typeof value === 'number' && Number.isFinite(value) ? value : 0
   }
 
   async duration(): Promise<number> {
+    const metadataDuration = this.video?.duration ?? 0
+    if (!this.canEvaluate()) return metadataDuration
     const value = await this.evaluate("document.querySelector('video')?.duration || 0")
-    return typeof value === 'number' && Number.isFinite(value) ? value : 0
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : metadataDuration
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {
@@ -97,19 +103,39 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   mount(container: HTMLElement): () => void {
     if (!this.document) throw new Error('绑定平台视频需要 Electron WebView 环境')
     this.ensureWebview()
-    this.configureWebview()
-    this.startPolling()
     const element = this.webview
     if (!element) throw new Error('绑定平台视频需要 Electron WebView 环境')
     container.appendChild(element)
     return () => {
       if (element.parentElement === container) container.removeChild(element)
-      this.stopPolling()
+      if (this.webview === element) {
+        this.domReady = false
+        this.stopPolling()
+      }
     }
   }
 
   private ensureWebview(): void {
-    if (!this.webview && this.document) this.webview = this.document.createElement('webview') as unknown as SessionWebviewLike
+    if (this.webview || !this.document) return
+    const element = this.document.createElement('webview') as unknown as SessionWebviewLike
+    this.webview = element
+    element.addEventListener('dom-ready', () => {
+      if (this.webview !== element || !element.isConnected) return
+      this.domReady = true
+      this.startPolling()
+    })
+    const markNotReady = () => {
+      if (this.webview !== element) return
+      this.domReady = false
+      this.stopPolling()
+    }
+    element.addEventListener('did-start-loading', markNotReady)
+    element.addEventListener('did-fail-load', markNotReady)
+    element.addEventListener('destroyed', markNotReady)
+  }
+
+  private canEvaluate(): boolean {
+    return this.domReady && Boolean(this.webview?.isConnected)
   }
 
   private configureWebview(): void {
@@ -120,27 +146,29 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   private startPolling(): void {
-    if (!this.webview || this.pollingHandle) return
+    if (!this.canEvaluate() || !this.timeUpdateListeners.size || this.pollingHandle !== null) return
     this.pollingHandle = this.timer.setInterval(() => { void this.pollTime() }, ElectronSessionPlayer.pollingIntervalMs)
   }
 
   private stopPolling(): void {
-    if (!this.pollingHandle) return
+    if (this.pollingHandle === null) return
     this.timer.clearInterval(this.pollingHandle)
     this.pollingHandle = null
   }
 
   private async pollTime(): Promise<void> {
-    if (!this.timeUpdateListeners.size || !this.webview) return
+    if (!this.timeUpdateListeners.size || !this.canEvaluate()) return
+    const element = this.webview
     try {
       const value = await this.currentTime()
-      if (Number.isFinite(value) && value >= 0) this.timeUpdateListeners.forEach((listener) => listener(value))
+      if (this.webview === element && this.canEvaluate() && Number.isFinite(value) && value >= 0) this.timeUpdateListeners.forEach((listener) => listener(value))
     } catch {
       // WebView 在页面导航期间可能暂时无法执行脚本；下一轮继续读取实际时间。
     }
   }
 
   private async evaluate(code: string): Promise<unknown> {
+    if (!this.canEvaluate()) throw new Error('播放器尚未就绪，请等待视频页面加载完成后重试')
     if (!this.webview?.executeJavaScript) throw new Error('绑定平台视频需要 Electron WebView 环境')
     return this.webview.executeJavaScript(code)
   }

@@ -57,7 +57,13 @@ describe('Electron 平台会话播放器边界', () => {
     const updates: number[] = []
     player.onTimeUpdate?.((seconds) => updates.push(seconds))
 
+    const container = document.createElement('div')
+    document.body.appendChild(container)
     await player.load(video, sessionContext)
+    const unmount = player.mount(container)
+    expect(timerCallbacks.size).toBe(0)
+    webview.dispatchEvent(new Event('dom-ready'))
+    expect(timerCallbacks.size).toBe(1)
     playbackTime = 12
     timerCallbacks.forEach((callback) => callback())
     await new Promise((resolve) => setTimeout(resolve, 0))
@@ -66,6 +72,14 @@ describe('Electron 平台会话播放器边界', () => {
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(updates).toEqual([12, 13])
+    webview.dispatchEvent(new Event('did-start-loading'))
+    expect(timerCallbacks.size).toBe(0)
+    await expect(player.currentTime()).resolves.toBe(0)
+    webview.dispatchEvent(new Event('dom-ready'))
+    expect(timerCallbacks.size).toBe(1)
+    unmount()
+    expect(timerCallbacks.size).toBe(0)
+    container.remove()
   })
 
   it('受控播放器收到平台会话失效信号时通知工作区重新登录', async () => {
@@ -86,6 +100,39 @@ describe('Electron 平台会话播放器边界', () => {
     expiredListener?.('Bilibili')
 
     expect(expired).toEqual(['Bilibili'])
+  })
+
+  it('挂载和 dom-ready 前可读取元数据而不会调用 WebView', async () => {
+    const webview = document.createElement('div') as HTMLDivElement & { src: string; executeJavaScript: (code: string) => Promise<unknown> }
+    const executed: string[] = []
+    let ready = false
+    webview.executeJavaScript = async (code) => {
+      if (!webview.isConnected || !ready) throw new Error('The WebView must be attached to the DOM and the dom-ready event emitted before this method can be called.')
+      executed.push(code)
+      return code.includes('duration') ? 120 : 25
+    }
+    const player = new ElectronSessionPlayer({ document: { createElement: () => webview } })
+    await player.load({ ...video, duration: 120 }, sessionContext)
+    await expect(player.duration()).resolves.toBe(120)
+    await expect(player.currentTime()).resolves.toBe(0)
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const unmount = player.mount(container)
+    try {
+      await expect(player.currentTime()).resolves.toBe(0)
+      expect(executed).toEqual([])
+      await expect(player.play()).rejects.toThrow('播放器尚未就绪')
+      ready = true
+      webview.dispatchEvent(new Event('dom-ready'))
+      await expect(player.play()).resolves.toBeUndefined()
+      await expect(player.currentTime()).resolves.toBe(25)
+      unmount()
+      await expect(player.currentTime()).resolves.toBe(0)
+      await expect(player.pause()).rejects.toThrow('播放器尚未就绪')
+    } finally {
+      unmount()
+      container.remove()
+    }
   })
 
   it('没有平台会话上下文时明确拒绝受控播放', async () => {
