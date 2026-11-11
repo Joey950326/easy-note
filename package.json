@@ -13,7 +13,8 @@
     "build:electron": "npm run build && electron-builder --win --x64 --dir && npm run check:packaged-prisma",
     "package:win": "npm run build && electron-builder --win --x64 && npm run check:packaged-prisma",
     "check:packaged-prisma": "node scripts/check-packaged-prisma.cjs",
-    "check:session-webview": "node scripts/check-session-webview.cjs"
+    "check:session-webview": "node scripts/check-session-webview.cjs",
+    "check:native-media": "node scripts/check-native-media.cjs"
   },
   "dependencies": {
     "@prisma/client": "^6.16.2",

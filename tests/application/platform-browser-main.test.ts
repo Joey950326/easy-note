@@ -62,14 +62,30 @@ describe('主进程平台绑定边界', () => {
     await expect(fixture.bridge.platformBrowser.getSession('Bilibili')).resolves.not.toMatchObject({ expired: true })
   })
 
-  it('非平台 URL 的 401 不标记平台会话过期', async () => {
+  it('不支持的平台资源在 session fetch 前返回公开安全分类', async () => {
+    let fetchCount = 0
     const platformSession = {
       cookies: { get: async () => [{ name: 'SESSDATA' }] },
-      fetch: async () => new Response('登录已失效', { status: 401 }),
+      fetch: async () => { fetchCount += 1; return new Response('登录已失效', { status: 401 }) },
     }
-    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-non-platform-auth', platformSession })
+    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-blocked-platform-resource', platformSession })
 
     await expect(fixture.bridge.platformFetch('https://cdn.example.test/video.mp4', undefined, {
+      platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili',
+    })).rejects.toMatchObject({ kind: 'blocked-request', message: '平台请求地址不受支持' })
+    expect(fetchCount).toBe(0)
+    await expect(fixture.bridge.platformBrowser.getSession('Bilibili')).resolves.toMatchObject({ platform: 'Bilibili' })
+    await expect(fixture.bridge.platformBrowser.getSession('Bilibili')).resolves.not.toMatchObject({ expired: true })
+  })
+
+  it('认可页面的 401 不标记平台会话过期', async () => {
+    const platformSession = {
+      cookies: { get: async () => [{ name: 'SESSDATA' }] },
+      fetch: async () => new Response(null, { status: 401 }),
+    }
+    fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-page-auth', platformSession })
+
+    await expect(fixture.bridge.platformFetch('https://www.bilibili.com/video/BVfixture', undefined, {
       platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili',
     })).resolves.toMatchObject({ status: 401 })
     await expect(fixture.bridge.platformBrowser.getSession('Bilibili')).resolves.toMatchObject({ platform: 'Bilibili' })

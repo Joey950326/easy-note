@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto')
 const { loadExternalEnvironment } = require('./config.cjs')
 const { createMediaBridge, MediaBridgeError } = require('./media-bridge.cjs')
 const { createMediaProtocolHandler } = require('./media-protocol.cjs')
+const { createPlatformRequestPolicy, PlatformRequestPolicyError } = require('./platform-request-policy.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
 const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
@@ -21,6 +22,8 @@ const mediaHandleOwners = new Map()
 const appRendererPartition = 'persist:easy-note-app'
 let mainApplicationWindow = null
 const mediaBridge = createMediaBridge({ sessionForPartition: (partition) => session.fromPartition(partition) })
+const platformRequestPolicy = createPlatformRequestPolicy({ maxRedirects: 3 })
+const platformRequestKinds = ['api', 'page', 'subtitle']
 let databasePromise
 
 if (protocol?.registerSchemesAsPrivileged) {
@@ -158,6 +161,30 @@ function isPlatformAuthenticationEndpoint(platform, input) {
   }
 }
 
+function platformRequestKind(platform, input) {
+  for (const kind of platformRequestKinds) {
+    try {
+      platformRequestPolicy.validate(platform, kind, input)
+      return kind
+    } catch (error) {
+      if (!(error instanceof PlatformRequestPolicyError)) throw error
+    }
+  }
+  throw new PlatformRequestPolicyError('blocked-request', '平台请求地址不受支持')
+}
+
+function platformRequestErrorPayload(error) {
+  if (error instanceof PlatformRequestPolicyError) return { name: error.name, kind: error.kind, message: error.message }
+  return error
+}
+
+function safePlatformRequestInit(init) {
+  if (!init || typeof init !== 'object') return init
+  const headers = new Headers(init.headers)
+  for (const name of ['cookie', 'authorization', 'proxy-authorization']) headers.delete(name)
+  return { ...init, headers }
+}
+
 function hasAuthenticationChallenge(headers) {
   return Object.entries(headers || {}).some(([name, values]) => name.toLowerCase() === 'www-authenticate' && (Array.isArray(values) ? values.length > 0 : Boolean(values)))
 }
@@ -199,9 +226,15 @@ function browserSession(platform) {
 
 ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionContext) => {
   if (typeof input !== 'string' || !sessionContext || !supportedPlatforms.has(sessionContext.platform) || sessionContext.partition !== platformPartition(sessionContext.platform)) throw new Error('平台会话上下文无效')
+  const kind = platformRequestKind(sessionContext.platform, input)
   const platformSession = session.fromPartition(sessionContext.partition)
   monitorPlatformSession(sessionContext.platform, platformSession)
-  const response = await platformSession.fetch(input, init)
+  let response
+  try {
+    response = await platformRequestPolicy.fetch(sessionContext.platform, kind, platformSession, input, safePlatformRequestInit(init))
+  } catch (error) {
+    throw platformRequestErrorPayload(error)
+  }
   const body = await response.text()
   const headers = Object.fromEntries(response.headers.entries())
   if (isPlatformAuthenticationFailure(sessionContext.platform, input, response.status, headers, body)) {
@@ -572,6 +605,9 @@ function createWindow() {
   })
 
   mainApplicationWindow = window
+  if (typeof window.webContents.setWindowOpenHandler === 'function') {
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  }
   window.on('closed', () => {
     for (const [handle, owner] of mediaHandleOwners) {
       if (owner.sender !== window.webContents) continue

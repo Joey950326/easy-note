@@ -1,7 +1,7 @@
 # 接入字幕提示、纯视频播放器与发布验收
 
 Type: task
-Status: in-progress
+Status: in-progress（自动化 integration 已完成；真实目标/安装态人工验收 pending）
 
 ## Scope
 
@@ -16,15 +16,22 @@ Status: in-progress
 
 ## 自动化验收
 
-通过 fixture 覆盖：字幕线上字段与权限提示、无字幕仍可播放、纯 video DOM 无详情页/评论/推荐、播放/暂停/声音/跳转/时间同步、会话过期/网络/权限/DASH/DRM 失败分类、凭证不外泄。测试用户可观察行为，不测试私有 React 状态、IPC 调用次数或 Prisma 查询细节。
+已实际验证：
+
+- `npx vitest run tests/application/platform-browser-main.test.ts tests/application/bilibili-platform.test.ts tests/electron/platform-request-policy.test.ts tests/electron/media-bridge.test.ts tests/electron/media-protocol.test.ts tests/application/media-subtitles-integration.test.tsx`：43 tests passed。
+- `npm test -- --run`：13 个文件、103 个测试通过。
+- `npm run check:native-media`：真实 Electron、临时 profile、ffmpeg 本地 muxed MP4、`file://` 页面、原生 video metadata/play/pause/Range seek/audio decode/close release 全通过；同源非 owner 隔离 session `untrustedStatus=0`。
+- A 接线验证：`main.cjs` 按认可 host/path 选择 `api`/`page`/`subtitle` 并调用逐跳手动重定向策略；不支持 URL 在 session fetch 前返回 `blocked-request`，公开错误不带 URL/签名/凭证。
+- B 请求边界验证：实际 Request 记录有 `initiatorOrigin` 和 `referrer`，没有 `webContentsId`；未给 Request 人为补字段，使用 session 隔离和禁止 `window.open`，未关闭 webSecurity、未泛化 ACAO。
+- `npm run build`、`npx tsc --noEmit`、`npm run check:session-webview`、`npm run build:electron`、`npm run check:packaged-prisma`、EXE startup、`npm run package:win` 均通过。
 
 运行全量 `npm test -- --run`、`npm run build`、`npm run check:session-webview`；若生成安装目录，再运行 `npm run check:packaged-prisma` 和 `scripts/check-exe-startup.ps1`。所有命令结果记录在实现提交或验收报告中。
 
 ## 人工验收
 
-在应用平台浏览窗口登录 Bilibili，只使用干净 URL `https://www.bilibili.com/video/BV1cr476pETN`。不读取、复制或输出 Cookie/Token。检查标题/作者/时长、字幕实际状态及其权限分类；检查字幕不可用时仍能播放；检查原生 video、声音、暂停、跳转和时间同步；检查会话过期、网络失败、短时 URL、分离 DASH、DRM/会员/地区限制提示。无有效登录态或目标平台不可用时标记 blocked，不执行 ASR、音轨下载、模型安装或收费调用。
+**pending/blocked，未在本 worker 执行。** 独立测试/真实目标验收 worker 应在应用平台浏览窗口登录 Bilibili，只使用干净 URL `https://www.bilibili.com/video/BV1cr476pETN`。不读取、复制或输出 Cookie/Token。检查标题/作者/时长、字幕实际状态及其权限分类；检查字幕不可用时仍能播放；检查原生 video、声音、暂停、跳转和时间同步；检查会话过期、网络失败、短时 URL、分离 DASH、DRM/会员/地区限制提示。无有效登录态或目标平台不可用时标记 blocked，不执行 ASR、音轨下载、模型安装或收费调用。
 
-最后在已安装版本上检查启动、外部配置、SQLite、既有笔记/绑定状态保留和更新后启动；确认项目目录、日志、导出和 UI 无凭证。
+最后在已安装版本上检查启动、外部配置、SQLite、既有笔记/绑定状态保留和更新后启动；确认项目目录、日志、导出和 UI 无凭证。NSIS 产物已生成但未安装。
 
 ## Done gate
 

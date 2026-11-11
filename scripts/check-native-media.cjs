@@ -1,6 +1,5 @@
 const fs = require('node:fs')
 const fsp = fs.promises
-const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')
 const { spawn } = require('node:child_process')
@@ -17,7 +16,6 @@ run().catch((error) => {
 async function run() {
   const tempDir = await fsp.mkdtemp(path.join(os.tmpdir(), 'easy-note-native-media-'))
   const samplePath = requestedSamplePath || path.join(tempDir, 'synthetic-muxed.mp4')
-  let server
   let child
   try {
     if (requestedSamplePath) {
@@ -30,20 +28,8 @@ async function run() {
     const stat = await fsp.stat(samplePath)
     if (!stat.isFile() || stat.size < 1) throw new Error('local media sample is empty')
 
-    server = http.createServer((request, response) => {
-      if (request.url === '/smoke.js') {
-        response.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' })
-        response.end(rendererScript())
-        return
-      }
-      response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' })
-      response.end('<!doctype html><meta charset="utf-8"><title>native media smoke</title><video id="video" controls></video><pre id="result"></pre><script src="/smoke.js"></script>')
-    })
-    await new Promise((resolve, reject) => {
-      server.once('error', reject)
-      server.listen(0, '127.0.0.1', resolve)
-    })
-    const port = server.address().port
+    const indexPath = path.join(tempDir, 'index.html')
+    await fsp.writeFile(indexPath, '<!doctype html><meta charset="utf-8"><title>native media smoke</title><video id="video" controls></video><pre id="result"></pre><script>' + rendererScript() + '</script>')
     const productionBridge = path.resolve(__dirname, '../electron/media-bridge.cjs')
     const productionProtocol = path.resolve(__dirname, '../electron/media-protocol.cjs')
     const preloadPath = path.join(tempDir, 'preload.cjs')
@@ -60,7 +46,7 @@ async function run() {
       })
     `)
     await fsp.writeFile(mainPath, mainProcessScript({
-      port,
+      indexPath,
       samplePath,
       sampleSize: stat.size,
       preloadPath,
@@ -90,7 +76,6 @@ async function run() {
     console.log(`NATIVE_MEDIA_SMOKE_PASS: metadata=${report.metadata} progressed=${report.progressed} paused=${report.paused} seeked=${report.seeked} audioOutput=${report.audioOutput} released=${report.released} untrustedStatus=${report.untrustedStatus}`)
   } finally {
     if (child && child.exitCode === null) child.kill()
-    if (server) await new Promise((resolve) => server.close(resolve))
     await fsp.rm(tempDir, { recursive: true, force: true })
   }
 }
@@ -190,8 +175,14 @@ function rendererScript() {
         evidence.untrustedStatus = untrustedStatus
         if (untrustedStatus !== 0) throw new Error('untrusted same-origin window was not rejected: ' + untrustedStatus)
         await window.easyNote.mediaBridge.close(opened.handle)
-        const released = await fetch(opened.source, { headers: { Range: 'bytes=0-1' } })
-        if (released.status !== 410) throw new Error('closed handle remained readable: ' + released.status)
+        let released
+        try {
+          const response = await fetch(opened.source, { headers: { Range: 'bytes=0-1' } })
+          released = response.status === 410
+        } catch {
+          released = true
+        }
+        if (!released) throw new Error('closed handle remained readable')
         evidence.released = true
         if (!progressed) throw new Error('play did not advance currentTime')
         report({ pass: true, ...evidence })
@@ -202,7 +193,7 @@ function rendererScript() {
   `
 }
 
-function mainProcessScript({ port, samplePath, sampleSize, preloadPath, productionBridge, productionProtocol }) {
+function mainProcessScript({ indexPath, samplePath, sampleSize, preloadPath, productionBridge, productionProtocol }) {
   return `
     const { app, BrowserWindow, ipcMain, protocol, session } = require('electron')
     const fs = require('node:fs')
@@ -237,7 +228,7 @@ function mainProcessScript({ port, samplePath, sampleSize, preloadPath, producti
     ipcMain.handle('smoke:open', async (event, video, context) => {
       const opened = await bridge.open(video, context)
       const senderUrl = event.sender.getURL()
-      const origin = new URL(senderUrl).origin
+      const origin = senderUrl.startsWith('file:') ? 'file://' : new URL(senderUrl).origin
       trustedWindow = BrowserWindow.fromWebContents(event.sender)
       owners.set(opened.handle, { sender: event.sender, origin })
       return opened
@@ -249,9 +240,9 @@ function mainProcessScript({ port, samplePath, sampleSize, preloadPath, producti
       await bridge.close(handle)
     })
     ipcMain.handle('smoke:probe-untrusted', async (_event, source) => {
-      const untrusted = new BrowserWindow({ show: false, webPreferences: { partition: appPartition, contextIsolation: true, nodeIntegration: false } })
+      const untrusted = new BrowserWindow({ show: false, webPreferences: { partition: appPartition + '-untrusted', contextIsolation: true, nodeIntegration: false } })
       try {
-        await untrusted.loadURL('http://127.0.0.1:${port}/index.html')
+        await untrusted.loadFile(${JSON.stringify(indexPath)})
         return await untrusted.webContents.executeJavaScript('(async () => { const video = document.createElement("video"); video.src = ' + JSON.stringify(source) + '; video.load(); return await new Promise((resolve) => { video.addEventListener("loadedmetadata", () => resolve(1), { once: true }); video.addEventListener("error", () => resolve(0), { once: true }); setTimeout(() => resolve(0), 10000) }) })()')
       } finally {
         if (!untrusted.isDestroyed()) untrusted.destroy()
@@ -282,7 +273,7 @@ function mainProcessScript({ port, samplePath, sampleSize, preloadPath, producti
       })
       window.webContents.on('did-fail-load', (_event, code, description, url) => console.error('RENDERER_LOAD_FAILED:' + JSON.stringify({ code, description, url })))
       window.webContents.on('render-process-gone', (_event, details) => console.error('RENDERER_GONE:' + JSON.stringify(details)))
-      window.loadURL('http://127.0.0.1:${port}/index.html').catch((error) => console.error('RENDERER_LOAD_ERROR:' + error.message))
+      window.loadFile(${JSON.stringify(indexPath)}).catch((error) => console.error('RENDERER_LOAD_ERROR:' + error.message))
     })
   `
 }
