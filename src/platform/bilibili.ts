@@ -1,4 +1,5 @@
 import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, TranscriptText, VideoReference } from '../application/ports'
+import { resolveBilibiliSubtitleUrl } from './bilibili-subtitle-url'
 
 type BilibiliFetch = (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext) => Promise<Response>
 
@@ -94,12 +95,6 @@ function apiData<T extends object>(response: BilibiliApiResponse, message: strin
   const data = asRecord(response.data)
   if (!data) throw new Error(message)
   return data as T
-}
-
-function subtitleUrl(value: string): string {
-  if (value.startsWith('//')) return `https:${value}`
-  if (value.startsWith('/')) return `https://api.bilibili.com${value}`
-  return value
 }
 
 function isLanguageMatch(value: string, preference: string): boolean {
@@ -215,7 +210,7 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
 
     let bodyResponse: Response
     try {
-      bodyResponse = await this.fetcher(subtitleUrl(subtitle.subtitle_url), undefined, sessionContext)
+      bodyResponse = await this.fetcher(resolveBilibiliSubtitleUrl(subtitle.subtitle_url, this.apiBaseUrl), undefined, sessionContext)
     } catch {
       throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
     }
