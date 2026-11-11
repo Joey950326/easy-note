@@ -2,6 +2,75 @@
 
 日期：2026-11-11
 
+## 最新结论：FAIL；覆盖安装 BLOCKED
+
+功能候选：`4cdff1265dac937fa904aa59ec5485bbfe136091`。本次只合并已审核候选并验收/记录，未修改产品。root 原为干净的 `feature/bilibili-media-subtitles`、`55ac04fa81f629334708c58a52231ab79217e80e`，已 `git merge --ff-only` 纳入候选。独立源码安全报告 PASS、独立回归构建报告 PASS（13文件173测试、10/10门）；这些及历史103测试不代表真实目标成功。
+
+### 产物身份门 PASS
+
+独立 worktree `C:/Users/Joey/wt/easy-note/source-compatibility-validation-20261111-183244` 的 HEAD 为候选且 status 为空。仅使用该目录 `dist/`：
+
+| 产物 | SHA256（实际复核相符） |
+| --- | --- |
+| `win-unpacked/Easy Note.exe` | `7df59171e5f760f92ce435ae009f042082ab05f5c8cad447ab0a7c202918c2e2` |
+| `win-unpacked/resources/app.asar` | `41db2306bd601c5f4a37295de341558d5754e7a7641e1bf0eb58fa2903aea95a` |
+| `Easy Note Setup 0.1.0.exe` | `30d894d83e11e38beafda4f016ffe1c88e772f62cd0e86b8662eb2a43dcd2c8b` |
+
+### 真实目标与数据摘要
+
+- 正常关闭准确路径原安装实例，启动上述候选，不传 user-data-dir、不覆盖 APPDATA，复用用户原 Easy Note profile 与 `persist:easy-note-platform-bilibili`。公开 preload `getSession` 仅取 `bound=true/expired=false`。本地应用登录使用其公开默认本地账号，不代填平台密码。
+- 加载前公开 `loadWorkspace`：工作区不存在、analysis不存在、对话0；故不能声称验证了“既有笔记保留”。加载后工作区存在、252 cue、analysis不存在、对话0；加载正常持久化了本次工作区，没有清空数据。
+- UI 输入干净目标 `https://www.bilibili.com/video/BV1cr476pETN` 并点击“加载视频”。标题：全球最肥胖 VS 全球最健康！热量相差100倍！一日三餐吃什么？作者：HOLA小测佬；元数据时长626秒（UI 10:26）。
+- **字幕正文 PASS**：实际语言“中文”，252条 cue，时间覆盖 **0.1–625.58秒**，正文含中文且UI有252个字幕按钮；未输出全文或签名URL。字幕无权限/网络/空目录/empty均未出现，不用匿名目录替代登录态结果。
+- **纯DOM PASS**：应用自身 video=1、webview=0、iframe=0，opaque `easy-note-media` 协议；readyState=4、1280×720，媒体duration=625.592018秒、初始error=null。此轮未另抓HTTP状态/Range原始流量，不虚构HTTP码；原生解码及协议加载是公开成功信号。
+
+### 真实播放 FAIL：音频解码阶段
+
+点击应用“播放”后等待12秒，仅推进至 **2.348405秒** 即停住，未满足至少10秒持续推进。
+
+| 观测 | 播放前 | 等待12秒后 |
+| --- | --- | --- |
+| currentTime | 0 | 2.348405 |
+| decodedAudioBytes | 2387 | 34980 |
+| decodedVideoBytes | 106856 | 538930 |
+| totalVideoFrames | 4 | 79 |
+| muted / volume | false / 1 | false / 1 |
+| media error | null | **3 / MEDIA_ERR_DECODE** |
+| UI时间 | 00:00 | 00:02 |
+
+原生错误（不含URL/凭证）：`PipelineStatus::PIPELINE_ERROR_DECODE: Failed to send audio packet for decoding: {timestamp=2600635 duration=23220 size=337 is_key_frame=1 encrypted=0}`。
+
+音轨实际有正向解码字节，不以muted=false冒充声音；但仅局部解码，**不声称连续有声或人耳听见**。暂停后1.2秒currentTime保持2.348405；点击恢复并等2.3秒仍不推进、error=3；暂停按钮可置paused=true，但暂停/恢复门整体未通过。UI输入120秒并点跳转后currentTime=120、UI=02:00，error仍为3；只证明seek赋值和界面同步，不能宣称目标位置成功解码。记录到12次timeupdate。UI `[role=alert]` 为空，没有可见错误kind；失败发生在媒体已打开/字幕已成功之后，不是login-required、无字幕或CDN allowlist拒绝。没有进一步改代码/加CDN/重试播放。
+
+**最小复现**：该候选、原有效Bilibili分区 → 本地登录 → 工作区输入上述干净URL → 加载视频 → 等字幕中文252条及画面metadata → 点击播放、等待12秒 → 时间约00:02停滞、原生error.code=3。不要点“生成视频笔记”。
+
+### 安装门与恢复
+
+- [x] 核对HEAD及exe、asar、NSIS身份；真实目标元数据、中文字幕正文、原生video与局部解码已验证。
+- [ ] 持续播放≥10秒、持续有声音轨、可恢复播放及seek后解码：**FAIL / 待修复复验**。
+- [ ] NSIS覆盖安装、安装后正常启动/目标复验、既有工作区/笔记/绑定保留：**BLOCKED，未执行**。核心门失败，不安装、不卸载，不使用空profile冒充迁移。
+- [ ] 其它视频/CDN调度、短时URL失效、真实网络/权限异常、分离DASH、DRM、会员/地区边界：pending；只沿用独立fixture分类，不扩大成功范围。
+
+关闭候选主窗口返回true但进程在3秒及额外10秒宽限后仍残留，按停止规则保存checkpoint并获 supervisor 明确清理批准。CDP `Browser.close` 辅助命令25秒超时，未继续无界重试；重新核实候选主PID17356/父33932及同路径子进程关系后，仅精确终止该实例。已确认候选进程数0、127.0.0.1:9241无监听，并正常启动原安装 `C:/Users/Joey/AppData/Local/Programs/easy-note/Easy Note.exe`（可见主窗口Easy Note，PID21524）。未删除profile/SQLite/认证数据。恢复只证明原安装可打开，不冒充安装更新后的JS错误/迁移验收。辅助PowerShell `Get-FileHash`不可用，已使用同SHA256协议的`sha256sum`记录原安装asar。
+
+原安装 `resources/app.asar` SHA256：`7a7d64224bd51eed58a2d8242241dbcf31f726d9767d335071b27565ca5016ad`；未覆盖。root `dist/win-unpacked/Easy Note.exe` 和 `dist/Easy Note Setup 0.1.0.exe` **仍是旧产物，未同步、不得当作本候选**；root asar SHA256 `3e95cef94655214d525ad5f0cab22cc003885ce9a8746bc0108b2ce6ac105212`，root NSIS `68991cabeb8a7af6e2fd00ba75e5a878ed7ef030ac358aa4c6cf0d4b196c916f`。候选产物继续保留在上方独立worktree，不删除其它worker worktree。
+
+### 三条隔离不变量与边界
+
+1. `persist:easy-note-app` 仅用于唯一主应用BrowserWindow；平台窗口/guest、完整笔记及未来窗口不得复用。
+2. `easy-note-media` 仅注册于app分区，同时校验主renderer sender/owner和initiator origin，不降级为仅origin。
+3. 主窗口关闭/重开清理旧句柄；`media:open/close` 仍要求主应用sender。
+
+本轮未改上述实现；源码独立安全门已通过，不将本次进程清理当作新的句柄隔离测试。未读取Cookie/Token/认证存储/document.cookie/真实.env，未输出签名query；未调用DeepSeek/收费AI/ASR/OCR、未下载模型或整段媒体/音轨、未落盘媒体、未绕过权限，未推送。
+
+下一步：把上述音频packet解码失败交产品owner评估与最小修复，再独立复验同目标；核心门通过前不发布或覆盖安装。用户当前可正常打开原安装版；不要将root旧包误认为本候选，也不要为复现点击生成笔记。
+
+---
+
+# 历史验收：76c34fd（保留，不是本轮结果）
+
+日期：2026-11-11
+
 ## 结论
 
 **BLOCKED（候选真实播放链路未通过，未覆盖安装）**。

@@ -1,7 +1,7 @@
 # 接入字幕提示、纯视频播放器与发布验收
 
 Type: task
-Status: blocked（自动化 integration 已完成；真实目标/安装态验收因候选媒体来源限制阻塞）
+Status: blocked（4cdff126真实字幕通过，但目标音频解码code=3导致连续播放FAIL；安装/发布未放行）
 
 ## Scope
 
@@ -36,3 +36,16 @@ Status: blocked（自动化 integration 已完成；真实目标/安装态验收
 ## Done gate
 
 所有 lane 测试、全量测试、build/smoke 和人工步骤均有证据；真实目标视频结果脱敏且区分“成功、权限受限、无字幕、网络失败、blocked”。若发现需要扩大接口、支持 DRM/会员绕过或引入 ASR，停止并回到产品决策，不自行实现。
+
+
+## 2026-11-11 独立真实目标与条件安装验收
+
+功能候选 `4cdff1265dac937fa904aa59ec5485bbfe136091` 已ff-only进入开发分支；独立安全报告PASS、独立回归173测试/10门PASS，独立worktree HEAD及exe/asar/NSIS身份复核相符。这些门不等价于真实目标成功。
+
+- [x] 原profile与Bilibili persist分区、bound=true/expired=false；目标元数据626秒、标题/作者相符。
+- [x] 真实中文正文252 cue、0.1–625.58秒；应用原生video=1，webview/iframe=0，1280×720。
+- [ ] 连续播放≥10秒、连续有声及恢复/seek后解码：**FAIL**。播放等待12秒仅推进2.348405秒，media code=3 / PIPELINE_ERROR_DECODE（audio packet timestamp2600635）。音频解码2387→34980字节、帧4→79只是局部证据；UI无alert/kind。恢复不推进，120秒seek/UI02:00仅赋值同步。
+- [ ] NSIS覆盖安装、安装后目标、数据/绑定保留：**BLOCKED，未执行**。不能resolved或发布，不使用空profile假验收。加载前无工作区/analysis、对话0，故既有笔记保留没有实证；本次加载后正常保存目标252cue工作区，无analysis/对话。
+- [ ] 其它视频、CDN变化、短时URL、真实网络/权限、DASH/DRM/会员/地区仍pending。
+
+未修代码或新增域、未调用收费AI/ASR/OCR、未下载模型/整段媒体/音轨或绕过权限。正常关闭残留后获supervisor批准精确清理本次候选，已关闭其临时CDP与进程并正常重开原安装；未安装、未同步root旧包、未删除数据。三条app分区/owner+origin/句柄生命周期隔离不变量保持。完整脱敏证据、hash、最小复现、工具失败checkpoint和恢复结果见 [acceptance.md](../acceptance.md) 最新结论；历史来源拒绝已消除，但本次音频解码失败需另行产品裁决/修复后重新独立验收。

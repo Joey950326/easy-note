@@ -1,7 +1,7 @@
 # 兼容目标实际字幕与媒体合法来源
 
 Type: task
-Status: ready-for-human（实现与自动化完成；独立源码审核、真实目标与安装门待验收）
+Status: blocked（独立源码/回归门PASS、真实来源与字幕通过；目标播放解码FAIL，安装门未执行）
 
 ## 范围与证据
 
@@ -51,3 +51,16 @@ Status: ready-for-human（实现与自动化完成；独立源码审核、真实
 仍须独立源码审核及在有效用户会话内验收：真实字幕正文cue、原生video DOM、可听音频、至少10秒时间推进、暂停/恢复、seek/timeupdate、权限与网络提示，以及安装/更新后工作区/笔记/绑定保留。保持原acceptance的BLOCKED历史，不将本fixture或本地smoke写成最终resolved。
 
 精确CDN支持可能随平台调度变化而再次阻塞；必须重新取证审核，不能开放整域兜底。无ASR/OCR、收费API、模型、整段媒体/音轨下载或会员/地区/DRM绕过；不推送。
+
+
+## 2026-11-11 独立真实目标与条件安装验收
+
+功能候选 `4cdff1265dac937fa904aa59ec5485bbfe136091` 已ff-only进入开发分支；独立安全报告PASS、独立回归173测试/10门PASS，独立worktree HEAD及exe/asar/NSIS身份复核相符。这些门不等价于真实目标成功。
+
+- [x] 原profile与Bilibili persist分区、bound=true/expired=false；目标元数据626秒、标题/作者相符。
+- [x] 真实中文正文252 cue、0.1–625.58秒；应用原生video=1，webview/iframe=0，1280×720。
+- [ ] 连续播放≥10秒、连续有声及恢复/seek后解码：**FAIL**。播放等待12秒仅推进2.348405秒，media code=3 / PIPELINE_ERROR_DECODE（audio packet timestamp2600635）。音频解码2387→34980字节、帧4→79只是局部证据；UI无alert/kind。恢复不推进，120秒seek/UI02:00仅赋值同步。
+- [ ] NSIS覆盖安装、安装后目标、数据/绑定保留：**BLOCKED，未执行**。不能resolved或发布，不使用空profile假验收。加载前无工作区/analysis、对话0，故既有笔记保留没有实证；本次加载后正常保存目标252cue工作区，无analysis/对话。
+- [ ] 其它视频、CDN变化、短时URL、真实网络/权限、DASH/DRM/会员/地区仍pending。
+
+未修代码或新增域、未调用收费AI/ASR/OCR、未下载模型/整段媒体/音轨或绕过权限。正常关闭残留后获supervisor批准精确清理本次候选，已关闭其临时CDP与进程并正常重开原安装；未安装、未同步root旧包、未删除数据。三条app分区/owner+origin/句柄生命周期隔离不变量保持。完整脱敏证据、hash、最小复现、工具失败checkpoint和恢复结果见 [acceptance.md](../acceptance.md) 最新结论；历史来源拒绝已消除，但本次音频解码失败需另行产品裁决/修复后重新独立验收。

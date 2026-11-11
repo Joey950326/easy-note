@@ -2,6 +2,19 @@
 
 日期：2026-11-11
 
+## 最新独立真实目标门（4cdff126，2026-11-11）
+
+**FAIL；安装/发布门BLOCKED，不resolved。** 已从干净root `55ac04f` ff-only纳入 `4cdff1265dac937fa904aa59ec5485bbfe136091`。独立源码安全与独立回归构建两门PASS；后者173测试/10门通过不替代本次真实目标。候选来自 `C:/Users/Joey/wt/easy-note/source-compatibility-validation-20261111-183244/dist/`，HEAD/exe/asar/NSIS三项SHA与指定报告相符；未使用旧76c34fd包或空profile。
+
+- [x] 原用户Bilibili分区会话 `bound=true/expired=false`；干净目标BV1cr476pETN，标题/作者正确、元数据626秒。
+- [x] 中文字幕正文真实返回252 cue、0.1–625.58秒；原生video 1280×720、webview/iframe均0，媒体duration625.592018秒。
+- [ ] **真实连续播放FAIL**：点击播放等待12秒仅至2.348405秒，原生error.code=3 / PIPELINE_ERROR_DECODE，具体为timestamp=2600635的audio packet解码失败。audio decoded bytes 2387→34980、video frames 4→79，仅局部音视频解码，不宣称人耳听见或连续有声。UI没有alert/kind。
+- [ ] 恢复播放2.3秒不推进；120秒seek和UI02:00/timeupdate可赋值同步，但error=3且未证明seek后解码，控制整体验收未通过。
+- [ ] NSIS覆盖安装/安装后目标复验/数据及绑定保留：**未执行，BLOCKED**。加载前公开摘要无工作区/analysis、对话0；加载后目标工作区252cue、无analysis/对话0。不能冒充既有笔记保留测试。
+- [ ] 其它CDN、DASH、DRM、会员/地区与真实权限/网络异常仍pending。精确来源支持不等于全平台支持，不自动开放域族。
+
+候选正常关窗后未退出，唯一宽限修正仍残留；checkpoint后获精确实例清理授权，Browser.close辅助超时后核对PID/path/父子关系并终止本次候选。已确认候选进程0、临时127.0.0.1:9241监听关闭，原已安装app正常打开。未覆盖安装、未同步root旧dist；候选与旧root产物身份、原安装路径和脱敏最小复现见 [acceptance.md 最新结论](acceptance.md)。本worker只更新验收文档，未修产品。下文原候选BLOCKED与自动化均为历史证据。
+
 ## 已纳入组件
 
 - 字幕 lane：`50a5dade84f59da7c92c578fe91a88e021d6c308`（本 worktree 实际纳入提交：`3d7760c`）。
