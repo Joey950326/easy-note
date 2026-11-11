@@ -22,6 +22,7 @@ const platformRequestPolicies = Object.freeze({
       paths: Object.freeze([
         { hosts: Object.freeze(['api.bilibili.com']), prefix: '/bfs/subtitle/' },
         { hosts: Object.freeze(['api.bilibili.com']), prefix: '/subtitle/' },
+        { hosts: Object.freeze(['aisubtitle.hdslb.com']), prefix: '/bfs/ai_subtitle/' },
         { hosts: Object.freeze(['aisubtitle.hdslb.com', 'subtitle.hdslb.com', 'i0.hdslb.com', 'i1.hdslb.com', 'i2.hdslb.com']), prefix: '/bfs/subtitle/' },
       ]),
     }),

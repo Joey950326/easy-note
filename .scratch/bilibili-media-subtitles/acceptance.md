@@ -58,3 +58,9 @@
 ## 证据边界与风险
 
 自动化回归、构建、unpacked 启动 smoke 和媒体隔离裁决沿用独立报告证据；本记录只补充候选真实目标的公开操作结果。没有输出任何 Cookie、Token、签名 URL、认证存储内容或真实环境变量。真实字幕正文、音频、控制、安装更新和数据保留仍未通过。
+
+## 后续候选实现补充（不替代独立验收结论）
+
+本次已在独立worktree实现 [04合法来源兼容任务](issues/04-legitimate-source-compatibility.md)：仅新增 `aisubtitle.hdslb.com` 的 `/bfs/ai_subtitle/` 路径、媒体精确host `upos-lcdn-cqgl01.solseed.cn`，不扩大至新域族；保留可信Bilibili API来源、逐跳HTTPS/端口/userinfo校验、opaque句柄和媒体session三条不变量。
+
+公开fixture逐项红→绿，全量173测试、tsc/build与真实file://本地合成媒体smoke通过；unpacked与NSIS产物保留在 `C:/Users/Joey/wt/easy-note/pi-worktree-1c1e46d1-bdcb-4529-8471-a71f2477a2cc-s0-0/dist/`，未安装。此补充仅证明候选实现/自动化，不宣称真实目标字幕正文、在线播放/音频/控制或安装门通过。原BLOCKED记录保持；待独立验收worker按规格复验后更新结论。

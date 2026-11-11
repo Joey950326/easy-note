@@ -17,6 +17,7 @@ export class BilibiliSubtitleUrlError extends Error {
 }
 
 function isAllowedSubtitlePath(hostname: string, pathname: string): boolean {
+  if (hostname === 'aisubtitle.hdslb.com' && pathname.startsWith('/bfs/ai_subtitle/')) return true
   if (hostname === 'api.bilibili.com') {
     return apiSubtitlePathPrefixes.some((prefix) => pathname.startsWith(prefix))
   }

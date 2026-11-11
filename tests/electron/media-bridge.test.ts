@@ -28,7 +28,48 @@ function response(status: number, body: unknown, headers: Record<string, string>
   }
 }
 
+const rejectedMediaUrls = [
+  'https://solseed.cn/fixture.mp4',
+  'https://other.solseed.cn/fixture.mp4',
+  'https://child.upos-lcdn-cqgl01.solseed.cn/fixture.mp4',
+  'https://upos-lcdn-cqgl01.solseed.cn.attacker.example/fixture.mp4',
+  'https://upos-lcdn-cqgl01.solseed.cn.cdn.chinamobile.com/fixture.mp4',
+  'http://upos-lcdn-cqgl01.solseed.cn/fixture.mp4',
+  'https://upos-lcdn-cqgl01.solseed.cn:8443/fixture.mp4',
+  'https://user:password@upos-lcdn-cqgl01.solseed.cn/fixture.mp4',
+  'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4#fragment',
+  'https://127.0.0.1/fixture.mp4',
+  'https://10.0.0.1/fixture.mp4',
+  'https://[::1]/fixture.mp4',
+  'https://xy123.hdslb.com:8443/fixture.mp4',
+]
+
 describe('Bilibili 主进程媒体桥', () => {
+  it.each(rejectedMediaUrls)('拒绝越界媒体来源且不向其请求：%s', async (url) => {
+    const requested: string[] = []
+    const bridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async (input: string) => {
+      requested.push(input)
+      return response(200, { code: 0, data: { durl: [{ url }] } })
+    } }) })
+    await expect(bridge.open(video, sessionContext)).rejects.toMatchObject({ kind: 'permission-denied' })
+    expect(requested).toHaveLength(1)
+    expect(requested[0]).toMatch(/^https:\/\/api\.bilibili\.com\/x\/player\/playurl\?/)
+  })
+
+  it.each(rejectedMediaUrls)('逐跳拒绝越界媒体重定向且不发送下一跳：%s', async (location) => {
+    const requested: string[] = []
+    const bridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async (url: string, init: any) => {
+      requested.push(url)
+      return init.headers.Range
+        ? response(302, {}, { location })
+        : response(200, { code: 0, data: { durl: [{ url: 'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4' }] } })
+    } }) })
+    const opened = await bridge.open(video, sessionContext)
+    await expect(bridge.request(opened.handle, 'bytes=0-9')).rejects.toMatchObject({ kind: 'permission-denied' })
+    expect(requested).toHaveLength(2)
+    expect(requested[1]).toBe('https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4')
+  })
+
   it('在同一 persist 分区解析 muxed 媒体，并只用 opaque handle 对外提供应用地址', async () => {
     const requests: Array<{ url: string; init: any }> = []
     const session = {
@@ -58,6 +99,40 @@ describe('Bilibili 主进程媒体桥', () => {
     expect(requests[1].init.headers).toMatchObject({ Range: 'bytes=0-9', Referer: 'https://www.bilibili.com/' })
     expect(served.headers).toMatchObject({ 'content-type': 'video/mp4' })
     expect(JSON.stringify(opened)).not.toMatch(/Cookie|Token|sign=/i)
+  })
+
+  it('接收 Bilibili 成功 playurl 的精确 CDN 来源，流式转发 Range 且不公开媒体 URL', async () => {
+    const requests: Array<{ url: string; init: any }> = []
+    const stream = { fixtureStream: true }
+    const session = {
+      fetch: async (url: string, init: any) => {
+        requests.push({ url, init })
+        if (!init.headers.Range) return response(200, { code: 0, data: { durl: [{ url: 'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4' }] } })
+        if (requests.length === 2) return response(302, {}, { location: '/next-fixture.mp4' })
+        return { ...response(206, {}, { 'content-type': 'video/mp4', 'content-range': 'bytes 0-9/100' }), body: stream }
+      },
+    }
+    const bridge = createMediaBridge({ sessionForPartition: (partition: string) => {
+      expect(partition).toBe('persist:easy-note-platform-bilibili')
+      return session
+    } })
+    const opened = await bridge.open(video, sessionContext)
+    expect(opened).toMatchObject({ sourceKind: 'muxed', source: expect.stringMatching(/^easy-note-media:\/\/[a-f0-9]+$/) })
+    expect(JSON.stringify(opened)).not.toMatch(/solseed|fixture\.mp4|Cookie|Authorization/i)
+    const served = await bridge.request(opened.handle, 'bytes=0-9')
+    expect(served).toMatchObject({ status: 206, headers: { 'content-range': 'bytes 0-9/100' } })
+    expect(served.body).toBe(stream)
+    expect(requests.map(({ url }) => url)).toEqual([
+      'https://api.bilibili.com/x/player/playurl?bvid=BV1fixture&cid=9876&fnval=1&fnver=0&fourk=1',
+      'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4',
+      'https://upos-lcdn-cqgl01.solseed.cn/next-fixture.mp4',
+    ])
+    for (const { init } of requests) {
+      expect(init.redirect).toBe('manual')
+      expect(init.headers).not.toHaveProperty('Cookie')
+      expect(init.headers).not.toHaveProperty('Authorization')
+      expect(init.headers.Referer).toBe('https://www.bilibili.com/')
+    }
   })
 
   it('保留 206/416 及必要媒体响应头，关闭或过期句柄后停止服务', async () => {
@@ -134,6 +209,28 @@ describe('Bilibili 主进程媒体桥', () => {
     })
     const opened = await bridge.open(video, sessionContext)
     await expect(bridge.request(opened.handle, 'bytes=0-1')).rejects.toMatchObject({ kind: 'permission-denied' })
+  })
+
+  it.each([
+    'https://upos-lcdn-cqgl01.solseed.cn/x/player/playurl',
+    'https://www.bilibili.com/x/player/playurl',
+    'https://api.bilibili.com/other',
+  ])('媒体来源只能由可信 Bilibili 解析端点提供：%s', async (playUrlEndpoint) => {
+    const requests: string[] = []
+    const bridge = createMediaBridge({ playUrlEndpoint, sessionForPartition: () => ({ fetch: async (url: string) => {
+      requests.push(url)
+      return response(200, { code: 0, data: { durl: [{ url: 'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4' }] } })
+    } }) })
+    await expect(bridge.open(video, sessionContext)).rejects.toBeInstanceOf(MediaBridgeError)
+    expect(requests).toEqual([])
+  })
+
+  it.each([
+    { status: 302, payload: { code: 0, data: { durl: [{ url: 'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4' }] } } },
+    { status: 200, payload: { data: { durl: [{ url: 'https://upos-lcdn-cqgl01.solseed.cn/fixture.mp4' }] } } },
+  ])('不把非成功 Bilibili API 响应当作合法媒体来源：$status', async ({ status, payload }) => {
+    const bridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async () => response(status, payload) }) })
+    await expect(bridge.open(video, sessionContext)).rejects.toMatchObject({ kind: 'unavailable' })
   })
 
   it('校验平台、分区、视频身份和 Range 输入', async () => {

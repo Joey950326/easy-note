@@ -61,6 +61,26 @@ describe('Bilibili 公共视频平台边界', () => {
     await expect(platform.getTranscript(video)).resolves.toMatchObject({ language: '中文（简体）', text: '线上字段字幕' })
   })
 
+  it('读取已登录目录的中文 AI 字幕正文，保留同一平台会话', async () => {
+    const sessionContext = { platform: 'Bilibili' as const, partition: 'persist:easy-note-platform-bilibili' }
+    const platform = new BilibiliPublicPlatform({
+      fetch: async (input, _init, context) => {
+        expect(context).toEqual(sessionContext)
+        if (input.includes('/x/web-interface/view')) return jsonResponse({ code: 0, data: { bvid: 'BV1fixture', cid: 42, title: 'AI 字幕来源 Fixture', duration: 626 } })
+        if (input.includes('/x/player/v2')) return jsonResponse({ code: 0, data: { need_login_subtitle: false, subtitle: {
+          subtitles: [{ lan: 'ai-zh', lan_doc: '中文（自动生成）', subtitle_url: '//aisubtitle.hdslb.com/bfs/ai_subtitle/fixture.json' }],
+        } } })
+        expect(input).toBe('https://aisubtitle.hdslb.com/bfs/ai_subtitle/fixture.json')
+        return jsonResponse({ body: [{ from: 0.5, to: 2.5, content: '平台 AI 字幕 fixture' }] })
+      },
+    })
+    const video = await platform.openVideo('https://www.bilibili.com/video/BV1fixture', sessionContext)
+    await expect(platform.getTranscript(video, 'zh-CN', sessionContext)).resolves.toEqual({
+      language: '中文（自动生成）', text: '平台 AI 字幕 fixture',
+      cues: [{ startTime: 0.5, endTime: 2.5, text: '平台 AI 字幕 fixture' }],
+    })
+  })
+
   it('字幕按语言偏好、中文、英文顺序选择并返回实际语言', async () => {
     const platform = new BilibiliPublicPlatform({
       fetch: async (input) => {
@@ -179,6 +199,17 @@ describe('Bilibili 公共视频平台边界', () => {
     'https://user:password@aisubtitle.hdslb.com/bfs/subtitle/collect.json',
     'https://127.0.0.1/bfs/subtitle/collect.json',
     '/subtitle.json',
+    'https://aisubtitle.hdslb.com/bfs/ai_subtitle',
+    'https://aisubtitle.hdslb.com/bfs/ai_subtitle-evil/collect.json',
+    'https://aisubtitle.hdslb.com/bfs/ai_subtitle%2fcollect.json',
+    'https://aisubtitle.hdslb.com/bfs/ai_subtitle/../collect.json',
+    'https://api.bilibili.com/bfs/ai_subtitle/collect.json',
+    'https://i0.hdslb.com/bfs/ai_subtitle/collect.json',
+    'https://aisubtitle.hdslb.com.attacker.example/bfs/ai_subtitle/collect.json',
+    'http://aisubtitle.hdslb.com/bfs/ai_subtitle/collect.json',
+    'https://aisubtitle.hdslb.com:8443/bfs/ai_subtitle/collect.json',
+    'https://user:password@aisubtitle.hdslb.com/bfs/ai_subtitle/collect.json',
+    'https://127.0.0.1/bfs/ai_subtitle/collect.json',
   ])('在请求前拒绝不受认可的字幕正文 URL：%s', async (maliciousUrl) => {
     const requested: string[] = []
     const platform = new BilibiliPublicPlatform({

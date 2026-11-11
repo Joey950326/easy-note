@@ -2,6 +2,8 @@ const { randomUUID } = require('node:crypto')
 
 const bilibiliPartition = 'persist:easy-note-platform-bilibili'
 const allowedMediaHosts = ['bilibili.com', 'bilivideo.com', 'hdslb.com']
+// Observed in authenticated Bilibili playurl; approve only this host, not its domain family.
+const additionalMediaHost = 'upos-lcdn-cqgl01.solseed.cn'
 const allowedResponseHeaders = ['content-type', 'content-length', 'accept-ranges', 'content-range']
 
 class MediaBridgeError extends Error {
@@ -18,13 +20,13 @@ function fail(kind, message) {
 
 function isBilibiliHost(hostname) {
   const host = hostname.toLowerCase()
-  return allowedMediaHosts.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
+  return host === additionalMediaHost || allowedMediaHosts.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))
 }
 
 function assertBilibiliUrl(input, message) {
   let parsed
   try { parsed = new URL(input) } catch { fail('unavailable', message) }
-  if (parsed.protocol !== 'https:' || !isBilibiliHost(parsed.hostname) || parsed.username || parsed.password) fail('permission-denied', message)
+  if (parsed.protocol !== 'https:' || !isBilibiliHost(parsed.hostname) || parsed.username || parsed.password || parsed.port || parsed.hash) fail('permission-denied', message)
   return parsed
 }
 
@@ -96,6 +98,7 @@ function classifyMediaData(data) {
 
 function buildPlayUrl(endpoint, video) {
   const parsed = assertBilibiliUrl(endpoint, 'Bilibili 播放解析地址无效')
+  if (parsed.hostname !== 'api.bilibili.com' || parsed.pathname !== '/x/player/playurl') fail('permission-denied', 'Bilibili 播放解析地址无效')
   parsed.searchParams.set('bvid', video.platformVideoId)
   parsed.searchParams.set('cid', video.platformContentId)
   parsed.searchParams.set('fnval', '1')
@@ -128,6 +131,7 @@ function createMediaBridge(options = {}) {
     try { payload = await response.json() } catch { fail('network', 'Bilibili 播放解析响应不可解析') }
     const failure = apiFailure(response.status, payload)
     if (failure) throw failure
+    if (response.status < 200 || response.status >= 300 || payload?.code !== 0) fail('unavailable', 'Bilibili 播放解析未成功')
     const mediaUrl = classifyMediaData(payload?.data)
     const parsedMediaUrl = assertBilibiliUrl(mediaUrl, 'Bilibili 媒体地址不受支持')
     const handle = randomUUID().replace(/-/g, '')

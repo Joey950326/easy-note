@@ -46,3 +46,11 @@
 ## 安全边界
 
 未引入 ASR/OCR、模型下载、额外音轨下载、媒体落盘、收费调用或权限绕过；工作区未读取真实 `.env` 或认证存储。
+
+## 合法来源兼容补充（待独立验收）
+
+基于55ac04f的补充实现详见 [04合法来源兼容任务](issues/04-legitimate-source-compatibility.md)。已通过有效会话公开preload脱敏确认：字幕为 `aisubtitle.hdslb.com` 的 `/bfs/ai_subtitle/`；muxed媒体为精确host `upos-lcdn-cqgl01.solseed.cn`，均HTTPS默认端口、无userinfo。仅批准该精确host，不开放新域族；DNS中国移动CNAME仅辅助证据，不是官方背书。
+
+resolver/policy的AI路径边界与媒体桥精确host已分别先红后绿；媒体初始/逐跳URL补默认端口/无fragment，来源必须是可信Bilibili playurl端点的成功API响应。未修改main/preload、播放器或三条session隔离不变量。
+
+聚焦7文件116测试、全量13文件173测试、tsc/build、真实file:// native-media smoke、session-webview、unpacked/NSIS构建、Prisma与EXE启动检查通过。产物位于本次独立worktree `C:/Users/Joey/wt/easy-note/pi-worktree-1c1e46d1-bdcb-4529-8471-a71f2477a2cc-s0-0/dist/`。真实目标字幕正文、在线音视频及安装更新/数据保留仍交独立验收，不标最终resolved，不安装用户版。
