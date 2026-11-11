@@ -886,7 +886,11 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
         <Sidebar page={page} onPageChange={setPage} username={session.username} />
         <div className="page-content">
           <WorkspacePage services={resolvedServices} selectedVideo={selectedVideo} selectedSessionContext={selectedSessionContext} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} settingsContent={page === 'workspace' ? undefined : (invalidate) => <>
-            {page === 'browse' && <PlatformBrowsePage services={resolvedServices} onSelectedVideo={(video, sessionContext) => { setSelectedVideo(video); setSelectedSessionContext(sessionContext); setPage('workspace') }} />}
+            {page === 'browse' && <PlatformBrowsePage services={resolvedServices} onSelectedVideo={(video, sessionContext) => {
+              // Acceptance abandons the old load before React can defer the new selection's effect.
+              invalidate()
+              setSelectedVideo(video); setSelectedSessionContext(sessionContext); setPage('workspace')
+            }} />}
             {page !== 'browse' && <SettingsPage onBeforeClearData={invalidate} key={page} section={page} username={session.username} services={resolvedServices} onLogout={logout} />}
           </>} />
         </div>

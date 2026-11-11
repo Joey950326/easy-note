@@ -1,9 +1,25 @@
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react'
-import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import { BilibiliSessionPlayer, type BilibiliMediaOpenResult } from '../../src/platform/bilibili-session-player'
 import { PublicVideoPlayer } from '../../src/platform/video-player'
 import type { AnalysisResult, ApplicationServices, PersistedWorkspace, PlayerBoundary, VideoReference } from '../../src/application/ports'
+
+// Hold scheduler host turns, not promises: metadata acceptance and stale media can
+// settle before React's passive effects, without a wall-clock delay or a retry.
+const schedulerTurns = vi.hoisted(() => {
+  const immediate = globalThis.setImmediate
+  let held = false
+  const pending: (() => void)[] = []
+  globalThis.setImmediate = ((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
+    immediate(() => { if (held) pending.push(() => callback(...args)); else callback(...args) })) as typeof setImmediate
+  return {
+    hold: () => { held = true },
+    checkpoint: () => new Promise<void>((resolve) => immediate(resolve)),
+    release: () => { held = false; pending.splice(0).forEach((run) => immediate(run)) },
+    restore: () => { globalThis.setImmediate = immediate },
+  }
+})
 
 const context = { platform: 'Bilibili' as const, partition: 'persist:easy-note-platform-bilibili' }
 const videoA = { url: 'https://fixture.test/a', title: 'A-visible-video', platform: 'Bilibili', platformVideoId: 'BVfixtureA', platformContentId: '1', duration: 120 }
@@ -15,8 +31,9 @@ function tab(name: string) { fireEvent.click(screen.getByRole('tab', { name })) 
 function load(url: string) { fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: url } }); fireEvent.click(screen.getByRole('button', { name: '加载视频' })) }
 function ask(question: string) { fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: question } }); fireEvent.click(screen.getByRole('button', { name: '发送问题' })) }
 
+afterAll(() => schedulerTurns.restore())
 beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Offline fixture forbids fetch') })) })
-afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
+afterEach(() => { schedulerTurns.release(); cleanup(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 async function fixture(message = 'fixture B media network rejection') {
   const calls: string[] = []
@@ -436,6 +453,58 @@ it('pending replacement tab intent: B analyzes once when its transcript arrives 
   expect(screen.getByRole('tab', { name: '视频笔记' })).toHaveAttribute('aria-selected', 'true')
 })
 
+it('accepted C before old B settles discards B intent and only commits C', async () => {
+  const f = await fixture()
+  const pendingMedia = deferred<BilibiliMediaOpenResult>()
+  const pendingMetadata = deferred<VideoReference>()
+  const videoC = { ...videoB, url: 'https://fixture.test/c', title: 'C-accepted-selection', platformVideoId: 'BVfixtureC', platformContentId: '3' }
+  const transcriptB = { ...transcriptA, text: 'B-transcript', cues: [{ startTime: 20, endTime: 22, text: 'B-transcript' }] }
+  const transcriptC = { ...transcriptA, text: 'C-transcript', cues: [{ startTime: 30, endTime: 32, text: 'C-transcript' }] }
+  f.bridge.open.mockImplementationOnce(async () => pendingMedia.promise)
+  f.bridge.open.mockImplementation(async (video) => f.opened(video))
+  const openVideo = vi.fn((url: string) => url === videoC.url ? pendingMetadata.promise : Promise.resolve(videoB))
+  f.services.platform.openVideo = openVideo
+  f.services.platform.getTranscript = async (video) => video.platformVideoId === videoB.platformVideoId ? transcriptB : transcriptC
+  const analyze = vi.fn(async ({ video }: { video: VideoReference }) => ({ highlights: [], note: video.platformVideoId === videoB.platformVideoId ? 'B-stale-note' : 'C-explicit-note' }))
+  f.services.ai.analyze = analyze
+  load(videoB.url)
+  await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
+  tab('视频笔记')
+  f.services.platformBrowser!.selectVideo = async () => videoC
+  fireEvent.click(screen.getByRole('button', { name: '设置' }))
+  fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+  fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
+  await waitFor(() => expect(openVideo).toHaveBeenCalledWith(videoC.url, context))
+  schedulerTurns.hold()
+  // select() already awaits this exact metadata promise. Its continuation accepts
+  // C synchronously before ours resumes; no render/passive host turn can run yet.
+  // Deliberately outside act, which would flush that effect and hide the race.
+  pendingMetadata.resolve(videoC)
+  await pendingMetadata.promise
+  expect(screen.getByRole('heading', { name: '平台浏览' })).toBeVisible()
+  expect(f.bridge.open).toHaveBeenCalledTimes(2)
+  pendingMedia.resolve(f.opened(videoB))
+  await schedulerTurns.checkpoint()
+  expect(f.calls).toContain(`player.loaded:${videoB.title}`)
+  expect.soft(analyze).not.toHaveBeenCalled()
+  expect.soft(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
+  schedulerTurns.release()
+  await screen.findByText('C-transcript')
+  await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+  expect.soft(analyze).not.toHaveBeenCalled()
+  expect.soft(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
+  expect(f.persisted()).toMatchObject({ video: videoC, transcript: transcriptC })
+  expect(f.saves).toHaveLength(4)
+  expect(f.calls.filter((call) => call.startsWith('bridge.close:'))).toEqual([
+    'bridge.close:fixture-handle-BVfixtureA-1', 'bridge.close:fixture-handle-BVfixtureB-2',
+  ])
+  expect(f.element.src).toBe('easy-note-media://fixture-handle-BVfixtureC-3')
+  expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
+  tab('视频笔记')
+  await screen.findAllByText('C-explicit-note')
+  expect(analyze).toHaveBeenCalledExactlyOnceWith({ video: videoC, transcript: 'C-transcript' })
+})
+
 it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 'subtitle-tab'] as const)('pending replacement intent is discarded on %s and never analyzes an unrequested selection', async (cancel) => {
   const f = await fixture()
   let rejectMedia!: (error: Error) => void
@@ -444,9 +513,12 @@ it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 's
   f.bridge.open.mockImplementationOnce(async () => media)
   const analyze = vi.fn(async () => ({ highlights: [], note: 'unrequested-note' }))
   f.services.ai.analyze = analyze
-  f.services.platform.getTranscript = async () => {
+  const videoC = { ...videoB, url: 'https://fixture.test/c', title: 'C-no-tab-intent', platformVideoId: 'BVfixtureC', platformContentId: '3' }
+  const transcriptB = { ...transcriptA, text: 'B-transcript', cues: [{ startTime: 20, endTime: 22, text: 'B-transcript' }] }
+  const transcriptC = { ...transcriptA, text: 'C-transcript', cues: [{ startTime: 30, endTime: 32, text: 'C-transcript' }] }
+  f.services.platform.getTranscript = async (video) => {
     if (cancel === 'subtitle-failure') throw new Error('fixture subtitle rejected')
-    return transcriptA
+    return video.platformVideoId === videoB.platformVideoId ? transcriptB : transcriptC
   }
   load(videoB.url)
   await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
@@ -465,25 +537,34 @@ it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 's
     expect(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
     return
   }
-  const videoC = { ...videoB, title: 'C-no-tab-intent', platformVideoId: 'BVfixtureC', platformContentId: '3' }
   if (cancel === 'supersede') {
+    f.services.platform.openVideo = async (url) => url === videoC.url ? videoC : videoB
     f.services.platformBrowser!.selectVideo = async () => videoC
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
     fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
     await screen.findByRole('tab', { name: '字幕' })
+    // This cancellation matrix covers the settled selection; the separate
+    // accepted-C regression above holds the earlier pre-effect boundary.
+    await waitFor(() => expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true'))
   }
   await act(async () => {
     if (cancel === 'media-failure') rejectMedia(new Error('fixture B rejected'))
     else pending.resolve(f.opened(videoB))
   })
+  if (cancel === 'supersede') {
+    // Enabled alone can be the acceptance render, before C's load effect starts.
+    await screen.findByRole('heading', { name: videoC.title })
+    await waitFor(() => expect(f.persisted()?.video).toEqual(videoC))
+    expect(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
+  }
   await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
   expect(analyze).not.toHaveBeenCalled()
   if (cancel === 'media-failure') expect(screen.getByRole('alert')).toHaveTextContent('fixture B rejected')
   if (cancel === 'subtitle-failure') expect(screen.getByText('fixture subtitle rejected')).toBeVisible()
   f.services.platform.openVideo = async () => videoC
-  f.services.platform.getTranscript = async () => transcriptA
-  load('https://fixture.test/c')
+  f.services.platform.getTranscript = async () => transcriptC
+  load(videoC.url)
   await screen.findByRole('heading', { name: videoC.title })
   await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
   expect(analyze).not.toHaveBeenCalled()
