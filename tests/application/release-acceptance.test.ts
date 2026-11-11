@@ -34,6 +34,27 @@ afterEach(() => {
 })
 
 describe('Windows 发布边界', () => {
+  it('媒体 IPC 只返回 opaque 地址并复用平台会话，不把签名地址暴露给 renderer', async () => {
+    fixture = loadMainWithElectronFixture({
+      appPath: '/tmp/easy-note-media-bridge',
+      platformSession: {
+        cookies: { get: async () => [] },
+        fetch: async (_url: string, init: any) => ({
+          status: 200,
+          ok: true,
+          url: _url,
+          headers: new Map([['content-type', 'application/json']]),
+          json: async () => ({ code: 0, data: { durl: [{ url: 'https://cdn.hdslb.com/video.mp4?sign=fixture-secret' }] } }),
+          text: async () => '',
+          body: null,
+        }),
+      },
+    })
+    const opened = await fixture.bridge.mediaBridge.open({ platform: 'Bilibili', platformVideoId: 'BV1fixture', platformContentId: '123' }, { platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili' }) as { source: string }
+    expect(opened.source).toMatch(/^easy-note-media:\/\/[A-Za-z0-9_-]+$/)
+    expect(opened.source).not.toContain('sign=')
+  })
+
   it('从用户数据目录的外部配置读取 DeepSeek 设置且不覆盖已有环境变量', () => {
     delete process.env.DEEPSEEK_API_KEY
     delete process.env.DEEPSEEK_API_ENDPOINT
@@ -61,6 +82,25 @@ describe('Windows 发布边界', () => {
     } finally {
       rmSync(userData, { recursive: true, force: true })
     }
+  })
+
+  it('媒体 IPC 错误保留公开 kind，且不把凭证写入错误契约', async () => {
+    fixture = loadMainWithElectronFixture({
+      appPath: '/tmp/easy-note-media-error',
+      platformSession: {
+        cookies: { get: async () => [] },
+        fetch: async () => ({
+          status: 200,
+          ok: true,
+          url: 'https://api.bilibili.com/x/player/playurl',
+          headers: new Map(),
+          json: async () => ({ code: -101, message: '账号未登录' }),
+          text: async () => '',
+          body: null,
+        }),
+      },
+    })
+    await expect(fixture.bridge.mediaBridge.open({ platform: 'Bilibili', platformVideoId: 'BV1fixture', platformContentId: '123' }, { platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili' })).rejects.toMatchObject({ kind: 'login-required' })
   })
 
   it('渲染层可见的 preload bridge 不暴露 API Key', () => {

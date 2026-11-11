@@ -24,6 +24,7 @@ export class PublicVideoPlayer implements PlayerBoundary {
     this.activeTimeUpdateCleanup = null
     this.activeAuthenticationExpiredCleanup?.()
     this.activeAuthenticationExpiredCleanup = null
+    await this.active?.close?.()
     const isYouTube = video.platform.toLowerCase().includes('youtube')
     this.active = sessionContext
       ? (isYouTube ? this.youtubeSession : this.bilibiliSession)
@@ -47,6 +48,11 @@ export class PublicVideoPlayer implements PlayerBoundary {
 
   async pause(): Promise<void> {
     return this.requireActive().pause()
+  }
+
+  async close(): Promise<void> {
+    await this.active?.close?.()
+    this.active = null
   }
 
   async seek(seconds: number): Promise<void> {

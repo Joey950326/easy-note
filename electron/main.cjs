@@ -1,8 +1,9 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, safeStorage, session } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, protocol, safeStorage, session } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { loadExternalEnvironment } = require('./config.cjs')
+const { createMediaBridge, MediaBridgeError } = require('./media-bridge.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
 const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
@@ -15,7 +16,16 @@ const supportedPlatforms = new Set(['Bilibili', 'YouTube'])
 const platformHomepages = { Bilibili: 'https://www.bilibili.com/', YouTube: 'https://www.youtube.com/' }
 const platformBrowserWindows = new Map()
 const completeNoteWindows = new Set()
+const mediaHandleOwners = new Map()
+const mediaBridge = createMediaBridge({ sessionForPartition: (partition) => session.fromPartition(partition) })
 let databasePromise
+
+if (protocol?.registerSchemesAsPrivileged) {
+  protocol.registerSchemesAsPrivileged([{
+    scheme: 'easy-note-media',
+    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+  }])
+}
 
 function assertSupportedPlatform(platform) {
   if (!supportedPlatforms.has(platform)) throw new Error('不支持的平台')
@@ -193,7 +203,7 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
   const headers = Object.fromEntries(response.headers.entries())
   if (isPlatformAuthenticationFailure(sessionContext.platform, input, response.status, headers, body)) {
     markPlatformSessionExpired(sessionContext.platform)
-    throw new Error(platformAuthenticationError)
+    throw { name: 'PlatformSessionError', kind: 'login-required', message: platformAuthenticationError }
   }
   return {
     ok: response.ok,
@@ -203,6 +213,60 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
     body,
   }
 })
+
+function assertMediaCaller(event) {
+  const sender = event?.sender
+  if (!sender || typeof sender !== 'object' || sender.isDestroyed?.()) throw new Error('媒体桥调用方无效')
+  const owner = typeof BrowserWindow.fromWebContents === 'function' ? BrowserWindow.fromWebContents(sender) : null
+  if (owner?.isDestroyed?.()) throw new Error('媒体桥调用方无效')
+  return sender
+}
+
+function mediaErrorPayload(error) {
+  if (error instanceof MediaBridgeError) return { name: error.name, kind: error.kind, message: error.message }
+  return error
+}
+
+ipcMain.handle('easy-note:media:open', async (event, video, sessionContext) => {
+  const sender = assertMediaCaller(event)
+  try {
+    const opened = await mediaBridge.open(video, sessionContext)
+    mediaHandleOwners.set(opened.handle, sender)
+    return opened
+  } catch (error) {
+    throw mediaErrorPayload(error)
+  }
+})
+
+ipcMain.handle('easy-note:media:close', async (event, handle) => {
+  const sender = assertMediaCaller(event)
+  if (typeof handle !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(handle)) throw new Error('媒体句柄无效')
+  if (mediaHandleOwners.get(handle) !== sender) throw new Error('媒体句柄不属于当前调用方')
+  mediaHandleOwners.delete(handle)
+  await mediaBridge.close(handle)
+})
+
+function registerMediaProtocol() {
+  if (!protocol) return
+  const handler = async (request) => {
+    let parsed
+    try { parsed = new URL(request.url) } catch { return new Response(null, { status: 400 }) }
+    if (parsed.protocol !== 'easy-note-media:' || !/^[A-Za-z0-9_-]{16,128}$/.test(parsed.hostname) || !['', '/'].includes(parsed.pathname) || request.method !== 'GET') return new Response(null, { status: 400 })
+    const handle = parsed.hostname
+    if (!mediaHandleOwners.has(handle)) return new Response(null, { status: 410 })
+    const range = request.headers?.Range || request.headers?.range || 'bytes=0-'
+    try {
+      const result = await mediaBridge.request(handle, range)
+      return new Response(result.body, { status: result.status, headers: result.headers })
+    } catch (error) {
+      const status = error instanceof MediaBridgeError
+        ? ({ 'login-required': 401, 'permission-denied': 403, 'expired-url': 410, unavailable: 404, network: 502, 'unsupported-media': 415, 'drm-unavailable': 415 }[error.kind] || 502)
+        : 502
+      return new Response(null, { status })
+    }
+  }
+  if (typeof protocol.handle === 'function') protocol.handle('easy-note-media', handler)
+}
 
 ipcMain.handle('easy-note:platform-browser:open', async (_event, platform) => {
   createPlatformBrowserWindow(platform)
@@ -503,6 +567,14 @@ function createWindow() {
     },
   })
 
+  window.on('closed', () => {
+    for (const [handle, owner] of mediaHandleOwners) {
+      if (owner !== window.webContents) continue
+      mediaHandleOwners.delete(handle)
+      void mediaBridge.close(handle)
+    }
+  })
+
   const developmentUrl = process.env.ELECTRON_RENDERER_URL
   if (developmentUrl) {
     window.loadURL(developmentUrl)
@@ -513,6 +585,7 @@ function createWindow() {
 
 app.whenReady().then(async () => {
   loadExternalEnvironment({ app, cwd: process.cwd(), dirname: __dirname, execPath: process.execPath })
+  registerMediaProtocol()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()

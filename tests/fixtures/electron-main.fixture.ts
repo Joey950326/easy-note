@@ -6,7 +6,7 @@ type IpcHandler = (event: { sender: unknown }, ...args: any[]) => unknown
 
 type PlatformSessionFixture = {
   cookies: { get: () => Promise<Array<{ name: string }>> }
-  fetch?: (...args: any[]) => Promise<Response>
+  fetch?: (...args: any[]) => Promise<any>
   webRequest?: { onHeadersReceived: (...args: any[]) => void }
 }
 
@@ -36,6 +36,10 @@ export type ElectronPreloadBridge = {
   workspacePersistence: {
     saveWorkspace: (video: unknown, transcript: unknown) => Promise<void>
     loadWorkspace: () => Promise<unknown>
+  }
+  mediaBridge: {
+    open: (video: unknown, sessionContext: unknown) => Promise<unknown>
+    close: (handle: string) => Promise<void>
   }
 }
 
@@ -82,11 +86,12 @@ export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions)
   })()
   const generatedPrismaPath = path.resolve('node_modules/.prisma/client/default.js')
   const platformSession = options.platformSession ?? { cookies: { get: async () => [] } }
+  const rendererSender = {}
   const ipcRenderer = {
     invoke: async (channel: string, ...args: any[]) => {
       const handler = handlers.get(channel)
       if (!handler) throw new Error(`IPC channel 未注册: ${channel}`)
-      return handler({ sender: {} }, ...args)
+      return handler({ sender: rendererSender }, ...args)
     },
     on: () => undefined,
     removeListener: () => undefined,

@@ -1,7 +1,7 @@
 # 接入字幕提示、纯视频播放器与发布验收
 
 Type: task
-Status: ready-for-agent
+Status: in-progress
 
 ## Scope
 

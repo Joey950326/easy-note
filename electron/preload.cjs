@@ -1,5 +1,17 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+function invokeWithSafeError(channel, ...args) {
+  return ipcRenderer.invoke(channel, ...args).catch((cause) => {
+    if (cause && typeof cause === 'object' && typeof cause.kind === 'string') {
+      const error = new Error(typeof cause.message === 'string' ? cause.message : '平台请求失败')
+      error.name = typeof cause.name === 'string' ? cause.name : 'PlatformBridgeError'
+      error.kind = cause.kind
+      throw error
+    }
+    throw cause
+  })
+}
+
 contextBridge.exposeInMainWorld('easyNote', {
   ai: {
     analyze: (input) => ipcRenderer.invoke('easy-note:deepseek-analyze', input),
@@ -15,7 +27,11 @@ contextBridge.exposeInMainWorld('easyNote', {
       return () => ipcRenderer.removeListener('easy-note:platform-session:expired', handler)
     },
   },
-  platformFetch: (input, init, sessionContext) => ipcRenderer.invoke('easy-note:platform-fetch', input, init, sessionContext),
+  platformFetch: (input, init, sessionContext) => invokeWithSafeError('easy-note:platform-fetch', input, init, sessionContext),
+  mediaBridge: {
+    open: (video, sessionContext) => invokeWithSafeError('easy-note:media:open', video, sessionContext),
+    close: (handle) => invokeWithSafeError('easy-note:media:close', handle),
+  },
   platformBrowser: {
     open: (platform) => ipcRenderer.invoke('easy-note:platform-browser:open', platform),
     login: (platform) => ipcRenderer.invoke('easy-note:platform-browser:login', platform),

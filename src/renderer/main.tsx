@@ -7,6 +7,8 @@ import { BilibiliPublicPlatform } from '../platform/bilibili'
 import { PublicVideoPlatform } from '../platform/video-platform'
 import { YouTubePublicPlatform } from '../platform/youtube'
 import { PublicVideoPlayer } from '../platform/video-player'
+import { BilibiliSessionPlayer } from '../platform/bilibili-session-player'
+import { ElectronSessionPlayer } from '../platform/electron-session-player'
 import { ElectronPlatformBrowser, WindowPlatformBrowser } from '../platform/platform-browser'
 
 const unavailableAi = {
@@ -21,10 +23,23 @@ const configuredAi = window.easyNote?.ai
 const sessionFetch = async (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext): Promise<Response> => {
   const bridge = sessionContext ? window.easyNote?.platformFetch : undefined
   if (!bridge || !sessionContext) return fetch(input, init)
-  const result = await bridge(input, init, sessionContext)
+  let result
+  try {
+    result = await bridge(input, init, sessionContext)
+  } catch (cause) {
+    const kind = cause && typeof cause === 'object' && 'kind' in cause ? cause.kind : undefined
+    if (kind === 'login-required') return new Response(null, { status: 401 })
+    if (kind === 'permission-denied') return new Response(null, { status: 403 })
+    throw cause
+  }
   const response = new Response(result.body, { status: result.status, headers: result.headers })
   Object.defineProperty(response, 'url', { value: result.url })
   return response
+}
+
+const mediaBridge = window.easyNote?.mediaBridge ?? {
+  open: async () => { throw new Error('Bilibili 媒体桥尚未配置') },
+  close: async () => undefined,
 }
 
 const services: ApplicationServices = {
@@ -32,7 +47,12 @@ const services: ApplicationServices = {
     new BilibiliPublicPlatform({ fetch: sessionFetch }),
     new YouTubePublicPlatform({ fetch: sessionFetch }),
   ),
-  player: new PublicVideoPlayer(),
+  player: new PublicVideoPlayer(
+    undefined,
+    undefined,
+    new BilibiliSessionPlayer({ bridge: mediaBridge }),
+    new ElectronSessionPlayer(),
+  ),
   ai: configuredAi,
   noteExport: window.easyNote?.noteExport,
   completeNoteWindow: window.easyNote?.completeNoteWindow

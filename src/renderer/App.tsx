@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatNoteTimestamp, formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
-import { isBilibiliVideoUrl } from '../platform/bilibili'
+import { BilibiliSubtitleError, isBilibiliVideoUrl } from '../platform/bilibili'
 import { isYouTubeVideoUrl } from '../platform/youtube'
 import './app.css'
 
@@ -121,6 +121,17 @@ function noteSections(note: AnalysisResult['note']): VideoNote {
   return { overview: note, keyPoints: [], actionItems: [], summary: note }
 }
 
+function formatSubtitleError(cause: unknown): string {
+  if (!(cause instanceof BilibiliSubtitleError)) return cause instanceof Error && cause.message ? cause.message : '视频没有可用字幕'
+  switch (cause.kind) {
+    case 'login-required': return '字幕需要登录或当前会话无权访问'
+    case 'permission-denied': return '当前账号无权访问字幕'
+    case 'unavailable': return '视频没有可用字幕目录'
+    case 'empty': return '字幕正文为空'
+    case 'network': return '字幕加载失败，请检查网络连接'
+  }
+}
+
 function WorkspacePage({ services, selectedVideo, selectedSessionContext, initialVideo, onVideoLoaded }: { readonly services: ApplicationServices; readonly selectedVideo: VideoReference | null; readonly selectedSessionContext?: PlatformSession['sessionContext']; readonly initialVideo: VideoReference | null; readonly onVideoLoaded: (video: VideoReference) => void }) {
   const [videoUrl, setVideoUrl] = useState(initialVideo?.url ?? '')
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
@@ -160,16 +171,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext']) {
     setLoading(true)
     setError('')
-    setVideo(null)
-    setTranscript(null)
     setSubtitleError('')
-    setAnalysisResult(null)
-    setAnalysisPhase('idle')
-    setAnalysisError('')
-    setConversation([])
-    setQuestion('')
-    setLastQuestion('')
-    setConversationError('')
+    const previousVideo = video
+    const sameVideo = Boolean(previousVideo && (previousVideo.url === nextVideo.url || (previousVideo.platformVideoId && previousVideo.platformVideoId === nextVideo.platformVideoId)))
     try {
       const platform = supportedPlatforms.includes(nextVideo.platform as SupportedPlatform) ? nextVideo.platform as SupportedPlatform : null
       const session = platform && !providedSessionContext ? await readPlatformSession(services, platform) : null
@@ -185,6 +189,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setVideoUrl(nextVideo.url)
       setDuration(Math.max(0, nextDuration))
       setCurrentTime(Math.max(0, nextCurrentTime))
+      if (!sameVideo) {
+        setTranscript(null)
+        setAnalysisResult(null)
+        setAnalysisPhase('idle')
+        setAnalysisError('')
+        setConversation([])
+        setQuestion('')
+        setLastQuestion('')
+        setConversationError('')
+      }
 
       let nextTranscript: TranscriptText | null = null
       try {
@@ -193,9 +207,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
           : null
         if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
       } catch (cause) {
-        const message = cause instanceof Error && cause.message ? cause.message : '视频没有可用字幕'
-        setTranscript(null)
-        setSubtitleError(message)
+        setSubtitleError(formatSubtitleError(cause))
         return
       }
 

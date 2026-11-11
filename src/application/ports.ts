@@ -126,6 +126,8 @@ export interface PlayerBoundary {
   seek(seconds: number): Promise<void>
   currentTime(): Promise<number>
   duration(): Promise<number>
+  /** 释放当前媒体句柄和播放器资源；切换视频或卸载工作区时调用。 */
+  close?(): Promise<void>
   /** 播放器从实际媒体/iframe 收到当前位置事件时通知工作区。 */
   onTimeUpdate?(listener: (seconds: number) => void): () => void
   /** 受控平台播放器收到明确的认证失效信号时通知工作区提示重新登录。 */
