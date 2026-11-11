@@ -201,9 +201,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     return services.player.onAuthenticationExpired(() => setError('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'))
   }, [services.player])
 
-  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext']) {
-    invalidateAnalysis()
-    let requestGeneration = generation.current
+  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number) {
+    // URL metadata resolution continues the same selection and its explicit tab intent.
+    if (loadGeneration === undefined) invalidateAnalysis()
+    let requestGeneration = loadGeneration ?? generation.current
     setLoading(true)
     setError('')
     const previousVideo = video
@@ -356,7 +357,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const sessionContext = await sessionContextForUrl(services, url)
       const nextVideo = await services.platform.openVideo(url, sessionContext)
       if (requestGeneration !== generation.current) return
-      await loadVideoReference(nextVideo, sessionContext)
+      await loadVideoReference(nextVideo, sessionContext, requestGeneration)
     } catch (cause) {
       if (requestGeneration !== generation.current) return
       setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
