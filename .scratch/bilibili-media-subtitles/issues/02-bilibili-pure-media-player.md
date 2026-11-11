@@ -26,6 +26,20 @@ Status: ready-for-agent
 
 播放器和媒体桥聚焦测试通过，媒体模块不创建详情页 WebView，`git diff --check` 通过，变更只落在 lane 独占文件。真实 CDN、目标视频和用户会话由人工验收，不下载媒体到仓库或安装模型。
 
+## 本 lane 实现与验收状态
+
+- [x] `BilibiliSessionPlayer` 只挂载原生 `video`，通过 `PlayerBoundary` 支持 load/play/pause/seek/currentTime/duration/onTimeUpdate/mount，并保留可配置声音属性。
+- [x] `createMediaBridge` 校验 Bilibili persist partition、视频身份和 opaque 句柄生命周期；解析优先 muxed `durl`，分离 DASH、DRM、权限、登录、网络和过期地址均返回公开分类。
+- [x] Range 请求只在主进程会话边界转发，保留 206/416 与必要媒体响应头；renderer 侧只得到 `easy-note-media://` opaque 地址，不返回媒体签名 URL 或凭证。
+- [x] 聚焦 fixture：`npx vitest run tests/application/bilibili-session-player.test.ts tests/electron/media-bridge.test.ts`（10 tests passed）；`npx tsc --noEmit` 与 `git diff --check` 通过。
+- [ ] 真实目标视频、真实登录态、CDN 在线播放、实际音频和安装版本验收：未执行，留待 integration/人工验收，不得据此宣称平台成功。
+
+### Integration worker 接线契约
+
+- 从 `src/platform/bilibili-session-player.ts` 注入 `BilibiliMediaBridge`，调用 `open(video, sessionContext)` 得到 `{ handle, source, sourceKind: 'muxed' }`，将 `source` 赋给应用原生 `<video>`；切换/关闭时调用 `close(handle)`。
+- 从 `electron/media-bridge.cjs` 注册主进程媒体 IPC/协议：`open(video, sessionContext)`、`request(handle, range)`、`close(handle)`。`request` 返回 `{ status, headers, body }`，其中 body 必须保持流式，不得先完整缓冲；仅转发 `content-type`、`content-length`、`accept-ranges`、`content-range`。
+- 由 integration owner 在 preload/main 注册 IPC 和应用内媒体协议；不得把 `platformSession`、Cookie、Referer 或原始媒体 URL 发送到 renderer。测试替身应注入 `sessionForPartition`，使用本 ticket 的脱敏 fixture 响应。
+
 ## Blockers
 
 若平台只提供无法安全复用的 DASH、DRM 或权限受限地址，保留明确失败分类并停止扩展；不得用网页裁剪、隐藏详情页、ASR 或收费服务替代纯视频方案。
