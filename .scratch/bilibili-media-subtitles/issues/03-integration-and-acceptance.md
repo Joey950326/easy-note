@@ -1,7 +1,7 @@
 # 接入字幕提示、纯视频播放器与发布验收
 
 Type: task
-Status: in-progress（自动化 integration 已完成；真实目标/安装态人工验收 pending）
+Status: blocked（自动化 integration 已完成；真实目标/安装态验收因候选媒体来源限制阻塞）
 
 ## Scope
 
@@ -29,9 +29,9 @@ Status: in-progress（自动化 integration 已完成；真实目标/安装态�
 
 ## 人工验收
 
-**pending/blocked，未在本 worker 执行。** 独立测试/真实目标验收 worker 应在应用平台浏览窗口登录 Bilibili，只使用干净 URL `https://www.bilibili.com/video/BV1cr476pETN`。不读取、复制或输出 Cookie/Token。检查标题/作者/时长、字幕实际状态及其权限分类；检查字幕不可用时仍能播放；检查原生 video、声音、暂停、跳转和时间同步；检查会话过期、网络失败、短时 URL、分离 DASH、DRM/会员/地区限制提示。无有效登录态或目标平台不可用时标记 blocked，不执行 ASR、音轨下载、模型安装或收费调用。
+**已执行但结论为 BLOCKED（候选 exact SHA `76c34fdccda60c2423ee4aba8618d00cb9de69be`）。** 使用候选 unpacked EXE 与应用已有 Bilibili 分区；通过公开 `getSession` 确认绑定态 `true`、`expired=false`，未读取或输出凭证。目标元数据可读（标题、作者、626 秒、`cid` 已在脱敏记录中使用），字幕目录返回中文 AI 字幕且 `need_login_subtitle=false`；但真实字幕 URL 的 `/bfs/ai_subtitle` 路径不在候选允许的字幕路径集合，正文未能通过应用公开请求验证，不能宣称字幕成功或无字幕。媒体解析返回可用 muxed `durl`，但真实 CDN host 不在候选媒体桥允许的 `bilibili.com`/`bilivideo.com`/`hdslb.com` 集合内，`media:open` 失败，UI 无原生 video，因此未能验证声音、暂停、seek、timeupdate。未执行 ASR、音轨下载、模型、收费服务或权限绕过；不覆盖安装。
 
-最后在已安装版本上检查启动、外部配置、SQLite、既有笔记/绑定状态保留和更新后启动；确认项目目录、日志、导出和 UI 无凭证。NSIS 产物已生成但未安装。
+最后的已安装版本更新/数据保留门未执行：核心真实播放未通过，按停止条件不覆盖安装。候选调试实例已关闭，并正常重新启动原已安装 Easy Note；未改用户数据。NSIS 产物仅保留在 `C:/Users/Joey/wt/easy-note/final-regression-76c34fdc-20260330/dist/`，未安装。
 
 ## Done gate
 

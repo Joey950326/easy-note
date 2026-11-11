@@ -34,7 +34,7 @@ Status: ready-for-agent
 - [x] `subtitle.subtitles` 与旧 `subtitle.list` 字段兼容，保留用户偏好、中文、英文、首个可用字幕选择顺序。
 - [x] 通过脱敏 fixture 覆盖 `need_login_subtitle`、权限拒绝、目录为空、正文为空、网络/非 JSON 响应，并暴露 `BilibiliSubtitleError.kind`：`login-required`、`permission-denied`、`unavailable`、`empty`、`network`。
 - [x] 复用同一 `sessionContext` 到元数据、字幕目录和字幕正文请求（已有聚焦测试覆盖）。
-- [ ] 目标视频登录态及真实平台字幕：未执行，留给独立人工验收 worker；不能据 fixture 结论推断目标视频无字幕。
+- [ ] 目标视频登录态及真实平台字幕：已由独立验收 worker 执行但 BLOCKED；目录实际返回中文 AI 字幕且未提示需登录，正文请求因真实 `/bfs/ai_subtitle` 路径不在候选允许集合而未验证；不能据此断言正文成功或视频无字幕。
 - [ ] renderer 文案与应用接线：未执行，属于 integration lane。
 
 独占改动：`src/platform/bilibili.ts`、`tests/application/bilibili-platform.test.ts`。

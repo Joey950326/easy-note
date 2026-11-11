@@ -31,11 +31,17 @@
 - [x] `npm run package:win`：NSIS 生成成功，包路径 `dist/Easy Note Setup 0.1.0.exe`。
 - [x] 集成 fixture：绑定态 `<video>`、opaque 句柄切换释放、字幕登录提示、平台安全策略接线通过。
 
-## 待后续独立 worker
+## 独立目标与安装验收结果
 
-- [ ] 真实目标视频 `https://www.bilibili.com/video/BV1cr476pETN` 的登录态字幕、声音、暂停、seek、timeupdate 和媒体权限人工验收：`pending/blocked`；本次未读取认证存储、不读取或输出 Cookie/Token。
-- [ ] 已安装版本更新、既有笔记/绑定保留：`pending/blocked`；本次仅完成 unpacked EXE 启动 smoke 与 NSIS 生成，未安装更新。
-- [ ] 真实 CDN 短时 URL、分离 DASH、DRM 和会员/地区权限行为：fixture 已分类，真实平台验证留后续；不支持项不得静默降级为详情页。
+- [ ] 真实目标视频 `https://www.bilibili.com/video/BV1cr476pETN`：**BLOCKED**。候选 exact SHA `76c34fdccda60c2423ee4aba8618d00cb9de69be` 的 unpacked EXE 使用已有 Bilibili 分区确认绑定态 `true`、`expired=false`；元数据可读（626 秒），字幕目录实际返回中文 AI 字幕且 `need_login_subtitle=false`，但正文 URL 为 `/bfs/ai_subtitle`，候选字幕 URL/请求策略不接受该路径，正文未验证。playurl 返回 muxed durl，但 CDN host 不在媒体桥允许集合，`media:open` 失败；没有原生 video、声音、暂停、seek 或 timeupdate 的真实证据。未把该结果写成无字幕或匿名失败。
+- [ ] 已安装版本更新、既有笔记/绑定保留：**未执行（停止条件）**。核心目标播放未通过，未覆盖安装；候选调试实例已关闭并正常重开原已安装 Easy Note，未改用户数据。NSIS/解包产物保留在回归 worktree dist。
+- [ ] 真实 CDN 短时 URL、分离 DASH、DRM 和会员/地区权限行为：目标本次已观察到 muxed durl；实际 CDN host 白名单限制阻塞播放，未扩大范围绕过；DASH/DRM/会员/地区仅保留 fixture 分类证据。
+
+## 媒体 session 隔离不变量（必须保持）
+
+1. `persist:easy-note-app` 仅由唯一主应用 BrowserWindow 使用；平台窗口/guest、完整笔记窗口和未来窗口不得复用该分区。
+2. `easy-note-media` 继续只在 app 分区注册，并同时校验主应用 renderer sender/owner 与 initiator origin，不退化为仅 origin 判定。
+3. 主窗口关闭或重开时清理旧媒体句柄；`media:open`、`media:close` 继续要求主应用 sender。
 
 ## 安全边界
 

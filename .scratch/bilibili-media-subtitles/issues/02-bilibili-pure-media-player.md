@@ -32,7 +32,7 @@ Status: ready-for-agent
 - [x] `createMediaBridge` 校验 Bilibili persist partition、视频身份和 opaque 句柄生命周期；解析优先 muxed `durl`，分离 DASH、DRM、权限、登录、网络和过期地址均返回公开分类。
 - [x] Range 请求只在主进程会话边界转发，保留 206/416 与必要媒体响应头；renderer 侧只得到 `easy-note-media://` opaque 地址，不返回媒体签名 URL 或凭证。
 - [x] 聚焦 fixture：`npx vitest run tests/application/bilibili-session-player.test.ts tests/electron/media-bridge.test.ts`（10 tests passed）；`npx tsc --noEmit` 与 `git diff --check` 通过。
-- [ ] 真实目标视频、真实登录态、CDN 在线播放、实际音频和安装版本验收：未执行，留待 integration/人工验收，不得据此宣称平台成功。
+- [ ] 真实目标视频、真实登录态、CDN 在线播放、实际音频和安装版本验收：已执行但 BLOCKED；应用已有绑定态有效，playurl 返回 muxed durl，但实际 CDN host 不在候选媒体桥允许集合，`media:open` 失败，未形成原生 video 播放证据；安装版更新门按停止条件未执行。
 
 ### Integration worker 接线契约
 
