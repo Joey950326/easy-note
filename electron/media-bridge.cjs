@@ -61,9 +61,23 @@ function apiFailure(status, payload) {
   return null
 }
 
-function mediaFailure(status) {
+async function mediaFailure(response) {
+  const { status } = response
   if (status === 401) return new MediaBridgeError('login-required', 'Bilibili 会话已过期，请重新登录')
-  if (status === 403 || status === 410) return new MediaBridgeError('expired-url', 'Bilibili 媒体地址已失效，请重新加载视频')
+  if (status === 410) return new MediaBridgeError('expired-url', 'Bilibili 媒体地址已失效，请重新加载视频')
+  if (status === 403) {
+    let detail = ''
+    try {
+      if (typeof response.text === 'function') detail = await response.text()
+      else if (typeof response.json === 'function') detail = JSON.stringify(await response.json())
+    } catch {}
+    if (/expired|expire|signature|signed\s*url|token\s*(?:has\s*)?expired|签名已失效|链接已过期|地址已过期/i.test(detail)) {
+      return new MediaBridgeError('expired-url', 'Bilibili 媒体地址已失效，请重新加载视频')
+    }
+    return new MediaBridgeError('permission-denied', /无权|权限|forbidden|permission|access denied|会员|地区/i.test(detail)
+      ? '当前 Bilibili 会话无权播放该视频'
+      : 'Bilibili 媒体请求被拒绝，当前会话可能无权播放该视频')
+  }
   if (status === 404) return new MediaBridgeError('unavailable', 'Bilibili 媒体地址不可用')
   if (status >= 500) return new MediaBridgeError('network', 'Bilibili 媒体网络请求失败')
   return null
@@ -132,7 +146,7 @@ function createMediaBridge(options = {}) {
       if (error instanceof MediaBridgeError) throw error
       fail('network', 'Bilibili 媒体请求失败')
     }
-    const failure = mediaFailure(response.status)
+    const failure = await mediaFailure(response)
     if (failure) throw failure
     return {
       status: response.status,

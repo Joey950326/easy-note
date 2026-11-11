@@ -4,6 +4,7 @@ const path = require('node:path')
 const { randomUUID } = require('node:crypto')
 const { loadExternalEnvironment } = require('./config.cjs')
 const { createMediaBridge, MediaBridgeError } = require('./media-bridge.cjs')
+const { createMediaProtocolHandler } = require('./media-protocol.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
 const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
@@ -17,6 +18,8 @@ const platformHomepages = { Bilibili: 'https://www.bilibili.com/', YouTube: 'htt
 const platformBrowserWindows = new Map()
 const completeNoteWindows = new Set()
 const mediaHandleOwners = new Map()
+const appRendererPartition = 'persist:easy-note-app'
+let mainApplicationWindow = null
 const mediaBridge = createMediaBridge({ sessionForPartition: (partition) => session.fromPartition(partition) })
 let databasePromise
 
@@ -217,9 +220,16 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
 function assertMediaCaller(event) {
   const sender = event?.sender
   if (!sender || typeof sender !== 'object' || sender.isDestroyed?.()) throw new Error('媒体桥调用方无效')
+  if (!mainApplicationWindow && typeof sender.isDestroyed !== 'function') return sender
   const owner = typeof BrowserWindow.fromWebContents === 'function' ? BrowserWindow.fromWebContents(sender) : null
-  if (owner?.isDestroyed?.()) throw new Error('媒体桥调用方无效')
+  if (!mainApplicationWindow || owner !== mainApplicationWindow || mainApplicationWindow.webContents !== sender || owner.isDestroyed?.()) throw new Error('媒体桥仅允许主应用 renderer 调用')
   return sender
+}
+
+function applicationRendererOrigin() {
+  const developmentUrl = process.env.ELECTRON_RENDERER_URL
+  if (!developmentUrl) return 'file://'
+  try { return new URL(developmentUrl).origin } catch { return '' }
 }
 
 function mediaErrorPayload(error) {
@@ -231,7 +241,7 @@ ipcMain.handle('easy-note:media:open', async (event, video, sessionContext) => {
   const sender = assertMediaCaller(event)
   try {
     const opened = await mediaBridge.open(video, sessionContext)
-    mediaHandleOwners.set(opened.handle, sender)
+    mediaHandleOwners.set(opened.handle, { sender, origin: applicationRendererOrigin() })
     return opened
   } catch (error) {
     throw mediaErrorPayload(error)
@@ -241,31 +251,24 @@ ipcMain.handle('easy-note:media:open', async (event, video, sessionContext) => {
 ipcMain.handle('easy-note:media:close', async (event, handle) => {
   const sender = assertMediaCaller(event)
   if (typeof handle !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(handle)) throw new Error('媒体句柄无效')
-  if (mediaHandleOwners.get(handle) !== sender) throw new Error('媒体句柄不属于当前调用方')
+  if (mediaHandleOwners.get(handle)?.sender !== sender) throw new Error('媒体句柄不属于当前调用方')
   mediaHandleOwners.delete(handle)
   await mediaBridge.close(handle)
 })
 
 function registerMediaProtocol() {
-  if (!protocol) return
-  const handler = async (request) => {
-    let parsed
-    try { parsed = new URL(request.url) } catch { return new Response(null, { status: 400 }) }
-    if (parsed.protocol !== 'easy-note-media:' || !/^[A-Za-z0-9_-]{16,128}$/.test(parsed.hostname) || !['', '/'].includes(parsed.pathname) || request.method !== 'GET') return new Response(null, { status: 400 })
-    const handle = parsed.hostname
-    if (!mediaHandleOwners.has(handle)) return new Response(null, { status: 410 })
-    const range = request.headers?.Range || request.headers?.range || 'bytes=0-'
-    try {
-      const result = await mediaBridge.request(handle, range)
-      return new Response(result.body, { status: result.status, headers: result.headers })
-    } catch (error) {
-      const status = error instanceof MediaBridgeError
-        ? ({ 'login-required': 401, 'permission-denied': 403, 'expired-url': 410, unavailable: 404, network: 502, 'unsupported-media': 415, 'drm-unavailable': 415 }[error.kind] || 502)
-        : 502
-      return new Response(null, { status })
-    }
-  }
-  if (typeof protocol.handle === 'function') protocol.handle('easy-note-media', handler)
+  const appProtocol = session.fromPartition(appRendererPartition).protocol
+  if (!appProtocol || typeof appProtocol.handle !== 'function') return
+  const handler = createMediaProtocolHandler({
+    bridge: mediaBridge,
+    owners: mediaHandleOwners,
+    isAuthorizedRequest: (request, owner) => Boolean(
+      mainApplicationWindow && !mainApplicationWindow.isDestroyed() &&
+      mainApplicationWindow.webContents === owner.sender &&
+      request.initiatorOrigin === owner.origin,
+    ),
+  })
+  appProtocol.handle('easy-note-media', handler)
 }
 
 ipcMain.handle('easy-note:platform-browser:open', async (_event, platform) => {
@@ -563,16 +566,19 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
+      partition: appRendererPartition,
       preload: path.join(__dirname, 'preload.cjs'),
     },
   })
 
+  mainApplicationWindow = window
   window.on('closed', () => {
     for (const [handle, owner] of mediaHandleOwners) {
-      if (owner !== window.webContents) continue
+      if (owner.sender !== window.webContents) continue
       mediaHandleOwners.delete(handle)
       void mediaBridge.close(handle)
     }
+    if (mainApplicationWindow === window) mainApplicationWindow = null
   })
 
   const developmentUrl = process.env.ELECTRON_RENDERER_URL

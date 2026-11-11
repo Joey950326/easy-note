@@ -99,23 +99,41 @@ describe('Bilibili 主进程媒体桥', () => {
     await expect(bridge.open(video, sessionContext)).rejects.toMatchObject({ kind })
   })
 
-  it('将网络、过期地址、分离 DASH 和 DRM 分别分类', async () => {
+  it('将网络、过期地址、权限拒绝、分离 DASH 和 DRM 分别分类', async () => {
     const networkBridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async () => { throw new Error('offline') } }) })
     await expect(networkBridge.open(video, sessionContext)).rejects.toMatchObject({ kind: 'network' })
 
     const expiredBridge = createMediaBridge({
       sessionForPartition: () => ({
-        fetch: async (_url: string, init: any) => init.headers.Range ? response(403, {}) : response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } }),
+        fetch: async (_url: string, init: any) => init.headers.Range ? response(403, { code: -998, message: 'signature expired' }) : response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } }),
       }),
     })
     const expired = await expiredBridge.open(video, sessionContext)
     await expect(expiredBridge.request(expired.handle, 'bytes=0-1')).rejects.toMatchObject({ kind: 'expired-url' })
+
+    const permissionBridge = createMediaBridge({
+      sessionForPartition: () => ({
+        fetch: async (_url: string, init: any) => init.headers.Range ? response(403, { code: -403, message: '无权访问该视频' }) : response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } }),
+      }),
+    })
+    const permission = await permissionBridge.open(video, sessionContext)
+    await expect(permissionBridge.request(permission.handle, 'bytes=0-1')).rejects.toMatchObject({ kind: 'permission-denied' })
 
     const dashBridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async () => response(200, { code: 0, data: { dash: { video: [{ baseUrl: 'https://xy123.hdslb.com/video' }], audio: [{ baseUrl: 'https://xy123.hdslb.com/audio' }] } } }) }) })
     await expect(dashBridge.open(video, sessionContext)).rejects.toMatchObject({ kind: 'unsupported-media' })
 
     const drmBridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async () => response(200, { code: 0, data: { drm: true } }) }) })
     await expect(drmBridge.open(video, sessionContext)).rejects.toMatchObject({ kind: 'drm-unavailable' })
+  })
+
+  it('对没有明确过期信号的 CDN 403 保守归类为权限拒绝', async () => {
+    const bridge = createMediaBridge({
+      sessionForPartition: () => ({
+        fetch: async (_url: string, init: any) => init.headers.Range ? response(403, {}) : response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } }),
+      }),
+    })
+    const opened = await bridge.open(video, sessionContext)
+    await expect(bridge.request(opened.handle, 'bytes=0-1')).rejects.toMatchObject({ kind: 'permission-denied' })
   })
 
   it('校验平台、分区、视频身份和 Range 输入', async () => {

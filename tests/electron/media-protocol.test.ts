@@ -1,0 +1,55 @@
+import { createRequire } from 'node:module'
+import { describe, expect, it, vi } from 'vitest'
+
+const require = createRequire(import.meta.url)
+const { createMediaProtocolHandler } = require('../../electron/media-protocol.cjs') as {
+  createMediaProtocolHandler: (options: Record<string, unknown>) => (request: Record<string, unknown>) => Promise<Response>
+}
+
+const handle = 'handle-1234567890'
+
+describe('easy-note-media 协议访问边界', () => {
+  it('拒绝非主应用 renderer 或错误 origin，即使持有有效 source 也不读取媒体', async () => {
+    const request = vi.fn(async () => ({ status: 206, headers: { 'content-type': 'video/mp4' }, body: 'media' }))
+    const handler = createMediaProtocolHandler({
+      bridge: { request },
+      owners: new Map([[handle, { sender: 'main-renderer', origin: 'file://' }]]),
+      isAuthorizedRequest: (incoming: any, owner: any) => incoming.initiatorOrigin === owner.origin && incoming.sender === owner.sender,
+    })
+
+    for (const incoming of [
+      { initiatorOrigin: 'file://', sender: 'other-renderer' },
+      { initiatorOrigin: 'https://untrusted.invalid', sender: 'main-renderer' },
+    ]) {
+      const response = await handler({
+        url: `easy-note-media://${handle}/`,
+        method: 'GET',
+        headers: { Range: 'bytes=0-1' },
+        ...incoming,
+      })
+      expect(response.status).toBe(403)
+    }
+    expect(request).not.toHaveBeenCalled()
+  })
+
+  it('允许登记的主应用 renderer 使用同 origin 请求并转发 Range', async () => {
+    const request = vi.fn(async (_handle: string, range: string) => ({ status: 206, headers: { 'content-type': 'video/mp4' }, body: `range:${range}` }))
+    const handler = createMediaProtocolHandler({
+      bridge: { request },
+      owners: new Map([[handle, { sender: 'main-renderer', origin: 'file://' }]]),
+      isAuthorizedRequest: (incoming: any, owner: any) => incoming.initiatorOrigin === owner.origin && incoming.sender === owner.sender,
+    })
+
+    const response = await handler({
+      url: `easy-note-media://${handle}/`,
+      method: 'GET',
+      headers: { Range: 'bytes=0-1' },
+      initiatorOrigin: 'file://',
+      sender: 'main-renderer',
+    })
+
+    expect(response.status).toBe(206)
+    expect(await response.text()).toBe('range:bytes=0-1')
+    expect(request).toHaveBeenCalledWith(handle, 'bytes=0-1')
+  })
+})
