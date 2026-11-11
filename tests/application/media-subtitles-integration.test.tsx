@@ -94,9 +94,10 @@ async function renderHighlightWorkspace() {
   fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: video.url } })
   fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
   await screen.findByRole('heading', { name: video.title })
-  fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+  await screen.findByText('字幕语言：中文')
+  fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
   const highlight = await screen.findByRole('button', { name: /00:42关键看点/ })
-  return { element, bridge, player, highlight, playedAt }
+  return { element, bridge, player, highlight, playedAt, services }
 }
 
 describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
@@ -109,6 +110,27 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     expect(playedAt).toEqual([42])
     expect(bridge.open).toHaveBeenCalledTimes(1)
     expect(bridge.close).not.toHaveBeenCalled()
+  })
+
+  it('连续加载新视频只释放旧句柄，设置和 tab 切换不关闭新 video', async () => {
+    const { element, bridge, services } = await renderHighlightWorkspace()
+    vi.mocked(bridge.open).mockResolvedValueOnce({ handle: 'handle-second', source: 'easy-note-media://handle-second', sourceKind: 'muxed' })
+    services.platform.openVideo = async (url) => ({ ...video, url, platformVideoId: 'BVsecond', title: '第二视频' })
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '第二视频' })
+    expect(bridge.close).toHaveBeenCalledWith('handle-highlight')
+    expect(bridge.close).not.toHaveBeenCalledWith('handle-second')
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '账户' }))
+    expect((element as unknown as HTMLElement).isConnected).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    await screen.findByRole('heading', { name: '原始视频笔记' })
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(bridge.open).toHaveBeenCalledTimes(2)
+    expect(bridge.close).not.toHaveBeenCalledWith('handle-second')
   })
 
   it('看点等待异步 seek 完成才播放', async () => {
@@ -151,6 +173,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     await waitFor(() => expect(screen.getByText('当前时间：00:25')).toBeVisible())
     fireEvent.change(screen.getByRole('slider', { name: '播放进度' }), { target: { value: '30' } })
     await waitFor(() => expect(screen.getByText('当前时间：00:30')).toBeVisible())
+    fireEvent.click(screen.getByRole('tab', { name: '字幕' }))
     fireEvent.click(screen.getByRole('button', { name: /00:10离线字幕/ }))
     await waitFor(() => expect(screen.getByText('当前时间：00:10')).toBeVisible())
     expect(element.paused).toBe(true)

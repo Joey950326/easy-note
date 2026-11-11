@@ -149,9 +149,9 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '登录' }))
 
     expect(screen.getByRole('navigation', { name: '应用导航' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '工作区' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '视频助手' })).toBeVisible()
     expect(screen.getByRole('button', { name: '设置' })).toBeVisible()
-    expect(screen.getByText('当前用户')).toBeVisible()
+    expect(screen.getByRole('button', { name: '账户：user' })).toBeVisible()
     expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
     expect(screen.getByRole('region', { name: 'AI 助手区域' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
@@ -161,17 +161,17 @@ describe('本地用户登录用户旅程', () => {
     expect(videoUrl).toHaveValue('https://www.youtube.com/watch?v=test')
   })
 
-  it('可以在工作区和设置占位页面之间切换', () => {
+  it('可以在视频助手和账户设置之间切换并保留视频区域', () => {
     render(<EasyNoteApp services={createJourneyServices()} />)
     loginToWorkspace()
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
 
-    expect(screen.getByRole('heading', { name: '设置' })).toBeVisible()
-    expect(screen.getByText('设置页面暂未提供更多配置。')).toBeVisible()
-    expect(screen.queryByRole('region', { name: '视频区域' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '账户' }))
+    expect(screen.getByRole('heading', { name: '账户' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
 
-    fireEvent.click(screen.getByRole('button', { name: '工作区' }))
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
 
     expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '准备开始' })).toBeVisible()
@@ -389,7 +389,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
 
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByText('分析失败：DeepSeek 视频看点格式无效')).toBeVisible()
     expect(screen.getByRole('button', { name: '重试分析' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
@@ -427,9 +428,10 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BV1analysis' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '待分析的 Bilibili 视频' })).toBeVisible()
-    expect(screen.getByText('实际使用字幕：中文')).toBeVisible()
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
 
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByText('分析失败：AI 暂时不可用')).toBeVisible()
     expect(screen.getByRole('button', { name: '重试分析' })).toBeVisible()
 
@@ -495,8 +497,9 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
 
     expect(await screen.findByRole('heading', { name: 'YouTube 待分析视频' })).toBeVisible()
-    expect(screen.getByText('实际使用字幕：中文')).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
 
     expect(await screen.findByRole('button', { name: /01:15YouTube 关键转折/ })).toBeVisible()
     expect(analyzeInput).toEqual({ platform: 'YouTube', transcript: 'YouTube 第一段字幕\nYouTube 第二段字幕' })
@@ -535,11 +538,13 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BVconversation' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '对话测试视频' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByRole('tab', { name: '视频笔记' })).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     expect(screen.getByText('原始概览')).toBeVisible()
 
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: '这个方法如何实践？' } })
     fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
     expect(await screen.findByText('对话失败：AI 对话暂时不可用')).toBeVisible()
@@ -575,7 +580,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=regenerate' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '重新生成测试视频' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByRole('tab', { name: '视频笔记' })).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     expect(screen.getByText('第一次概览')).toBeVisible()
@@ -615,6 +621,7 @@ describe('本地用户登录用户旅程', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('视频没有可用字幕')
     expect(screen.getByRole('heading', { name: 'YouTube 无字幕视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     expect(screen.getByRole('button', { name: '需要字幕才能分析' })).toBeDisabled()
   })
 
@@ -623,10 +630,11 @@ describe('本地用户登录用户旅程', () => {
     loginToWorkspace()
 
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
 
     expect(screen.getByText('Bilibili')).toBeVisible()
     expect(screen.getByText('YouTube')).toBeVisible()
-    expect(screen.getAllByText('未绑定')).toHaveLength(2)
+    expect(screen.getAllByText('绑定状态：未绑定')).toHaveLength(2)
   })
 
   it('可以在应用内打开平台页面、登录并选择视频后自动解析 Bilibili content ID 并加载字幕', async () => {
@@ -668,6 +676,7 @@ describe('本地用户登录用户旅程', () => {
 
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
     fireEvent.click(screen.getByRole('button', { name: '打开 Bilibili' }))
     fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
@@ -717,10 +726,11 @@ describe('本地用户登录用户旅程', () => {
 
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
     fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
     expect(await screen.findByText(/已绑定/)).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '工作区' }))
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BV1bound' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
 
@@ -752,11 +762,12 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('heading', { name: '测试视频' })).toBeVisible()
 
     expired = true
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
     fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
 
     expect(await screen.findByRole('alert')).toHaveTextContent('平台会话已过期，请重新登录 Bilibili')
-    fireEvent.click(screen.getByRole('button', { name: '工作区' }))
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
     expect(screen.getByRole('heading', { name: '测试视频' })).toBeVisible()
   })
 
@@ -779,6 +790,7 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
     fireEvent.click(screen.getByLabelText('记住登录状态'))
     fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
     fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
     await waitFor(() => expect(localStorage.getItem('easy-note.platform-sessions')).toContain('opaque-restart-session'))
@@ -786,7 +798,8 @@ describe('本地用户登录用户旅程', () => {
 
     render(<EasyNoteApp services={services} />)
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(await screen.findByText('已绑定')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    expect(await screen.findByText('绑定状态：已绑定')).toBeVisible()
     expect(JSON.stringify(localStorage)).not.toContain('password')
   })
 
@@ -807,10 +820,11 @@ describe('本地用户登录用户旅程', () => {
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
-    expect(await screen.findByText('已绑定')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    expect(await screen.findByText('绑定状态：已绑定')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '解除 Bilibili 绑定' }))
 
-    await waitFor(() => expect(screen.getByText('未绑定')).toBeVisible())
+    await waitFor(() => expect(screen.getByText('绑定状态：未绑定')).toBeVisible())
     expect(sessions.Bilibili).toBeUndefined()
   })
 
@@ -829,6 +843,7 @@ describe('本地用户登录用户旅程', () => {
 
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
     fireEvent.click(screen.getByRole('button', { name: '登录 Bilibili' }))
 
@@ -878,7 +893,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BVfullnote' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '完整笔记测试视频' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }))
@@ -915,7 +931,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=export-failure' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '导出失败测试视频' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     fireEvent.click(screen.getByRole('button', { name: '查看完整内容' }))
@@ -937,10 +954,11 @@ describe('本地用户登录用户旅程', () => {
     const services = createJourneyServices()
     services.platform.openVideo = async (url) => ({ url, title: '可恢复视频', platform: 'Bilibili', duration: 120 })
     services.platform.getTranscript = async () => ({ language: '中文', text: '可恢复字幕', cues: [{ startTime: 0, endTime: 5, text: '可恢复字幕' }] })
-    services.ai.analyze = async () => ({ highlights: [{ startTime: 12, title: '恢复看点', description: '恢复说明' }], note: { overview: '恢复概览', keyPoints: [], actionItems: [], summary: '恢复总结' } })
+    services.ai.analyze = vi.fn(async () => ({ highlights: [{ startTime: 12, title: '恢复看点', description: '恢复说明' }], note: { overview: '恢复概览', keyPoints: [], actionItems: [], summary: '恢复总结' } }))
     services.ai.ask = async () => '恢复回答'
     services.player.play = async () => { playCount += 1 }
     services.player.load = async () => { loadCount += 1 }
+    services.player.mount = vi.fn(() => () => undefined)
     services.persistence = persistence
 
     const firstRender = render(<EasyNoteApp services={services} />)
@@ -948,8 +966,10 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/recover' } })
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '可恢复视频' })).toBeVisible()
-    fireEvent.click(screen.getByRole('button', { name: '生成视频笔记' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
     expect(await screen.findByRole('tab', { name: '视频看点' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: '如何复习？' } })
     fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
     expect(await screen.findByText('恢复回答')).toBeVisible()
@@ -959,12 +979,16 @@ describe('本地用户登录用户旅程', () => {
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
     expect(await screen.findByRole('heading', { name: '可恢复视频' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     expect(screen.getByText('恢复看点')).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     expect(screen.getByText('恢复概览')).toBeVisible()
     expect(screen.getByText('恢复回答')).toBeVisible()
     expect(playCount).toBe(0)
     expect(loadCount).toBe(loadCountBeforeRestart)
+    expect(services.player.mount).toHaveBeenCalledTimes(1)
+    expect(services.ai.analyze).toHaveBeenCalledTimes(1)
   })
 
   it('设置页清除本地数据后不再恢复工作区并删除平台会话', async () => {
@@ -981,6 +1005,7 @@ describe('本地用户登录用户旅程', () => {
     loginToWorkspace()
     expect(await screen.findByRole('heading', { name: '旧工作区' })).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
     fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
 
     await waitFor(() => expect(screen.getByRole('heading', { name: '登录 Easy Note' })).toBeVisible())
@@ -1009,7 +1034,240 @@ describe('本地用户登录用户旅程', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('视频没有可用字幕')
     expect(screen.getByRole('heading', { name: '无字幕视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     expect(screen.getByRole('button', { name: '需要字幕才能分析' })).toBeDisabled()
     expect(saveCount).toBe(0)
+  })
+})
+
+describe('右侧字幕与按需分析', () => {
+  it('默认字幕，手动进入 AI tab 共享分析且完成不抢回当前 tab', async () => {
+    const services = createJourneyServices()
+    services.platform.getTranscript = async () => ({ language: '中文', text: '字幕fixture', cues: [{ startTime: 5, endTime: 8, text: '字幕fixture' }] })
+    let finish!: (result: Awaited<ReturnType<ApplicationServices['ai']['analyze']>>) => void
+    services.ai.analyze = vi.fn(() => new Promise<Awaited<ReturnType<ApplicationServices['ai']['analyze']>>>((resolve) => { finish = resolve }))
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['字幕', '视频看点', '视频笔记'])
+    expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/video' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('button', { name: /00:05字幕fixture/ })
+    expect(services.ai.analyze).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByRole('status')).toHaveTextContent('正在分析视频')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    expect(services.ai.analyze).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('tab', { name: '字幕' }))
+    finish({ highlights: [{ startTime: 20, title: '看点fixture', description: '' }], note: '笔记fixture' })
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    expect(await screen.findByText('看点fixture')).toBeVisible()
+    expect(screen.queryByText(/实际使用字幕/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: '向 AI 提问' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '查看完整内容' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByRole('textbox', { name: '向 AI 提问' })).toBeVisible()
+    expect(services.ai.analyze).toHaveBeenCalledTimes(1)
+    const tab = screen.getByRole('tab', { name: '视频笔记' })
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('id', tab.getAttribute('aria-controls'))
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', tab.id)
+  })
+})
+
+describe('按需分析失败与媒体隔离', () => {
+  async function openFixture(services: ApplicationServices) {
+    services.platform.getTranscript = async () => ({ language: '中文', text: 'fixture字幕', cues: [{ startTime: 0, endTime: 5, text: 'fixture字幕' }] })
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/a' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+  }
+
+  it('失败切 tab 不自动重试；显式重试后仍留在笔记', async () => {
+    const services = createJourneyServices()
+    services.ai.analyze = vi.fn().mockRejectedValueOnce(new Error('fixture失败')).mockResolvedValue({ highlights: [], note: '重试成功' })
+    await openFixture(services)
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('fixture失败')
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false')
+    fireEvent.click(screen.getByRole('tab', { name: '字幕' }))
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(services.ai.analyze).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '重试分析' }))
+    expect(await screen.findByRole('heading', { name: '原始视频笔记' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '视频笔记' })).toHaveAttribute('aria-selected', 'true')
+    expect(services.ai.analyze).toHaveBeenCalledTimes(2)
+  })
+
+  it('换视频后旧分析响应不污染新视频或持久化，默认回字幕', async () => {
+    const services = createJourneyServices()
+    let finish!: (value: { highlights: []; note: string }) => void
+    services.ai.analyze = vi.fn(() => new Promise<Awaited<ReturnType<ApplicationServices['ai']['analyze']>>>((resolve) => { finish = resolve }))
+    services.persistence = { saveWorkspace: vi.fn(async () => undefined), saveAnalysis: vi.fn(async () => undefined) }
+    await openFixture(services)
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/b' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+    finish({ highlights: [], note: '旧视频笔记不应出现' })
+    await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument())
+    expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.queryByText('旧视频笔记不应出现')).not.toBeInTheDocument()
+    expect(services.persistence.saveAnalysis).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(services.ai.analyze).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('设置子菜单保持视频助手挂载', () => {
+  it('平台浏览归入设置，子视图和内容 tab 不重载或关闭当前播放器', async () => {
+    const services = createJourneyServices()
+    const close = vi.fn()
+    services.player.mount = vi.fn(() => close)
+    services.player.load = vi.fn(async () => undefined)
+    services.platform.getTranscript = async () => ({ language: '中文', text: '设置fixture', cues: [{ startTime: 0, endTime: 5, text: '设置fixture' }] })
+    services.platformBrowser = { platforms: ['Bilibili', 'YouTube'], getSession: async () => null, open: vi.fn(async () => undefined), login: async () => ({ platform: 'Bilibili', session: 'fixture' }), unbind: async () => undefined, selectVideo: async () => ({ url: 'https://fixture.test/selected', title: 'selected', platform: 'Bilibili' }) }
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/current' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+    expect(screen.queryByRole('button', { name: '工作区' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '平台浏览' })).not.toBeInTheDocument()
+    const playerSurface = screen.getByLabelText('视频播放画面')
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-expanded', 'true')
+    for (const name of ['平台浏览', '账户', '本地数据']) expect(screen.getByRole('button', { name })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开 Bilibili' }))
+    expect(services.platformBrowser.open).toHaveBeenCalledWith('Bilibili')
+    expect(screen.getByLabelText('视频播放画面')).toBe(playerSurface)
+    expect(close).not.toHaveBeenCalled()
+    expect(services.player.load).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await screen.findByText('AI 没有生成可用看点。')
+    expect(close).not.toHaveBeenCalled()
+    expect(services.player.load).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.keyDown(screen.getByRole('button', { name: '平台浏览' }), { key: 'Escape' })
+    expect(screen.getByRole('button', { name: '设置' })).toHaveFocus()
+    expect(screen.getByRole('button', { name: '设置' })).toHaveAttribute('aria-expanded', 'false')
+  })
+})
+
+describe('视频看点垂直时间轴', () => {
+  it('稳定排序且最多十条，负时间和超片长时间显示并 seek clamp 后播放', async () => {
+    const services = createJourneyServices()
+    services.platform.getTranscript = async () => ({ language: '中文', text: 'timeline字幕', cues: [{ startTime: 0, endTime: 1, text: 'timeline字幕' }] })
+    services.player.duration = async () => 60
+    services.player.seek = vi.fn(async () => undefined)
+    services.player.play = vi.fn(async () => undefined)
+    services.ai.analyze = async () => ({ highlights: [
+      { startTime: 90, title: '片尾', description: '' },
+      { startTime: 5, title: '同秒先', description: '' },
+      { startTime: -4, title: '片头', description: '' },
+      { startTime: 5, title: '同秒后', description: '' },
+      ...[10, 20, 30, 40, 45, 50, 100].map((startTime) => ({ startTime, title: `片段${startTime}`, description: '' })),
+    ], note: 'timeline笔记' })
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/timeline' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await screen.findByText('片尾')
+    const buttons = screen.getAllByRole('button').filter((button) => button.classList.contains('highlight-item'))
+    expect(buttons.map((button) => button.textContent)).toEqual(['00:00片头', '00:05同秒先', '00:05同秒后', '00:10片段10', '00:20片段20', '00:30片段30', '00:40片段40', '00:45片段45', '00:50片段50', '01:00片尾'])
+    fireEvent.click(buttons[9])
+    await waitFor(() => expect(services.player.play).toHaveBeenCalledTimes(1))
+    expect(services.player.seek).toHaveBeenCalledWith(60)
+    fireEvent.click(buttons[0])
+    await waitFor(() => expect(services.player.play).toHaveBeenCalledTimes(2))
+    expect(services.player.seek).toHaveBeenLastCalledWith(0)
+  })
+})
+
+describe('退出和清除时丢弃迟到分析', () => {
+  it('清除一开始便失效在途分析，清除尚未完成也不能重新保存旧结果', async () => {
+    const services = createJourneyServices()
+    let finishAnalysis!: (result: Awaited<ReturnType<ApplicationServices['ai']['analyze']>>) => void
+    let finishClear!: () => void
+    services.ai.analyze = vi.fn(() => new Promise<Awaited<ReturnType<ApplicationServices['ai']['analyze']>>>((resolve) => { finishAnalysis = resolve }))
+    services.platform.getTranscript = async () => ({ language: '中文', text: 'clear字幕', cues: [{ startTime: 0, endTime: 1, text: 'clear字幕' }] })
+    services.persistence = { saveWorkspace: async () => undefined, saveAnalysis: vi.fn(async () => undefined), clearData: () => new Promise<void>((resolve) => { finishClear = resolve }) }
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/clear' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
+    finishAnalysis({ highlights: [], note: '不能写回' })
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(services.persistence.saveAnalysis).not.toHaveBeenCalled()
+    finishClear()
+    await screen.findByRole('heading', { name: '登录 Easy Note' })
+    confirm.mockRestore()
+  })
+})
+
+describe('字幕尚未就绪时的显式分析意图', () => {
+  it('方向键只移动焦点；显式进入 AI tab 后等待字幕再分析一次', async () => {
+    const services = createJourneyServices()
+    let finishTranscript!: (value: { language: string; text: string; cues: { startTime: number; endTime: number; text: string }[] }) => void
+    services.platform.getTranscript = () => new Promise((resolve) => { finishTranscript = resolve })
+    services.ai.analyze = vi.fn(async () => ({ highlights: [], note: '就绪笔记' }))
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    const subtitleTab = screen.getByRole('tab', { name: '字幕' })
+    fireEvent.keyDown(subtitleTab, { key: 'ArrowRight' })
+    expect(screen.getByRole('tab', { name: '视频看点' })).toHaveFocus()
+    expect(subtitleTab).toHaveAttribute('aria-selected', 'true')
+    expect(services.ai.analyze).not.toHaveBeenCalled()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/pending-subtitles' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '测试视频' })
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    expect(screen.getByText('正在加载字幕…')).toBeVisible()
+    expect(services.ai.analyze).not.toHaveBeenCalled()
+    finishTranscript({ language: '中文', text: '刚就绪', cues: [{ startTime: 0, endTime: 1, text: '刚就绪' }] })
+    expect(await screen.findByRole('heading', { name: '原始视频笔记' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '视频笔记' })).toHaveAttribute('aria-selected', 'true')
+    expect(services.ai.analyze).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('视频笔记的媒体身份隔离', () => {
+  it('同一 Bilibili 视频不同 content ID 不复用上一分集分析', async () => {
+    const services = createJourneyServices()
+    let part = 1
+    services.platform.openVideo = async (url) => ({ url, title: `分集${part}`, platform: 'Bilibili', platformVideoId: 'BVfixture', platformContentId: String(part) })
+    services.platform.getTranscript = async () => ({ language: '中文', text: `字幕${part}`, cues: [{ startTime: 0, endTime: 5, text: `字幕${part}` }] })
+    services.ai.analyze = vi.fn(async () => ({ highlights: [], note: `分集${part}笔记` }))
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/bv?p=1' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    await screen.findByRole('heading', { name: '原始视频笔记' })
+    part = 2
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/bv?p=2' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '分集2' })
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
+    expect(screen.queryAllByText('分集1笔记')).toHaveLength(0)
+    expect(services.ai.analyze).toHaveBeenCalledTimes(2)
+    expect(screen.getAllByText('分集2笔记')).toHaveLength(2)
   })
 })
