@@ -78,6 +78,22 @@ describe('Video.js 直接媒体播放器边界', () => {
     expect(player.dispose).toHaveBeenCalledOnce()
   })
 
+  it('加载会等待媒体元数据就绪后再暴露可用于进度控制的时长', async () => {
+    const player = playerFixture()
+    player.setDuration(0)
+    vi.mocked(player.load).mockImplementation(() => {
+      setTimeout(() => {
+        player.setDuration(120)
+        player.emit('loadedmetadata')
+      }, 0)
+    })
+    const adapter = new VideoJsDirectMediaPlayer({ videojs: () => player })
+
+    await adapter.load(video)
+
+    expect(await adapter.duration()).toBe(120)
+  })
+
   it('声明并执行音量、静音和倍速能力，不依赖 Video.js 默认控制条', async () => {
     const player = playerFixture()
     const adapter = new VideoJsDirectMediaPlayer({ videojs: () => player })

@@ -20,6 +20,11 @@ export interface TranscriptText {
   readonly cues: readonly SubtitleCue[]
 }
 
+export interface SubtitleOption {
+  readonly value: string
+  readonly label: string
+}
+
 export interface AnalysisInput {
   readonly video: VideoReference
   readonly transcript: string
@@ -68,6 +73,7 @@ export interface PlatformBoundary {
   readonly name: string
   openVideo(url: string, sessionContext?: PlatformSessionContext): Promise<VideoReference>
   getTranscript?(video: VideoReference, languagePreference?: string, sessionContext?: PlatformSessionContext): Promise<TranscriptText>
+  getSubtitleOptions?(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<readonly SubtitleOption[]>
 }
 
 export type SupportedPlatform = 'Bilibili' | 'YouTube'

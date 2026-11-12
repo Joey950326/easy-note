@@ -104,7 +104,9 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
       this.stateHandlers.set(createdPlayer, handlers)
       handlers.forEach((handler, type) => createdPlayer.on(type, handler))
       createdPlayer.src(source)
+      const metadataReady = this.waitForMetadata(createdPlayer)
       createdPlayer.load()
+      await metadataReady
     } catch {
       await this.releasePlayer(player)
       throw new DirectMediaPlayerError('load', publicErrorMessages.load)
@@ -247,6 +249,30 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
 
   async close(): Promise<void> {
     await this.releasePlayer()
+  }
+
+  private async waitForMetadata(player: VideoJsPlayerLike): Promise<void> {
+    try {
+      if (Number.isFinite(player.duration()) && player.duration() > 0) return
+    } catch {
+      // Wait for the media event before classifying the duration as unavailable.
+    }
+    await new Promise<void>((resolve) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        globalThis.clearTimeout(timeout)
+        player.off('loadedmetadata', finish)
+        player.off('durationchange', finish)
+        player.off('error', finish)
+        resolve()
+      }
+      const timeout = globalThis.setTimeout(finish, 1000)
+      player.on('loadedmetadata', finish)
+      player.on('durationchange', finish)
+      player.on('error', finish)
+    })
   }
 
   private async releasePlayer(player = this.player): Promise<void> {

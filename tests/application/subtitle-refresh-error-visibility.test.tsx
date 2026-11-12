@@ -11,7 +11,7 @@ function json(value: unknown, status = 200) {
   return new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
 }
 
-async function workspace() {
+async function workspace(includeMultiple = false) {
   let response: SubtitleResponse = 'success'
   let text = '上次加载的 A 字幕'
   const platform = new BilibiliPublicPlatform({ fetch: async (input) => {
@@ -26,10 +26,11 @@ async function workspace() {
       if (response === 'login-required') return json({ code: 0, data: { need_login_subtitle: true, subtitle: { subtitles: [] } } })
       return json({ code: 0, data: { subtitle: { subtitles: [
         { lan: 'zh-CN', lan_doc: '中文', ...(response === 'unavailable' ? {} : { subtitle_url: '/bfs/subtitle/fixture.json' }) },
-        { lan: 'en', lan_doc: 'English' },
+        { lan: 'en', lan_doc: 'English', ...(includeMultiple ? { subtitle_url: '/bfs/subtitle/en.json' } : {}) },
       ] } } })
     }
     if (url.pathname === '/bfs/subtitle/fixture.json') return json({ body: response === 'empty' ? [] : [{ from: 10, to: 12, content: text }] })
+    if (url.pathname === '/bfs/subtitle/en.json') return json({ body: [{ from: 10, to: 12, content: 'English subtitle' }] })
     throw new Error('不允许未定义的离线请求')
   } })
   const services: ApplicationServices = {
@@ -64,6 +65,21 @@ async function loaded() {
 }
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
+
+it('字幕顶部提供刷新按钮，并可从下拉框切换多个字幕', async () => {
+  await workspace(true)
+
+  expect(screen.getByRole('button', { name: '刷新字幕' })).toBeVisible()
+  const language = screen.getByRole('combobox', { name: '字幕语言' })
+  expect(language).toHaveValue('zh-CN')
+
+  fireEvent.change(language, { target: { value: 'en' } })
+  await screen.findByRole('button', { name: /00:10English subtitle/ })
+  expect(screen.getByRole('combobox', { name: '字幕语言' })).toHaveValue('en')
+
+  fireEvent.click(screen.getByRole('button', { name: '刷新字幕' }))
+  await screen.findByRole('button', { name: /00:10English subtitle/ })
+})
 
 it.each([
   ['unavailable', '视频没有可用字幕目录'],

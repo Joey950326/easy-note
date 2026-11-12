@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent, type KeyboardEvent } from 'react'
-import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitleOption, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
 import { loadSubtitlePreference } from '../application/subtitle-preferences'
@@ -141,6 +141,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [videoUrl, setVideoUrl] = useState(initialVideo?.url ?? '')
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
+  const [subtitleOptions, setSubtitleOptions] = useState<readonly SubtitleOption[]>([])
+  const [subtitleSelection, setSubtitleSelection] = useState('')
+  const [subtitleRefreshing, setSubtitleRefreshing] = useState(false)
   const [duration, setDuration] = useState(0)
   const [durationReliable, setDurationReliable] = useState(false)
   const durationReliableRef = useRef(false)
@@ -331,6 +334,43 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     }
   }
 
+  async function fetchTranscript(nextVideo: VideoReference, languagePreference: string, sessionContext?: PlatformSession['sessionContext']): Promise<{ transcript: TranscriptText; options: readonly SubtitleOption[] }> {
+    if (!services.platform.getTranscript) throw new Error('视频没有可用字幕')
+    let options: readonly SubtitleOption[] = []
+    if (services.platform.getSubtitleOptions) {
+      try {
+        options = await services.platform.getSubtitleOptions(nextVideo, sessionContext)
+      } catch {
+        // getTranscript below remains the authoritative error classification.
+      }
+    }
+    const nextTranscript = await services.platform.getTranscript(nextVideo, languagePreference, sessionContext)
+    if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
+    const fallbackOptions = [{ value: nextTranscript.language, label: nextTranscript.language }]
+    return { transcript: nextTranscript, options: options.length > 0 ? options : fallbackOptions }
+  }
+
+  async function refreshSubtitle(languagePreference = subtitleSelection || transcript?.language || 'zh-CN') {
+    if (!video || !services.platform.getTranscript || subtitleRefreshing || replacingMedia) return
+    const requestGeneration = generation.current
+    const sessionContext = playback.current?.sessionContext
+    setSubtitleRefreshing(true)
+    setSubtitleError('')
+    try {
+      const result = await fetchTranscript(video, languagePreference, sessionContext)
+      if (requestGeneration !== generation.current) return
+      setTranscript(result.transcript)
+      setSubtitleOptions(result.options)
+      setSubtitleSelection(result.options.find((option) => option.value === languagePreference || option.label === result.transcript.language)?.value ?? result.transcript.language)
+      if (services.persistence) await services.persistence.saveWorkspace(video, result.transcript)
+    } catch (cause) {
+      if (requestGeneration !== generation.current) return
+      setSubtitleError(formatSubtitleError(cause))
+    } finally {
+      if (requestGeneration === generation.current) setSubtitleRefreshing(false)
+    }
+  }
+
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
     if (loadGeneration === undefined) invalidateAnalysis()
@@ -428,6 +468,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setSubtitleError('')
       if (!sameVideo) {
         setTranscript(null)
+        setSubtitleOptions([])
+        setSubtitleSelection('')
         setAnalysisResult(null)
         setConversation([])
         setQuestion('')
@@ -447,13 +489,13 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setPlaybackState(hasReliableDuration ? 'ready' : 'limited')
 
       let nextTranscript: TranscriptText | null = null
+      let nextSubtitleOptions: readonly SubtitleOption[] = []
       try {
         const preference = await selectedPreference
         if (requestGeneration !== generation.current) return
-        nextTranscript = services.platform.getTranscript
-          ? await services.platform.getTranscript(nextVideo, preference, sessionContext)
-          : null
-        if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
+        const result = await fetchTranscript(nextVideo, preference, sessionContext)
+        nextTranscript = result.transcript
+        nextSubtitleOptions = result.options
       } catch (cause) {
         if (requestGeneration !== generation.current) return
         setSubtitleError(formatSubtitleError(cause))
@@ -462,6 +504,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
       if (requestGeneration !== generation.current) return
       setTranscript(nextTranscript)
+      setSubtitleOptions(nextSubtitleOptions)
+      setSubtitleSelection(nextSubtitleOptions.find((option) => option.label === nextTranscript?.language)?.value ?? nextTranscript?.language ?? '')
       setLoading(false)
       if (waitingForTranscript.current === requestGeneration) {
         waitingForTranscript.current = null
@@ -765,7 +809,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         {subtitleError && <p role="alert">本次字幕刷新失败：{subtitleError}。以下为上次加载字幕。</p>}
         <div className="transcript-heading">
           <h4>字幕文本</h4>
-          <span>字幕语言：{transcript.language}</span>
+          <div className="transcript-actions">
+            <span>字幕语言：{transcript.language}</span>
+            {subtitleOptions.length > 1 && <label className="subtitle-selector">
+              <span className="visually-hidden">切换字幕</span>
+              <select aria-label="字幕语言" value={subtitleSelection} disabled={replacingMedia || subtitleRefreshing} onChange={(event) => { setSubtitleSelection(event.target.value); void refreshSubtitle(event.target.value) }}>
+                {subtitleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>}
+            <button type="button" className="player-button" disabled={replacingMedia || subtitleRefreshing} onClick={() => { void refreshSubtitle() }}>刷新字幕</button>
+          </div>
         </div>
         <ol className="transcript-cues">
           {transcript.cues.map((cue) => <li key={`${cue.startTime}-${cue.endTime}-${cue.text}`}>

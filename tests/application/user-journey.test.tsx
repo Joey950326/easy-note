@@ -537,6 +537,8 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('关键转折')).toBeVisible()
     fireEvent.click(screen.getByRole('button', { name: /00:42关键转折/ }))
     await waitFor(() => expect(screen.getByText('当前时间：00:42')).toBeVisible())
+    fireEvent.click(screen.getByRole('button', { name: /视频看点标记：00:42/ }))
+    await waitFor(() => expect(currentTime).toBe(42))
 
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
     expect(screen.getByText('视频概览')).toBeVisible()

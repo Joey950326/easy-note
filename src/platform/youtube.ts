@@ -1,4 +1,4 @@
-import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, SubtitleOption, TranscriptText, VideoReference } from '../application/ports'
 
 type YouTubeFetch = (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext) => Promise<Response>
 
@@ -235,6 +235,12 @@ export class YouTubePublicPlatform implements PlatformBoundary {
       platformVideoId: videoId,
       platformContentId: videoId,
     }
+  }
+
+  async getSubtitleOptions(video: VideoReference): Promise<readonly SubtitleOption[]> {
+    const videoId = video.platformVideoId
+    if (!videoId) throw new Error('YouTube 视频信息不完整，无法获取字幕')
+    return (this.tracks.get(videoId) ?? []).map((track) => ({ value: track.languageCode || track.language, label: track.language }))
   }
 
   async getTranscript(video: VideoReference, languagePreference = 'zh-CN', sessionContext?: PlatformSessionContext): Promise<TranscriptText> {
