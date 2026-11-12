@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent, type KeyboardEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
@@ -576,6 +576,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (isCurrent()) {
         playingRef.current = true
         setIsPlaying(true)
+        setControlsVisible(true)
+        scheduleControlsHide()
       }
     })
   }
@@ -594,7 +596,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         }
         throw cause
       }
-      if (isCurrent()) setIsPlaying(nextPlaying)
+      if (isCurrent()) {
+        setIsPlaying(nextPlaying)
+        if (nextPlaying) {
+          setControlsVisible(true)
+          scheduleControlsHide()
+        } else {
+          clearControlsHideTimer()
+          setControlsVisible(true)
+        }
+      }
     })
   }
 
@@ -752,6 +763,65 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     ? [...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10)
     : []
   const [hoveredHighlight, setHoveredHighlight] = useState<string | null>(null)
+  const [controlsVisible, setControlsVisible] = useState(true)
+  const controlsHideTimer = useRef<number | null>(null)
+
+  function clearControlsHideTimer() {
+    if (controlsHideTimer.current === null) return
+    window.clearTimeout(controlsHideTimer.current)
+    controlsHideTimer.current = null
+  }
+
+  function scheduleControlsHide() {
+    clearControlsHideTimer()
+    if (!playingRef.current) return
+    controlsHideTimer.current = window.setTimeout(() => {
+      controlsHideTimer.current = null
+      setControlsVisible(false)
+    }, 2500)
+  }
+
+  function revealControls() {
+    setControlsVisible(true)
+    scheduleControlsHide()
+  }
+
+  useEffect(() => {
+    clearControlsHideTimer()
+    if (playbackState === 'playing') scheduleControlsHide()
+    else setControlsVisible(true)
+    return clearControlsHideTimer
+  }, [playbackState])
+
+  useEffect(() => clearControlsHideTimer, [])
+
+  function isPlayerControlTarget(target: EventTarget | null): boolean {
+    return target instanceof HTMLElement && target.closest('button, input, textarea, select, video, iframe, webview, [contenteditable="true"]') !== null
+  }
+
+  function handlePlayerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (isPlayerControlTarget(event.target)) return
+    const isSpace = event.key === ' ' || event.code === 'Space'
+    if (isSpace || event.key === 'Enter') {
+      event.preventDefault()
+      togglePlayback()
+      return
+    }
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+    event.preventDefault()
+    void seekTo(currentTime + (event.key === 'ArrowLeft' ? -5 : 5))
+  }
+
+  async function toggleFullscreen() {
+    const surface = playerMountRef.current
+    if (!surface) return
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await surface.requestFullscreen()
+    } catch {
+      // Fullscreen is an optional browser capability; a rejected request must not break playback.
+    }
+  }
 
   return (
     <section className="workspace" aria-label="视频工作区">
@@ -781,7 +851,13 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                 <p>时长：{durationReliable ? formatTime(duration) : '不可用'}</p>
               </div>
 
-              <div className="controlled-player" aria-label="受控播放器">
+              <div
+                className="controlled-player"
+                aria-label="受控播放器"
+                onMouseEnter={revealControls}
+                onMouseMove={revealControls}
+                onKeyDown={handlePlayerKeyDown}
+              >
                 <div
                   ref={playerMountRef}
                   className="player-video-surface"
@@ -790,20 +866,17 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                   role="button"
                   tabIndex={0}
                   onClick={togglePlayback}
-                  onKeyDown={(event) => {
-                    if (event.key !== 'Enter' && event.key !== ' ') return
-                    event.preventDefault()
-                    togglePlayback()
-                  }}
+                  onDoubleClick={() => { void toggleFullscreen() }}
                 />
-                <div className="player-time">
-                  <span>播放状态：{playbackStateLabels[playbackState]}</span>
-                  <span>当前时间：{formatTime(currentTime)}</span>
-                  <span>总时长：{durationReliable ? formatTime(duration) : '不可用'}</span>
-                </div>
-                <label className="progress-field">
-                  播放进度
-                  <div className="progress-timeline" aria-label="视频看点时间轴">
+                <div className="player-controls" aria-label="播放器控制层" aria-hidden={!controlsVisible} data-visible={controlsVisible ? 'true' : 'false'}>
+                  <div className="player-time">
+                    <span>播放状态：{playbackStateLabels[playbackState]}</span>
+                    <span>当前时间：{formatTime(currentTime)}</span>
+                    <span>总时长：{durationReliable ? formatTime(duration) : '不可用'}</span>
+                  </div>
+                  <label className="progress-field">
+                    播放进度
+                    <div className="progress-timeline" aria-label="视频看点时间轴">
                     <input
                       type="range"
                       min="0"
@@ -839,9 +912,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                         </span>}
                       </button>
                     })}
-                  </div>
-                </label>
-                {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
+                    </div>
+                  </label>
+                  {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
+                </div>
               </div>
             </section>
           ) : (
