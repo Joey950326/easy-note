@@ -1,0 +1,246 @@
+import '@videojs/html/video/player'
+import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+
+export interface VideoJsPlayerLike {
+  /** Video.js 10 owns this element; it is the only element mounted by the adapter. */
+  readonly element?: HTMLElement
+  src(source: string): void
+  load(): void
+  play(): Promise<void> | void
+  pause(): void
+  currentTime(value?: number): number
+  duration(): number
+  on(type: string, listener: () => void): void
+  off(type: string, listener: () => void): void
+  dispose(): void
+}
+
+export type VideoJsFactory = (mediaElement: HTMLVideoElement, options: Readonly<Record<string, unknown>>) => VideoJsPlayerLike
+
+export interface VideoJsDirectMediaPlayerOptions {
+  readonly document?: Pick<Document, 'createElement'>
+  readonly videojs?: VideoJsFactory
+}
+
+export type DirectMediaPlayerErrorKind = 'invalid-source' | 'load' | 'playback' | 'seek' | 'read'
+
+/** 对外只暴露可理解的播放错误，不把 Video.js、媒体 URL 或认证参数泄漏到工作区。 */
+export class DirectMediaPlayerError extends Error {
+  readonly kind: DirectMediaPlayerErrorKind
+
+  constructor(kind: DirectMediaPlayerErrorKind, message: string) {
+    super(message)
+    this.name = 'DirectMediaPlayerError'
+    this.kind = kind
+  }
+}
+
+const publicErrorMessages: Record<Exclude<DirectMediaPlayerErrorKind, 'invalid-source'>, string> = {
+  load: '直接媒体加载失败',
+  playback: '直接媒体播放失败',
+  seek: '直接媒体跳转失败',
+  read: '直接媒体时间读取失败',
+}
+
+/**
+ * 使用 Video.js 10 HTML 播放器承载可直接播放媒体。
+ * Video.js 只负责底层媒体，不启用其默认控制条；统一控制层仍属于工作区。
+ */
+export class VideoJsDirectMediaPlayer implements PlayerBoundary {
+  readonly name = 'Video.js 直接媒体播放器'
+  private readonly document?: Pick<Document, 'createElement'>
+  private readonly factory: VideoJsFactory
+  private readonly mediaElement: HTMLVideoElement
+  private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly timeUpdateHandlers = new WeakMap<VideoJsPlayerLike, () => void>()
+  private player: VideoJsPlayerLike | null = null
+  private mountedElement: HTMLElement | null = null
+  private loaded = false
+
+  constructor(options: VideoJsDirectMediaPlayerOptions = {}) {
+    this.document = options.document ?? (typeof document === 'undefined' ? undefined : document)
+    if (!this.document) throw new Error('直接媒体播放器需要文档环境')
+    this.mediaElement = this.document.createElement('video') as HTMLVideoElement
+    this.mediaElement.setAttribute('playsinline', '')
+    this.factory = options.videojs ?? createVideoJsFactory(this.document)
+  }
+
+  async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    if (sessionContext) throw new DirectMediaPlayerError('load', '直接媒体播放器不处理平台会话视频')
+    const source = this.validateSource(video.url)
+    await this.releasePlayer()
+    let player: VideoJsPlayerLike | undefined
+    try {
+      const createdPlayer = this.factory(this.mediaElement, {
+        controls: false,
+        autoplay: false,
+        preload: 'auto',
+      })
+      player = createdPlayer
+      const handleTimeUpdate = () => this.handleTimeUpdate(createdPlayer)
+      this.timeUpdateHandlers.set(createdPlayer, handleTimeUpdate)
+      createdPlayer.on('timeupdate', handleTimeUpdate)
+      createdPlayer.src(source)
+      createdPlayer.load()
+    } catch {
+      await this.releasePlayer(player)
+      throw new DirectMediaPlayerError('load', publicErrorMessages.load)
+    }
+    this.player = player
+    this.loaded = true
+  }
+
+  async play(): Promise<void> {
+    const player = this.requirePlayer()
+    try {
+      await player.play()
+    } catch {
+      throw new DirectMediaPlayerError('playback', publicErrorMessages.playback)
+    }
+  }
+
+  async pause(): Promise<void> {
+    const player = this.requirePlayer()
+    try {
+      player.pause()
+    } catch {
+      throw new DirectMediaPlayerError('playback', publicErrorMessages.playback)
+    }
+  }
+
+  async seek(seconds: number): Promise<void> {
+    const player = this.requirePlayer()
+    if (!Number.isFinite(seconds)) throw new DirectMediaPlayerError('seek', '播放跳转时间无效')
+    try {
+      player.currentTime(Math.max(0, seconds))
+    } catch {
+      throw new DirectMediaPlayerError('seek', publicErrorMessages.seek)
+    }
+  }
+
+  async currentTime(): Promise<number> {
+    return this.readTime('currentTime')
+  }
+
+  async duration(): Promise<number> {
+    if (!this.player || !this.loaded) return 0
+    try {
+      const value = this.player.duration()
+      return Number.isFinite(value) && value >= 0 ? value : 0
+    } catch {
+      return 0
+    }
+  }
+
+  onTimeUpdate(listener: (seconds: number) => void): () => void {
+    this.timeUpdateListeners.add(listener)
+    return () => this.timeUpdateListeners.delete(listener)
+  }
+
+  mount(container: HTMLElement): () => void {
+    const player = this.requirePlayer()
+    const element = player.element ?? this.mediaElement
+    if (this.mountedElement && this.mountedElement !== container && element.parentElement === this.mountedElement) {
+      this.mountedElement.removeChild(element)
+    }
+    container.appendChild(element)
+    this.mountedElement = container
+    let active = true
+    return () => {
+      if (!active) return
+      active = false
+      if (element.parentElement === container) container.removeChild(element)
+      if (this.mountedElement === container) this.mountedElement = null
+      void this.close()
+    }
+  }
+
+  async close(): Promise<void> {
+    await this.releasePlayer()
+  }
+
+  private async releasePlayer(player = this.player): Promise<void> {
+    if (!player) return
+    if (this.player === player) {
+      this.player = null
+      this.loaded = false
+    }
+    const element = player.element ?? this.mediaElement
+    if (element.parentElement) element.parentElement.removeChild(element)
+    try {
+      const handleTimeUpdate = this.timeUpdateHandlers.get(player)
+      if (handleTimeUpdate) player.off('timeupdate', handleTimeUpdate)
+      this.timeUpdateHandlers.delete(player)
+      player.pause()
+      player.src('')
+      player.load()
+      player.dispose()
+    } catch {
+      // 释放路径必须幂等；底层已经销毁时不再向工作区报告内部错误。
+    }
+    if (this.mountedElement && element.parentElement !== this.mountedElement) this.mountedElement = null
+  }
+
+  private requirePlayer(): VideoJsPlayerLike {
+    if (!this.player || !this.loaded) throw new DirectMediaPlayerError('load', '请先加载直接媒体')
+    return this.player
+  }
+
+  private async readTime(method: 'currentTime'): Promise<number> {
+    if (!this.player || !this.loaded) return 0
+    try {
+      const value = this.player[method]()
+      return Number.isFinite(value) && value >= 0 ? value : 0
+    } catch {
+      throw new DirectMediaPlayerError('read', publicErrorMessages.read)
+    }
+  }
+
+  private handleTimeUpdate(player: VideoJsPlayerLike): void {
+    if (this.player !== player || !this.loaded) return
+    try {
+      const seconds = player.currentTime()
+      if (!Number.isFinite(seconds) || seconds < 0) return
+      this.timeUpdateListeners.forEach((listener) => listener(seconds))
+    } catch {
+      // 事件回调不能把 Video.js 内部异常泄漏到应用事件循环。
+    }
+  }
+
+  private validateSource(source: string): string {
+    try {
+      const parsed = new URL(source)
+      if (!['http:', 'https:', 'file:', 'blob:'].includes(parsed.protocol)) throw new Error('unsupported protocol')
+      return source
+    } catch {
+      throw new DirectMediaPlayerError('invalid-source', '直接媒体地址无效')
+    }
+  }
+}
+
+function createVideoJsFactory(documentRef: Pick<Document, 'createElement'>): VideoJsFactory {
+  return (mediaElement) => {
+    const playerElement = documentRef.createElement('video-player') as HTMLElement
+    mediaElement.controls = false
+    mediaElement.autoplay = false
+    mediaElement.preload = 'auto'
+    if (mediaElement.parentElement !== playerElement) playerElement.appendChild(mediaElement)
+    return {
+      element: playerElement,
+      src: (source) => { mediaElement.src = source },
+      load: () => { mediaElement.load() },
+      play: () => mediaElement.play(),
+      pause: () => { mediaElement.pause() },
+      currentTime: (value) => value === undefined ? mediaElement.currentTime : (mediaElement.currentTime = value),
+      duration: () => mediaElement.duration,
+      on: (type, listener) => { mediaElement.addEventListener(type, listener) },
+      off: (type, listener) => { mediaElement.removeEventListener(type, listener) },
+      dispose: () => {
+        mediaElement.pause()
+        mediaElement.removeAttribute('src')
+        mediaElement.load()
+        playerElement.remove()
+      },
+    }
+  }
+}
