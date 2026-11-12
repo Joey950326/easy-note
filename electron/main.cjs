@@ -179,6 +179,17 @@ function platformRequestErrorPayload(error) {
   return error
 }
 
+function ipcErrorEnvelope(error) {
+  const payload = error instanceof PlatformRequestPolicyError
+    ? platformRequestErrorPayload(error)
+    : error instanceof MediaBridgeError
+      ? mediaErrorPayload(error)
+      : error && typeof error === 'object' && typeof error.kind === 'string'
+        ? { name: typeof error.name === 'string' ? error.name : 'PlatformBridgeError', kind: error.kind, message: typeof error.message === 'string' ? error.message : '平台请求失败' }
+        : null
+  return payload ? { __easyNoteError: payload } : null
+}
+
 function safePlatformRequestInit(init) {
   if (!init || typeof init !== 'object') return init
   const headers = new Headers(init.headers)
@@ -234,13 +245,15 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
   try {
     response = await platformRequestPolicy.fetch(sessionContext.platform, kind, platformSession, input, safePlatformRequestInit(init))
   } catch (error) {
-    throw platformRequestErrorPayload(error)
+    const failure = ipcErrorEnvelope(error)
+    if (failure) return failure
+    throw error
   }
   const body = await response.text()
   const headers = Object.fromEntries(response.headers.entries())
   if (isPlatformAuthenticationFailure(sessionContext.platform, input, response.status, headers, body)) {
     markPlatformSessionExpired(sessionContext.platform)
-    throw { name: 'PlatformSessionError', kind: 'login-required', message: platformAuthenticationError }
+    return { __easyNoteError: { name: 'PlatformSessionError', kind: 'login-required', message: platformAuthenticationError } }
   }
   return {
     ok: response.ok,
@@ -278,7 +291,9 @@ ipcMain.handle('easy-note:media:open', async (event, video, sessionContext) => {
     mediaHandleOwners.set(opened.handle, { sender, origin: applicationRendererOrigin() })
     return opened
   } catch (error) {
-    throw mediaErrorPayload(error)
+    const failure = ipcErrorEnvelope(error)
+    if (failure) return failure
+    throw error
   }
 })
 

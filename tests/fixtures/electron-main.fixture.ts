@@ -91,7 +91,13 @@ export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions)
     invoke: async (channel: string, ...args: any[]) => {
       const handler = handlers.get(channel)
       if (!handler) throw new Error(`IPC channel 未注册: ${channel}`)
-      return handler({ sender: rendererSender }, ...args)
+      try {
+        return await handler({ sender: rendererSender }, ...args)
+      } catch (cause) {
+        // Electron's invoke rejects with an Error for a plain object thrown by ipcMain.
+        if (cause && typeof cause === 'object' && !(cause instanceof Error)) throw new Error(String(cause))
+        throw cause
+      }
     },
     on: () => undefined,
     removeListener: () => undefined,

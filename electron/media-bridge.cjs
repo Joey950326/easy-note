@@ -1,9 +1,10 @@
 const { randomUUID } = require('node:crypto')
 
 const bilibiliPartition = 'persist:easy-note-platform-bilibili'
-const allowedMediaHosts = ['bilibili.com', 'bilivideo.com', 'hdslb.com']
+const allowedMediaHosts = ['bilibili.com', 'bilivideo.com', 'hdslb.com', 'mountaintoys.cn']
 // Observed in authenticated Bilibili playurl; approve only this host, not its domain family.
 const additionalMediaHost = 'upos-lcdn-cqgl01.solseed.cn'
+const allowedMediaPorts = new Set(['', '443', '4483'])
 const allowedResponseHeaders = ['content-type', 'content-length', 'accept-ranges', 'content-range']
 
 class MediaBridgeError extends Error {
@@ -26,7 +27,7 @@ function isBilibiliHost(hostname) {
 function assertBilibiliUrl(input, message) {
   let parsed
   try { parsed = new URL(input) } catch { fail('unavailable', message) }
-  if (parsed.protocol !== 'https:' || !isBilibiliHost(parsed.hostname) || parsed.username || parsed.password || parsed.port || parsed.hash) fail('permission-denied', message)
+  if (parsed.protocol !== 'https:' || !isBilibiliHost(parsed.hostname) || !allowedMediaPorts.has(parsed.port) || parsed.username || parsed.password || parsed.hash) fail('permission-denied', message)
   return parsed
 }
 

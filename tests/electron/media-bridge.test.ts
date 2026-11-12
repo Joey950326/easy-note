@@ -135,6 +135,15 @@ describe('Bilibili 主进程媒体桥', () => {
     }
   })
 
+  it('接受 Bilibili 当前使用的 edge CDN 域名', async () => {
+    const bridge = createMediaBridge({ sessionForPartition: () => ({
+      fetch: async () => response(200, { code: 0, data: { durl: [{ url: 'https://b-baaai49df92fej1bd75ienuahi8c.edge.mountaintoys.cn:4483/upgcxcode/fixture.mp4?deadline=fixture' }] } }),
+    }) })
+    const opened = await bridge.open(video, sessionContext)
+    expect(opened.sourceKind).toBe('muxed')
+    expect(opened.source).toMatch(/^easy-note-media:\/\//)
+  })
+
   it('保留 206/416 及必要媒体响应头，关闭或过期句柄后停止服务', async () => {
     let rangeRequests = 0
     const session = {
