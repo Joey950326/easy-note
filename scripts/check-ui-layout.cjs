@@ -106,7 +106,7 @@ async function rendererChecks() {
     assert(viewport.scrollTop > 0, 'right tab does not scroll')
     assert(surface.getBoundingClientRect().top === initialVideo.top, 'video moves when tab scrolls')
     assert(initialVideo.height > 100 && initialVideo.bottom <= innerHeight, 'video is clipped or too short')
-    const controls = document.querySelector('.jump-form').getBoundingClientRect()
+    const controls = document.querySelector('.progress-field').getBoundingClientRect()
     assert(controls.bottom <= innerHeight, 'video controls clipped')
     return { scrollHeight: viewport.scrollHeight, clientHeight: viewport.clientHeight }
   }

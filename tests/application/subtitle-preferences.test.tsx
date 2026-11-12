@@ -125,7 +125,7 @@ it.each(['bad-value', 'read-failure'])('坏配置或读取失败 %s 安全回退
   login()
   await load()
   expect(screen.getByText('字幕语言：中文')).toBeVisible()
-  expect(screen.getByRole('button', { name: '跳转' })).toBeEnabled()
+  expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled()
 })
 
 it('保存失败可见，仍按已保存偏好播放和加载字幕', async () => {
@@ -141,7 +141,7 @@ it('保存失败可见，仍按已保存偏好播放和加载字幕', async () =
   fireEvent.change(screen.getByRole('combobox', { name: '字幕偏好' }), { target: { value: 'en' } })
   fireEvent.click(screen.getByRole('button', { name: '保存字幕偏好' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('字幕偏好保存失败')
-  expect(screen.getByRole('button', { name: '跳转' })).toBeEnabled()
+  expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled()
   fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
   await load()
   expect(screen.getByText('字幕语言：中文')).toBeVisible()

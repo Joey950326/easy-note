@@ -137,9 +137,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
   const [duration, setDuration] = useState(0)
+  const [durationReliable, setDurationReliable] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
-  const [jumpTime, setJumpTime] = useState('')
   const [error, setError] = useState('')
   const [subtitleError, setSubtitleError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -285,6 +285,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const loadedPlayback = await operation
       if (!loadedPlayback || requestGeneration !== generation.current) return
       const { playerDuration, nextCurrentTime } = loadedPlayback
+      const hasReliableDuration = Number.isFinite(playerDuration) && playerDuration > 0
       finishMediaReplacement(requestGeneration)
       // Requests about the still-visible old video may have started during load.
       // Commit starts a fresh generation without losing the user's pending tab intent.
@@ -304,12 +305,13 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         setLastQuestion('')
         setConversationError('')
       }
-      const nextDuration = playerDuration > 0 ? playerDuration : (nextVideo.duration ?? 0)
+      const nextDuration = hasReliableDuration ? playerDuration : (nextVideo.duration ?? 0)
       setPlayerRevision((revision) => revision + 1)
       setVideo(nextVideo)
       onVideoLoaded(nextVideo)
       setVideoUrl(nextVideo.url)
       setDuration(Math.max(0, nextDuration))
+      setDurationReliable(hasReliableDuration)
       setCurrentTime(Math.max(0, nextCurrentTime))
 
       let nextTranscript: TranscriptText | null = null
@@ -389,7 +391,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         if (!restoredPlayback || !active || snapshotGeneration !== generation.current) return
         playback.current = { video: snapshot.video, sessionContext: session?.sessionContext }
         setPlayerRevision((revision) => revision + 1)
-        setDuration(Math.max(0, restoredPlayback.playerDuration || snapshot.video.duration || 0))
+        const restoredDurationReliable = Number.isFinite(restoredPlayback.playerDuration) && restoredPlayback.playerDuration > 0
+        setDuration(Math.max(0, restoredDurationReliable ? restoredPlayback.playerDuration : (snapshot.video.duration ?? 0)))
+        setDurationReliable(restoredDurationReliable)
         setCurrentTime(Math.max(0, restoredPlayback.nextCurrentTime))
         onVideoLoaded(snapshot.video)
       } catch (cause) {
@@ -460,7 +464,6 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     const target = clampTime(seconds)
     await runPlayerAction(async (isCurrent) => {
       await services.player.seek(target)
-      if (isCurrent()) setJumpTime(String(target))
     })
   }
 
@@ -473,7 +476,6 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (isCurrent()) {
         playingRef.current = true
         setIsPlaying(true)
-        setJumpTime(String(target))
       }
     })
   }
@@ -494,16 +496,6 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       }
       if (isCurrent()) setIsPlaying(nextPlaying)
     })
-  }
-
-  async function jumpToTime(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const target = Number(jumpTime)
-    if (!Number.isFinite(target)) {
-      setError('请输入有效的跳转时间')
-      return
-    }
-    await seekTo(target)
   }
 
   function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript) {
@@ -682,7 +674,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                 <h3>{video.title}</h3>
                 <p>来源：{video.platform}</p>
                 <p>作者：{video.author ?? '未知'}</p>
-                <p>时长：{formatTime(duration)}</p>
+                <p>时长：{durationReliable ? formatTime(duration) : '不可用'}</p>
               </div>
 
               <div className="controlled-player" aria-label="受控播放器">
@@ -702,7 +694,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                 />
                 <div className="player-time">
                   <span>当前时间：{formatTime(currentTime)}</span>
-                  <span>总时长：{formatTime(duration)}</span>
+                  <span>总时长：{durationReliable ? formatTime(duration) : '不可用'}</span>
                 </div>
                 <label className="progress-field">
                   播放进度
@@ -713,24 +705,11 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                     step="1"
                     value={Math.min(currentTime, duration)}
                     aria-label="播放进度"
-                    disabled={replacingMedia}
+                    disabled={replacingMedia || !durationReliable}
                     onChange={(event) => { void seekTo(Number(event.target.value)) }}
                   />
                 </label>
-                <form className="jump-form" onSubmit={jumpToTime}>
-                  <label>
-                    跳转时间（秒）
-                    <input
-                      type="number"
-                      min="0"
-                      max={duration}
-                      step="1"
-                      value={jumpTime}
-                      onChange={(event) => setJumpTime(event.target.value)}
-                    />
-                  </label>
-                  <button type="submit" className="player-button" disabled={replacingMedia}>跳转</button>
-                </form>
+                {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
               </div>
             </section>
           ) : (

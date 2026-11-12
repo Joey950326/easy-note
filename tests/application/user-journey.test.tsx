@@ -233,14 +233,15 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(surface)
     await waitFor(() => expect(pauseCount).toBe(1))
 
-    fireEvent.change(screen.getByRole('spinbutton', { name: '跳转时间（秒）' }), { target: { value: '42' } })
-    fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    expect(screen.queryByRole('spinbutton', { name: '跳转时间（秒）' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '跳转' })).not.toBeInTheDocument()
+    fireEvent.change(screen.getByRole('slider', { name: '播放进度' }), { target: { value: '42' } })
     await waitFor(() => expect(currentTime).toBe(42))
     expect(playCount).toBe(1)
     expect(pauseCount).toBe(1)
   })
 
-  it('通过受控播放器边界播放、暂停、调整进度并跳转到指定时间点', async () => {
+  it('通过统一进度条播放、暂停、点击和拖动调整进度', async () => {
     let currentTime = 0
     let playCount = 0
     let pauseCount = 0
@@ -266,13 +267,38 @@ describe('本地用户登录用户旅程', () => {
     expect(playCount).toBe(1)
     expect(pauseCount).toBe(1)
 
-    fireEvent.change(screen.getByRole('slider', { name: '播放进度' }), { target: { value: '42' } })
+    const progress = screen.getByRole('slider', { name: '播放进度' })
+    fireEvent.mouseDown(progress)
+    fireEvent.change(progress, { target: { value: '42' } })
+    fireEvent.mouseUp(progress)
     await waitFor(() => expect(screen.getByText('当前时间：00:42')).toBeVisible())
 
-    fireEvent.change(screen.getByRole('spinbutton', { name: '跳转时间（秒）' }), { target: { value: '88' } })
-    fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    fireEvent.change(progress, { target: { value: '88' } })
     await waitFor(() => expect(screen.getByText('当前时间：01:28')).toBeVisible())
     expect(screen.getByText('总时长：02:05')).toBeVisible()
+    expect(playCount).toBe(1)
+    expect(pauseCount).toBe(1)
+  })
+
+  it('播放器无法提供可靠时长时限制进度跳转并显示受限状态', async () => {
+    let seekCount = 0
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '无可靠时长视频', platform: '测试平台' })
+    services.platform.getTranscript = async () => ({ language: '中文', text: '字幕', cues: [{ startTime: 0, endTime: 3, text: '字幕' }] })
+    services.player.duration = async () => 0
+    services.player.seek = async () => { seekCount += 1 }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/video/unknown-duration' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '无可靠时长视频' })
+
+    expect(screen.getByText('总时长：不可用')).toBeVisible()
+    expect(screen.getByText('视频时长不可用，进度跳转受限')).toBeVisible()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toHaveAttribute('max', '0')
+    expect(seekCount).toBe(0)
   })
 
   it('测试平台拒绝无效视频 URL 时显示明确错误', async () => {
