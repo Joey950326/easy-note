@@ -316,8 +316,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       await services.player.load(currentPlayback.video, currentPlayback.sessionContext)
       const [playerDuration, nextCurrentTime] = await Promise.all([services.player.duration(), services.player.currentTime()])
       if (requestGeneration !== generation.current) return
-      const hasReliableDuration = Number.isFinite(playerDuration) && playerDuration > 0
-      setDuration(Math.max(0, hasReliableDuration ? playerDuration : (currentPlayback.video.duration ?? 0)))
+      const hasReliableDuration = (Number.isFinite(playerDuration) && playerDuration > 0) || (Number.isFinite(currentPlayback.video.duration) && (currentPlayback.video.duration ?? 0) > 0)
+      setDuration(Math.max(0, hasReliableDuration ? playerDuration || currentPlayback.video.duration || 0 : 0))
       durationReliableRef.current = hasReliableDuration
       setDurationReliable(hasReliableDuration)
       setCurrentTime(hasReliableDuration ? Math.max(0, nextCurrentTime) : 0)
@@ -453,7 +453,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const loadedPlayback = await operation
       if (!loadedPlayback || requestGeneration !== generation.current) return
       const { playerDuration, nextCurrentTime } = loadedPlayback
-      const hasReliableDuration = Number.isFinite(playerDuration) && playerDuration > 0
+      const hasReliableDuration = (Number.isFinite(playerDuration) && playerDuration > 0) || (Number.isFinite(nextVideo.duration) && (nextVideo.duration ?? 0) > 0)
       finishMediaReplacement(requestGeneration)
       // Requests about the still-visible old video may have started during load.
       // Commit starts a fresh generation without losing the user's pending tab intent.
@@ -476,7 +476,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         setLastQuestion('')
         setConversationError('')
       }
-      const nextDuration = hasReliableDuration ? playerDuration : (nextVideo.duration ?? 0)
+      const nextDuration = hasReliableDuration ? playerDuration || nextVideo.duration || 0 : 0
       setPlayerRevision((revision) => revision + 1)
       setVideo(nextVideo)
       onVideoLoaded(nextVideo)
@@ -583,8 +583,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         if (!restoredPlayback || !active || snapshotGeneration !== generation.current) return
         playback.current = { video: snapshot.video, sessionContext: restoredSessionContext }
         setPlayerRevision((revision) => revision + 1)
-        const restoredDurationReliable = Number.isFinite(restoredPlayback.playerDuration) && restoredPlayback.playerDuration > 0
-        setDuration(Math.max(0, restoredDurationReliable ? restoredPlayback.playerDuration : (snapshot.video.duration ?? 0)))
+        const restoredDurationReliable = (Number.isFinite(restoredPlayback.playerDuration) && restoredPlayback.playerDuration > 0) || (Number.isFinite(snapshot.video.duration) && (snapshot.video.duration ?? 0) > 0)
+        setDuration(Math.max(0, restoredDurationReliable ? restoredPlayback.playerDuration || snapshot.video.duration || 0 : 0))
         durationReliableRef.current = restoredDurationReliable
         setDurationReliable(restoredDurationReliable)
         // Playback position is runtime state, not part of the persisted workspace.
@@ -711,12 +711,12 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     })
   }
 
-  function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript) {
+  function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript, skipConfirmation = false) {
     if (analysisRequest.current) return analysisRequest.current
     if (!inputVideo || !inputTranscript) return
     const currentInput = inputVideo === video && inputTranscript === transcript
     if (!regenerate && currentInput && (analysisResult || analysisPhase === 'failed')) return
-    if (regenerate && analysisResult && !window.confirm('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')) return
+    if (regenerate && analysisResult && !skipConfirmation && !window.confirm('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')) return
     const requestGeneration = generation.current
     setAnalysisError('')
     setAnalysisPhase('analyzing')
@@ -837,20 +837,20 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       ? <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>{loading ? '等待字幕' : '无法分析此视频'}</h3><p>{loading ? '正在加载字幕…' : subtitleError || '视频没有可用字幕'}</p><button type="button" className="primary-button analysis-button" disabled>需要字幕才能分析</button></div>
       : <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>等待视频</h3><p>选择带字幕的视频后，可以生成视频看点和视频笔记。</p></div>
     const note = analysisResult ? noteSections(analysisResult.note) : null
-    return <div className="analysis-panel" inert={analysisPhase === 'analyzing' ? true : undefined}>
+    return <div className={`analysis-panel ${analysisTab === 'note' ? 'note-analysis-panel' : ''}`} inert={analysisPhase === 'analyzing' ? true : undefined}>
       {analysisTab === 'note' && <div className="subtitle-language">实际使用字幕：{transcript.language}</div>}
       {analysisTab === 'note' && analysisResult && <button type="button" className="primary-button analysis-button" onClick={() => { void analyzeVideo(true) }}>重新生成视频笔记</button>}
       {analysisError && <div className="analysis-error" role="alert">{analysisError}<button type="button" className="player-button" onClick={() => { void analyzeVideo(true) }}>重试分析</button></div>}
       {analysisResult && note && <>
         {analysisTab === 'highlights' ? <section aria-label="视频看点结果" className="analysis-result">
-          <h3>视频看点</h3>
+          <div className="analysis-result-heading"><h3>视频看点</h3><button type="button" className="player-button" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true, video, transcript, true) }}>刷新</button></div>
           {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`}><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
         </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
           <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
         </section>}
         {analysisTab === 'note' && <button type="button" className="primary-button complete-note-button" onClick={() => { void openCompleteNote() }}>查看完整内容</button>}
       </>}
-      {analysisTab === 'note' && analysisResult && <section className="note-conversation" aria-label="笔记对话">
+      {analysisTab === 'note' && analysisResult && <section className="note-conversation note-conversation-docked" aria-label="笔记对话">
         <div className="conversation-heading">
           <div><h3>笔记对话</h3><p>追问只会生成独立回答，不会修改原始视频笔记。</p></div>
         </div>
@@ -1128,7 +1128,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
             }}>{tab.label}</button>)}
           </div>
           <div className="tab-body">
-            {analysisTabs.map((tab) => <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} aria-busy={tab.id !== 'subtitle' && analysisPhase === 'analyzing'} tabIndex={0} hidden={analysisTab !== tab.id} className="tab-viewport">
+            {analysisTabs.map((tab) => <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} aria-busy={tab.id !== 'subtitle' && analysisPhase === 'analyzing'} tabIndex={0} hidden={analysisTab !== tab.id} className={`tab-viewport ${tab.id === 'note' ? 'note-tab-viewport' : ''}`}>
               {analysisTab === tab.id && (tab.id === 'subtitle' ? renderTranscript() : renderAnalysis())}
             </div>)}
             {analysisTab !== 'subtitle' && analysisPhase === 'analyzing' && <div className="tab-loading" role="status">正在分析视频…</div>}

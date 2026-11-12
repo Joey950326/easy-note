@@ -6,6 +6,7 @@ const { loadExternalEnvironment } = require('./config.cjs')
 const { createMediaBridge, MediaBridgeError } = require('./media-bridge.cjs')
 const { createMediaProtocolHandler } = require('./media-protocol.cjs')
 const { createPlatformRequestPolicy, PlatformRequestPolicyError } = require('./platform-request-policy.cjs')
+const { closeWindowMediaHandles } = require('./window-media-cleanup.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
 const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
@@ -605,15 +606,12 @@ function createWindow() {
   })
 
   mainApplicationWindow = window
+  const windowWebContents = window.webContents
   if (typeof window.webContents.setWindowOpenHandler === 'function') {
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   }
   window.on('closed', () => {
-    for (const [handle, owner] of mediaHandleOwners) {
-      if (owner.sender !== window.webContents) continue
-      mediaHandleOwners.delete(handle)
-      void mediaBridge.close(handle)
-    }
+    void closeWindowMediaHandles(mediaHandleOwners, windowWebContents, mediaBridge)
     if (mainApplicationWindow === window) mainApplicationWindow = null
   })
 

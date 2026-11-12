@@ -301,6 +301,24 @@ describe('本地用户登录用户旅程', () => {
     expect(seekCount).toBe(0)
   })
 
+  it('播放器即时未返回时长时，使用视频元数据保持进度条可用', async () => {
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '带元数据时长视频', platform: 'Bilibili', duration: 125 })
+    services.platform.getTranscript = async () => ({ language: '中文', text: '字幕', cues: [{ startTime: 0, endTime: 3, text: '字幕' }] })
+    services.player.duration = async () => 0
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/video/metadata-duration' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '带元数据时长视频' })
+
+    expect(screen.getByText('总时长：02:05')).toBeVisible()
+    expect(screen.getByRole('slider', { name: '播放进度' })).not.toBeDisabled()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toHaveAttribute('max', '125')
+    expect(screen.queryByText('视频时长不可用，进度跳转受限')).not.toBeInTheDocument()
+  })
+
   it('测试平台拒绝无效视频 URL 时显示明确错误', async () => {
     const services = createJourneyServices()
     services.platform.openVideo = async () => {
@@ -610,6 +628,51 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('YouTube 视频核心观点。')).toBeVisible()
     expect(screen.getByText('回看关键转折')).toBeVisible()
     expect(screen.getByText('YouTube 视频一句话总结。')).toBeVisible()
+  })
+
+  it('视频看点顶部提供刷新按钮并重新生成看点', async () => {
+    let analyzeCount = 0
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '看点刷新测试视频', platform: 'Bilibili', duration: 120 })
+    services.platform.getTranscript = async () => ({ language: '中文', text: '视频字幕内容', cues: [{ startTime: 0, endTime: 5, text: '视频字幕内容' }] })
+    services.ai.analyze = async () => {
+      analyzeCount += 1
+      return { highlights: [{ startTime: analyzeCount, title: `刷新后的看点 ${analyzeCount}`, description: '说明' }], note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' } }
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/video/highlight-refresh' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '看点刷新测试视频' })
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
+    expect(screen.getByText('刷新后的看点 1')).toBeVisible()
+
+    const refresh = screen.getByRole('button', { name: '刷新' })
+    expect(refresh).toBeVisible()
+    fireEvent.click(refresh)
+    await waitFor(() => expect(screen.getByText('刷新后的看点 2')).toBeVisible())
+    expect(analyzeCount).toBe(2)
+  })
+
+  it('视频笔记输入区固定在笔记内容底部', async () => {
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '笔记布局测试视频', platform: 'Bilibili', duration: 120 })
+    services.platform.getTranscript = async () => ({ language: '中文', text: '视频字幕内容', cues: [{ startTime: 0, endTime: 5, text: '视频字幕内容' }] })
+    services.ai.analyze = async () => ({ highlights: [], note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' } })
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://fixture.test/video/note-layout' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '笔记布局测试视频' })
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
+    fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
+
+    expect(screen.getByRole('tabpanel')).toHaveClass('note-tab-viewport')
+    expect(screen.getByRole('textbox', { name: '向 AI 提问' }).closest('.note-conversation')).toHaveClass('note-conversation-docked')
   })
 
   it('视频笔记区域支持独立追问、失败重试且不修改原始视频笔记', async () => {
