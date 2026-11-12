@@ -169,6 +169,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const mediaReplacementGeneration = useRef<number | null>(null)
   const recoveryAttempt = useRef(0)
   const recoveryInFlight = useRef(false)
+  const failedVideoLoad = useRef<{ video: VideoReference; sessionContext?: PlatformSession['sessionContext'] } | null>(null)
   const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
   const waitingForTranscript = useRef<number | null>(null)
@@ -361,31 +362,49 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         playerUnmount.current = undefined
         playerOwners.set(services.player, playerOwner.current)
         try {
-          let playerDuration: number
-          let nextCurrentTime: number
-          try {
+          const loadPlayer = async (): Promise<{ playerDuration: number; nextCurrentTime: number }> => {
             await services.player.load(nextVideo, sessionContext)
-            ;[playerDuration, nextCurrentTime] = await Promise.all([
+            const [playerDuration, nextCurrentTime] = await Promise.all([
               services.player.duration(),
               services.player.currentTime(),
             ])
+            return { playerDuration, nextCurrentTime }
+          }
+          let loadedPlayer: { playerDuration: number; nextCurrentTime: number } | null = null
+          let firstFailure: unknown = null
+          try {
+            loadedPlayer = await loadPlayer()
           } catch (cause) {
+            firstFailure = cause
             if (requestGeneration !== generation.current) return null
-            if (previousPlayback) {
+            // A selection-time player failure gets one bounded retry before the
+            // current workspace is restored and the public error is shown.
+            if (recoveryAttempt.current < 1) {
+              recoveryAttempt.current += 1
               try {
-                await services.player.load(previousPlayback.video, previousPlayback.sessionContext)
-                await services.player.seek(previousTime)
-                if (requestGeneration !== generation.current) return null
-                setCurrentTime(Math.max(0, previousTime))
-                setPlayerRevision((revision) => revision + 1)
-              } catch (recoveryCause) {
-                const message = recoveryCause instanceof Error ? recoveryCause.message : '播放器恢复失败'
-                throw new Error(`${cause instanceof Error ? cause.message : '视频加载失败'}；恢复原视频失败：${message}，请重新加载`)
+                loadedPlayer = await loadPlayer()
+                firstFailure = null
+              } catch (retryCause) {
+                firstFailure = retryCause
               }
             }
-            throw cause
+            if (firstFailure !== null) {
+              if (previousPlayback) {
+                try {
+                  await services.player.load(previousPlayback.video, previousPlayback.sessionContext)
+                  await services.player.seek(previousTime)
+                  if (requestGeneration !== generation.current) return null
+                  setCurrentTime(Math.max(0, previousTime))
+                  setPlayerRevision((revision) => revision + 1)
+                } catch (recoveryCause) {
+                  const message = recoveryCause instanceof Error ? recoveryCause.message : '播放器恢复失败'
+                  throw new Error(`${firstFailure instanceof Error ? firstFailure.message : '视频加载失败'}；恢复原视频失败：${message}，请重新加载`)
+                }
+              }
+              throw new Error(`${firstFailure instanceof Error ? firstFailure.message : '视频加载失败'}；自动恢复失败，请重试播放`)
+            }
           }
-          return { playerDuration, nextCurrentTime }
+          return loadedPlayer!
         } finally {
           if (requestGeneration !== generation.current && ownsPlayer()) await services.player.close?.()
         }
@@ -405,6 +424,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setAnalysisPhase('idle')
       setConversationLoading(false)
       playback.current = { video: nextVideo, sessionContext }
+      failedVideoLoad.current = null
       setSubtitleError('')
       if (!sameVideo) {
         setTranscript(null)
@@ -450,6 +470,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (services.persistence) await services.persistence.saveWorkspace(nextVideo, nextTranscript)
     } catch (cause) {
       if (requestGeneration !== generation.current) return
+      failedVideoLoad.current = { video: nextVideo, sessionContext: providedSessionContext }
       const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
       setPlaybackState('error')
       setError(message)
@@ -482,25 +503,41 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setLoading(true)
       setPlaybackState('loading')
       setError('')
+      let restoredSessionContext: PlatformSession['sessionContext'] | undefined
       try {
         const platform = supportedPlatforms.includes(snapshot.video.platform as SupportedPlatform) ? snapshot.video.platform as SupportedPlatform : null
         const session = platform ? await readPlatformSession(services, platform) : null
+        restoredSessionContext = session?.sessionContext
         if (!active || snapshotGeneration !== generation.current) return
         const operation = mediaOperation.current.then(async () => {
           if (!active || snapshotGeneration !== generation.current) return null
           playerOwners.set(services.player, playerOwner.current)
-          await services.player.load(snapshot.video, session?.sessionContext)
+          let playerDuration: number
+          try {
+            await services.player.load(snapshot.video, restoredSessionContext)
+            playerDuration = await services.player.duration()
+          } catch (cause) {
+            if (!active || snapshotGeneration !== generation.current) return null
+            // Restoring the persisted workspace follows the same single retry
+            // boundary as an explicit video selection.
+            recoveryAttempt.current = 1
+            try {
+              await services.player.load(snapshot.video, restoredSessionContext)
+              playerDuration = await services.player.duration()
+            } catch (retryCause) {
+              throw new Error(`${retryCause instanceof Error ? retryCause.message : cause instanceof Error ? cause.message : '播放器加载失败'}；自动恢复失败，请重试播放`)
+            }
+          }
           if (!active || snapshotGeneration !== generation.current) {
             if (ownsPlayer()) await services.player.close?.()
             return null
           }
-          const playerDuration = await services.player.duration()
           return { playerDuration }
         })
         mediaOperation.current = operation.then(() => undefined, () => undefined)
         const restoredPlayback = await operation
         if (!restoredPlayback || !active || snapshotGeneration !== generation.current) return
-        playback.current = { video: snapshot.video, sessionContext: session?.sessionContext }
+        playback.current = { video: snapshot.video, sessionContext: restoredSessionContext }
         setPlayerRevision((revision) => revision + 1)
         const restoredDurationReliable = Number.isFinite(restoredPlayback.playerDuration) && restoredPlayback.playerDuration > 0
         setDuration(Math.max(0, restoredDurationReliable ? restoredPlayback.playerDuration : (snapshot.video.duration ?? 0)))
@@ -513,6 +550,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         onVideoLoaded(snapshot.video)
       } catch (cause) {
         if (active && snapshotGeneration === generation.current) {
+          failedVideoLoad.current = { video: snapshot.video, sessionContext: restoredSessionContext }
           setPlaybackState('error')
           setError(cause instanceof Error && cause.message ? cause.message : '播放器加载失败')
         }
@@ -908,7 +946,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
               {loading ? '加载中…' : '加载视频'}
             </button>
           </form>
-          {error && <p className="video-error" role="alert">{error}{playbackState === 'error' && playback.current && <button type="button" className="player-button" onClick={() => { recoveryAttempt.current = 0; void recoverPlayback(false) }}>重试播放</button>}</p>}
+          {error && <p className="video-error" role="alert">{error}{playbackState === 'error' && (playback.current || failedVideoLoad.current) && <button type="button" className="player-button" onClick={() => {
+            const failedLoad = failedVideoLoad.current
+            if (failedLoad) {
+              failedVideoLoad.current = null
+              void loadVideoReference(failedLoad.video, failedLoad.sessionContext)
+              return
+            }
+            recoveryAttempt.current = 0
+            void recoverPlayback(false)
+          }}>重试播放</button>}</p>}
           {video ? (
             <section className="current-video" aria-label="当前视频">
               <div className="video-metadata">
