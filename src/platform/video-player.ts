@@ -10,8 +10,10 @@ export class PublicVideoPlayer implements PlayerBoundary {
   private active: PlayerBoundary | null = null
   private activeTimeUpdateCleanup: (() => void) | null = null
   private activeAuthenticationExpiredCleanup: (() => void) | null = null
+  private activeErrorCleanup: (() => void) | null = null
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
   private readonly authenticationExpiredListeners = new Set<(platform: 'Bilibili' | 'YouTube') => void>()
+  private readonly errorListeners = new Set<(error: Error) => void>()
 
   constructor(
     private readonly bilibili: PlayerBoundary = new BilibiliPublicPlayer(),
@@ -26,6 +28,8 @@ export class PublicVideoPlayer implements PlayerBoundary {
     this.activeTimeUpdateCleanup = null
     this.activeAuthenticationExpiredCleanup?.()
     this.activeAuthenticationExpiredCleanup = null
+    this.activeErrorCleanup?.()
+    this.activeErrorCleanup = null
     await this.active?.close?.()
     if (generation !== this.generation) return
     const isYouTube = video.platform.toLowerCase().includes('youtube')
@@ -44,6 +48,13 @@ export class PublicVideoPlayer implements PlayerBoundary {
         this.authenticationExpiredListeners.forEach((listener) => listener(platform))
       })
     }
+    if (this.active.onError && this.errorListeners.size > 0) {
+      const activeGeneration = generation
+      this.activeErrorCleanup = this.active.onError((error) => {
+        if (activeGeneration !== this.generation) return
+        this.errorListeners.forEach((listener) => listener(error))
+      })
+    }
   }
 
   async play(): Promise<void> {
@@ -58,6 +69,8 @@ export class PublicVideoPlayer implements PlayerBoundary {
     ++this.generation
     const active = this.active
     this.active = null
+    this.activeErrorCleanup?.()
+    this.activeErrorCleanup = null
     await active?.close?.()
   }
 
@@ -101,6 +114,24 @@ export class PublicVideoPlayer implements PlayerBoundary {
       if (this.timeUpdateListeners.size === 0) {
         this.activeTimeUpdateCleanup?.()
         this.activeTimeUpdateCleanup = null
+      }
+    }
+  }
+
+  onError(listener: (error: Error) => void): () => void {
+    this.errorListeners.add(listener)
+    if (this.active?.onError && !this.activeErrorCleanup) {
+      const activeGeneration = this.generation
+      this.activeErrorCleanup = this.active.onError((error) => {
+        if (activeGeneration !== this.generation) return
+        this.errorListeners.forEach((registered) => registered(error))
+      })
+    }
+    return () => {
+      this.errorListeners.delete(listener)
+      if (this.errorListeners.size === 0) {
+        this.activeErrorCleanup?.()
+        this.activeErrorCleanup = null
       }
     }
   }

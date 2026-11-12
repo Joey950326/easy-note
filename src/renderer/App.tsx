@@ -223,6 +223,14 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     return services.player.onAuthenticationExpired(() => setError('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'))
   }, [services.player])
 
+  useEffect(() => {
+    if (!services.player.onError) return
+    return services.player.onError((cause) => {
+      if (mediaReplacementGeneration.current !== null) return
+      setError(cause.message || '播放器加载失败')
+    })
+  }, [services.player])
+
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
     if (loadGeneration === undefined) invalidateAnalysis()

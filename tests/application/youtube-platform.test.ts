@@ -117,7 +117,8 @@ describe('YouTube 公共视频平台边界', () => {
       addEventListener: (_type: string, listener: (event: MessageEvent) => void) => { listeners.add(listener) },
       removeEventListener: (_type: string, listener: (event: MessageEvent) => void) => { listeners.delete(listener) },
     }
-    const player = new YouTubePublicPlayer({ eventTarget })
+    const iframeWindow = { postMessage: () => undefined }
+    const player = new YouTubePublicPlayer({ eventTarget, iframe: { src: '', contentWindow: iframeWindow } })
     const updates: number[] = []
     player.onTimeUpdate?.((time) => updates.push(time))
     const video = {
@@ -129,12 +130,63 @@ describe('YouTube 公共视频平台边界', () => {
     }
 
     await player.load(video)
-    const event = { data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42, duration: 125 } }) } as MessageEvent
+    const event = {
+      source: iframeWindow,
+      origin: 'https://www.youtube.com',
+      data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42, duration: 125 } }),
+    } as unknown as MessageEvent
     listeners.forEach((listener) => listener(event))
 
     expect(await player.currentTime()).toBe(42)
     expect(await player.duration()).toBe(125)
     expect(updates).toEqual([42])
+  })
+
+  it('只接受来自 YouTube iframe window 且来源可信的消息', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>()
+    const iframeWindow = { postMessage: () => undefined }
+    const player = new YouTubePublicPlayer({
+      iframe: { src: '', contentWindow: iframeWindow },
+      eventTarget: {
+        addEventListener: (_type, listener) => { listeners.add(listener) },
+        removeEventListener: (_type, listener) => { listeners.delete(listener) },
+      },
+    })
+    await player.load({ url: 'https://www.youtube.com/watch?v=fixture', title: 'Fixture', platform: 'YouTube', platformVideoId: 'fixture', duration: 125 })
+    const info = JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42, duration: 125 } })
+
+    listeners.forEach((listener) => listener({ source: {}, origin: 'https://www.youtube.com', data: info } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://attacker.example', data: info } as unknown as MessageEvent))
+    expect(await player.currentTime()).toBe(0)
+
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: info } as unknown as MessageEvent))
+    expect(await player.currentTime()).toBe(42)
+  })
+
+  it('YouTube iframe 错误会通知工作区且关闭时停止后台轮询', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>()
+    const timerCallbacks = new Set<() => void>()
+    const iframeWindow = { postMessage: () => undefined }
+    const player = new YouTubePublicPlayer({
+      iframe: { src: '', contentWindow: iframeWindow },
+      eventTarget: {
+        addEventListener: (_type, listener) => { listeners.add(listener) },
+        removeEventListener: (_type, listener) => { listeners.delete(listener) },
+      },
+      timer: {
+        setInterval: (callback: () => void) => { timerCallbacks.add(callback); return callback as unknown as ReturnType<typeof setInterval> },
+        clearInterval: (handle: ReturnType<typeof setInterval>) => { timerCallbacks.delete(handle as unknown as () => void) },
+      },
+    })
+    const errors: string[] = []
+    player.onError?.((error) => errors.push(error.message))
+    await player.load({ url: 'https://www.youtube.com/watch?v=fixture', title: 'Fixture', platform: 'YouTube', platformVideoId: 'fixture', duration: 125 })
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', info: 150 }) } as unknown as MessageEvent))
+
+    expect(errors).toEqual(['YouTube 视频加载失败，请检查视频是否可播放'])
+    expect(timerCallbacks.size).toBe(1)
+    await player.close?.()
+    expect(timerCallbacks.size).toBe(0)
   })
 
   it('YouTube iframe 通过 listening 订阅和定时查询请求实际播放时间', async () => {
