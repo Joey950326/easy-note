@@ -1,5 +1,5 @@
 import '@videojs/html/video/player'
-import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
 
 export interface VideoJsPlayerLike {
   /** Video.js 10 owns this element; it is the only element mounted by the adapter. */
@@ -56,6 +56,9 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
   private readonly allowOpaqueSource: boolean
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
   private readonly timeUpdateHandlers = new WeakMap<VideoJsPlayerLike, () => void>()
+  private readonly stateHandlers = new WeakMap<VideoJsPlayerLike, Map<string, () => void>>()
+  private readonly stateListeners = new Set<(state: PlayerPlaybackState) => void>()
+  private readonly errorListeners = new Set<(error: Error) => void>()
   private player: VideoJsPlayerLike | null = null
   private mountedElement: HTMLElement | null = null
   private loaded = false
@@ -70,6 +73,7 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    this.emitState('loading')
     if (sessionContext) throw new DirectMediaPlayerError('load', '直接媒体播放器不处理平台会话视频')
     const source = this.validateSource(video.url)
     await this.releasePlayer()
@@ -84,6 +88,17 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
       const handleTimeUpdate = () => this.handleTimeUpdate(createdPlayer)
       this.timeUpdateHandlers.set(createdPlayer, handleTimeUpdate)
       createdPlayer.on('timeupdate', handleTimeUpdate)
+      const handlers = new Map<string, () => void>([
+        ['waiting', () => this.emitIfActive(createdPlayer, 'buffering')],
+        ['playing', () => this.emitIfActive(createdPlayer, 'playing')],
+        ['pause', () => this.emitIfActive(createdPlayer, 'paused')],
+        ['seeking', () => this.emitIfActive(createdPlayer, 'seeking')],
+        ['seeked', () => this.emitIfActive(createdPlayer, 'paused')],
+        ['ended', () => this.emitIfActive(createdPlayer, 'ended')],
+        ['error', () => this.reportError(createdPlayer)],
+      ])
+      this.stateHandlers.set(createdPlayer, handlers)
+      handlers.forEach((handler, type) => createdPlayer.on(type, handler))
       createdPlayer.src(source)
       createdPlayer.load()
     } catch {
@@ -92,12 +107,14 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     }
     this.player = player
     this.loaded = true
+    this.emitState('ready')
   }
 
   async play(): Promise<void> {
     const player = this.requirePlayer()
     try {
       await player.play()
+      this.emitIfActive(player, 'playing')
     } catch {
       throw new DirectMediaPlayerError('playback', publicErrorMessages.playback)
     }
@@ -107,6 +124,7 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     const player = this.requirePlayer()
     try {
       player.pause()
+      this.emitIfActive(player, 'paused')
     } catch {
       throw new DirectMediaPlayerError('playback', publicErrorMessages.playback)
     }
@@ -116,6 +134,7 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     const player = this.requirePlayer()
     if (!Number.isFinite(seconds)) throw new DirectMediaPlayerError('seek', '播放跳转时间无效')
     try {
+      this.emitIfActive(player, 'seeking')
       player.currentTime(Math.max(0, seconds))
     } catch {
       throw new DirectMediaPlayerError('seek', publicErrorMessages.seek)
@@ -134,6 +153,16 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     } catch {
       return 0
     }
+  }
+
+  onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
+    this.stateListeners.add(listener)
+    return () => this.stateListeners.delete(listener)
+  }
+
+  onError(listener: (error: Error) => void): () => void {
+    this.errorListeners.add(listener)
+    return () => this.errorListeners.delete(listener)
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {
@@ -175,6 +204,9 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
       const handleTimeUpdate = this.timeUpdateHandlers.get(player)
       if (handleTimeUpdate) player.off('timeupdate', handleTimeUpdate)
       this.timeUpdateHandlers.delete(player)
+      const handlers = this.stateHandlers.get(player)
+      handlers?.forEach((handler, type) => player.off(type, handler))
+      this.stateHandlers.delete(player)
       player.pause()
       player.src('')
       player.load()
@@ -198,6 +230,20 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     } catch {
       throw new DirectMediaPlayerError('read', publicErrorMessages.read)
     }
+  }
+
+  private emitState(state: PlayerPlaybackState): void {
+    this.stateListeners.forEach((listener) => listener(state))
+  }
+
+  private emitIfActive(player: VideoJsPlayerLike, state: PlayerPlaybackState): void {
+    if (this.player === player && this.loaded) this.emitState(state)
+  }
+
+  private reportError(player: VideoJsPlayerLike): void {
+    if (this.player !== player || !this.loaded) return
+    this.emitState('error')
+    this.errorListeners.forEach((listener) => listener(new DirectMediaPlayerError('playback', publicErrorMessages.playback)))
   }
 
   private handleTimeUpdate(player: VideoJsPlayerLike): void {

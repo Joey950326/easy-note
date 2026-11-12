@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
-import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
 import { loadSubtitlePreference } from '../application/subtitle-preferences'
@@ -113,6 +113,11 @@ function formatTime(seconds: number) {
 }
 
 type AnalysisPhase = 'idle' | 'analyzing' | 'complete' | 'failed'
+
+const playbackStateLabels: Record<PlayerPlaybackState, string> = {
+  idle: 'idle', loading: 'loading', ready: 'ready', playing: 'playing', paused: 'paused', seeking: 'seeking', ended: 'ended', error: 'error', limited: 'limited', buffering: 'buffering',
+}
+
 type AnalysisTab = 'subtitle' | 'highlights' | 'note'
 const analysisTabs: readonly { id: AnalysisTab; label: string }[] = [{ id: 'subtitle', label: '字幕' }, { id: 'highlights', label: '视频看点' }, { id: 'note', label: '视频笔记' }]
 
@@ -138,8 +143,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
   const [duration, setDuration] = useState(0)
   const [durationReliable, setDurationReliable] = useState(false)
+  const durationReliableRef = useRef(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
+  const [playbackState, setPlaybackState] = useState<PlayerPlaybackState>('idle')
   const [error, setError] = useState('')
   const [subtitleError, setSubtitleError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -156,6 +163,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const playerAction = useRef(0)
   const playingRef = useRef(false)
   const mediaReplacementGeneration = useRef<number | null>(null)
+  const recoveryAttempt = useRef(0)
+  const recoveryInFlight = useRef(false)
   const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
   const waitingForTranscript = useRef<number | null>(null)
@@ -208,28 +217,96 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     if (!ownsPlayer() || !playerRevision || !playerMountRef.current || !services.player.mount) return
     try {
       playerUnmount.current = services.player.mount(playerMountRef.current)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '播放器挂载失败')
+    } catch {
+      // 底层画面挂载失败不应覆盖播放器边界随后报告的公开错误。
+      setPlaybackState('error')
     }
   }, [services.player, playerRevision])
 
   useEffect(() => {
     if (!services.player.onTimeUpdate) return
-    return services.player.onTimeUpdate((seconds) => setCurrentTime(Math.max(0, seconds)))
+    return services.player.onTimeUpdate((seconds) => {
+      if (durationReliableRef.current) setCurrentTime(Math.max(0, seconds))
+    })
+  }, [services.player])
+
+  useEffect(() => {
+    if (!services.player.onStateChange) return
+    return services.player.onStateChange((nextState) => {
+      setPlaybackState(nextState)
+      if (nextState === 'limited') {
+        durationReliableRef.current = false
+        setDurationReliable(false)
+        setCurrentTime(0)
+      }
+      if (nextState === 'playing') {
+        playingRef.current = true
+        setIsPlaying(true)
+      } else if (nextState === 'paused' || nextState === 'ended' || nextState === 'error') {
+        // Keep the last playing intent through an error so the error boundary can
+        // distinguish a runtime failure from an idle iframe load failure.
+        if (nextState !== 'error') playingRef.current = false
+        setIsPlaying(false)
+      }
+    })
   }, [services.player])
 
   useEffect(() => {
     if (!services.player.onAuthenticationExpired) return
-    return services.player.onAuthenticationExpired(() => setError('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'))
+    return services.player.onAuthenticationExpired(() => {
+      setPlaybackState('error')
+      setError('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留')
+    })
   }, [services.player])
 
   useEffect(() => {
     if (!services.player.onError) return
     return services.player.onError((cause) => {
       if (mediaReplacementGeneration.current !== null) return
-      setError(cause.message || '播放器加载失败')
+      const message = cause.message || '播放器加载失败'
+      setError(message)
+      if (playingRef.current) void recoverPlayback(true, message)
+      else setPlaybackState('error')
     })
   }, [services.player])
+
+  async function recoverPlayback(automatic: boolean, failureMessage = '播放器加载失败') {
+    if (mediaReplacementGeneration.current !== null || recoveryInFlight.current || !playback.current) return
+    if (automatic && recoveryAttempt.current >= 1) {
+      setPlaybackState('error')
+      setError(`${failureMessage}；自动恢复失败，请重试播放`)
+      return
+    }
+    if (automatic) recoveryAttempt.current += 1
+    recoveryInFlight.current = true
+    const requestGeneration = generation.current
+    const currentPlayback = playback.current
+    setPlaybackState('loading')
+    if (!automatic) setError('')
+    try {
+      const wasMounted = Boolean(playerUnmount.current)
+      if (ownsPlayer()) playerUnmount.current?.()
+      playerUnmount.current = undefined
+      await services.player.load(currentPlayback.video, currentPlayback.sessionContext)
+      const [playerDuration, nextCurrentTime] = await Promise.all([services.player.duration(), services.player.currentTime()])
+      if (requestGeneration !== generation.current) return
+      const hasReliableDuration = Number.isFinite(playerDuration) && playerDuration > 0
+      setDuration(Math.max(0, hasReliableDuration ? playerDuration : (currentPlayback.video.duration ?? 0)))
+      durationReliableRef.current = hasReliableDuration
+      setDurationReliable(hasReliableDuration)
+      setCurrentTime(hasReliableDuration ? Math.max(0, nextCurrentTime) : 0)
+      if (wasMounted) setPlayerRevision((revision) => revision + 1)
+      setPlaybackState(hasReliableDuration ? 'paused' : 'limited')
+      setError('')
+    } catch (cause) {
+      if (requestGeneration !== generation.current) return
+      const message = cause instanceof Error && cause.message ? cause.message : failureMessage
+      setPlaybackState('error')
+      setError(`${message}；自动恢复失败，请重试播放`)
+    } finally {
+      recoveryInFlight.current = false
+    }
+  }
 
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
@@ -238,7 +315,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     const selectedPreference = preferenceRequest ?? loadSubtitlePreference(services.subtitlePreferences)
     let requestGeneration = loadGeneration ?? generation.current
     setLoading(true)
+    setPlaybackState('loading')
     setError('')
+    recoveryAttempt.current = 0
     const previousVideo = video
     const sameVideo = Boolean(previousVideo
       && previousVideo.platform === nextVideo.platform
@@ -319,8 +398,11 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       onVideoLoaded(nextVideo)
       setVideoUrl(nextVideo.url)
       setDuration(Math.max(0, nextDuration))
+      durationReliableRef.current = hasReliableDuration
       setDurationReliable(hasReliableDuration)
-      setCurrentTime(Math.max(0, nextCurrentTime))
+      setCurrentTime(hasReliableDuration ? Math.max(0, nextCurrentTime) : 0)
+      recoveryAttempt.current = 0
+      setPlaybackState(hasReliableDuration ? 'ready' : 'limited')
 
       let nextTranscript: TranscriptText | null = null
       try {
@@ -347,6 +429,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     } catch (cause) {
       if (requestGeneration !== generation.current) return
       const message = cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持'
+      setPlaybackState('error')
       setError(message)
     } finally {
       if (requestGeneration === generation.current) {
@@ -375,6 +458,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setAnalysisPhase(snapshot.analysisResult ? 'complete' : 'idle')
       beginMediaReplacement()
       setLoading(true)
+      setPlaybackState('loading')
       setError('')
       try {
         const platform = supportedPlatforms.includes(snapshot.video.platform as SupportedPlatform) ? snapshot.video.platform as SupportedPlatform : null
@@ -401,11 +485,17 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         setPlayerRevision((revision) => revision + 1)
         const restoredDurationReliable = Number.isFinite(restoredPlayback.playerDuration) && restoredPlayback.playerDuration > 0
         setDuration(Math.max(0, restoredDurationReliable ? restoredPlayback.playerDuration : (snapshot.video.duration ?? 0)))
+        durationReliableRef.current = restoredDurationReliable
         setDurationReliable(restoredDurationReliable)
-        setCurrentTime(Math.max(0, restoredPlayback.nextCurrentTime))
+        setCurrentTime(restoredDurationReliable ? Math.max(0, restoredPlayback.nextCurrentTime) : 0)
+        recoveryAttempt.current = 0
+        setPlaybackState(restoredDurationReliable ? 'ready' : 'limited')
         onVideoLoaded(snapshot.video)
       } catch (cause) {
-        if (active && snapshotGeneration === generation.current) setError(cause instanceof Error && cause.message ? cause.message : '播放器加载失败')
+        if (active && snapshotGeneration === generation.current) {
+          setPlaybackState('error')
+          setError(cause instanceof Error && cause.message ? cause.message : '播放器加载失败')
+        }
       } finally {
         if (active && snapshotGeneration === generation.current) {
           finishMediaReplacement(snapshotGeneration)
@@ -459,7 +549,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       // A retired action cannot write into another action/media's workspace.
       if (!isCurrent()) return
       const message = cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : '播放器操作失败'
+      setPlaybackState('error')
       setError(message)
+      if (playingRef.current) void recoverPlayback(true, message)
     }
   }
 
@@ -679,7 +771,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
               {loading ? '加载中…' : '加载视频'}
             </button>
           </form>
-          {error && <p className="video-error" role="alert">{error}</p>}
+          {error && <p className="video-error" role="alert">{error}{playbackState === 'error' && playback.current && <button type="button" className="player-button" onClick={() => { recoveryAttempt.current = 0; void recoverPlayback(false) }}>重试播放</button>}</p>}
           {video ? (
             <section className="current-video" aria-label="当前视频">
               <div className="video-metadata">
@@ -705,6 +797,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                   }}
                 />
                 <div className="player-time">
+                  <span>播放状态：{playbackStateLabels[playbackState]}</span>
                   <span>当前时间：{formatTime(currentTime)}</span>
                   <span>总时长：{durationReliable ? formatTime(duration) : '不可用'}</span>
                 </div>
@@ -714,11 +807,11 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                     <input
                       type="range"
                       min="0"
-                      max={duration}
+                      max={durationReliable ? duration : 0}
                       step="1"
                       value={Math.min(currentTime, duration)}
                       aria-label="播放进度"
-                      disabled={replacingMedia || !durationReliable}
+                      disabled={replacingMedia || !durationReliable || playbackState === 'limited'}
                       onChange={(event) => { void seekTo(Number(event.target.value)) }}
                     />
                     {durationReliable && timelineHighlights.map((highlight, index) => {

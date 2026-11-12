@@ -117,6 +117,8 @@ export interface WorkspacePersistenceBoundary {
   clearData?(): Promise<void>
 }
 
+export type PlayerPlaybackState = 'idle' | 'loading' | 'ready' | 'playing' | 'paused' | 'seeking' | 'ended' | 'error' | 'limited' | 'buffering'
+
 export interface PlayerBoundary {
   readonly name: string
   /** Bound videos receive the platform's Electron partition; public videos omit it. */
@@ -130,6 +132,8 @@ export interface PlayerBoundary {
   close?(): Promise<void>
   /** 播放器从实际媒体/iframe 收到当前位置事件时通知工作区。 */
   onTimeUpdate?(listener: (seconds: number) => void): () => void
+  /** 将底层事件映射为统一的用户可见播放状态。 */
+  onStateChange?(listener: (state: PlayerPlaybackState) => void): () => void
   /** 受控平台播放器收到明确的认证失效信号时通知工作区提示重新登录。 */
   onAuthenticationExpired?(listener: (platform: SupportedPlatform) => void): () => void
   /** 播放器底层报告不可恢复错误时通知工作区显示公开错误。 */

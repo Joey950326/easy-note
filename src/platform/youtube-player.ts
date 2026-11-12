@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
 
 interface YouTubeIframeLike {
   src: string
@@ -39,6 +39,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private readonly eventTarget?: YouTubeMessageTarget
   private readonly timer: YouTubeTimer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly stateListeners = new Set<(state: PlayerPlaybackState) => void>()
   private readonly errorListeners = new Set<(error: Error) => void>()
   private readonly handleMessage = (event: MessageEvent) => this.readPlayerInfo(event)
   private readonly handleIframeError = () => this.reportError()
@@ -60,6 +61,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    this.emitState('loading')
     if (sessionContext) throw new Error('绑定 YouTube 视频不能使用默认 iframe，请使用 Electron 平台会话播放器')
     if (video.platform !== 'YouTube' || !video.platformVideoId) throw new Error('YouTube 视频信息不完整，无法播放')
     this.attachListeners()
@@ -72,19 +74,23 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.element.load?.()
     this.subscribeToPlayer()
     this.pollingHandle = this.timer.setInterval(() => this.requestPlaybackInfo(), YouTubePublicPlayer.pollingIntervalMs)
+    this.emitState('ready')
   }
 
   play(): Promise<void> {
     this.command('playVideo')
+    this.emitState('playing')
     return Promise.resolve()
   }
 
   pause(): Promise<void> {
     this.command('pauseVideo')
+    this.emitState('paused')
     return Promise.resolve()
   }
 
   seek(seconds: number): Promise<void> {
+    this.emitState('seeking')
     this.playbackTime = Math.min(Math.max(0, seconds), this.loadedDuration || Number.POSITIVE_INFINITY)
     this.command('seekTo', [this.playbackTime, true])
     return Promise.resolve()
@@ -96,6 +102,11 @@ export class YouTubePublicPlayer implements PlayerBoundary {
 
   duration(): Promise<number> {
     return Promise.resolve(this.loadedDuration)
+  }
+
+  onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
+    this.stateListeners.add(listener)
+    return () => this.stateListeners.delete(listener)
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {
@@ -153,6 +164,12 @@ export class YouTubePublicPlayer implements PlayerBoundary {
       this.reportError()
       return
     }
+    if (payload.event === 'onStateChange') {
+      const state = Number((payload.info as Record<string, unknown> | undefined)?.playerState)
+      const mapped: PlayerPlaybackState | undefined = state === 0 ? 'ended' : state === 1 ? 'playing' : state === 2 ? 'paused' : state === 3 ? 'buffering' : state === 5 ? 'ready' : undefined
+      if (mapped) this.emitState(mapped)
+      return
+    }
     if (payload.event !== 'infoDelivery' || !payload.info || typeof payload.info !== 'object') return
     const info = payload.info as Record<string, unknown>
     const nextTime = typeof info.currentTime === 'number' ? info.currentTime : Number(info.currentTime)
@@ -184,7 +201,12 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.element.removeEventListener?.('error', this.handleIframeError)
   }
 
+  private emitState(state: PlayerPlaybackState): void {
+    this.stateListeners.forEach((listener) => listener(state))
+  }
+
   private reportError(): void {
+    this.emitState('error')
     const error = new Error('YouTube 视频加载失败，请检查视频是否可播放')
     this.errorListeners.forEach((listener) => listener(error))
   }
