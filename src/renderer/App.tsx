@@ -168,6 +168,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [conversationLoading, setConversationLoading] = useState(false)
   const generation = useRef(0)
   const analysisGeneration = useRef(0)
+  const conversationGeneration = useRef(0)
   const playerAction = useRef(0)
   const playingRef = useRef(false)
   const mediaReplacementGeneration = useRef<number | null>(null)
@@ -177,7 +178,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
   const waitingForTranscript = useRef<number | null>(null)
-  useEffect(() => () => { generation.current += 1; analysisGeneration.current += 1; playerAction.current += 1; mediaReplacementGeneration.current = generation.current; waitingForTranscript.current = null }, [])
+  useEffect(() => () => { generation.current += 1; analysisGeneration.current += 1; conversationGeneration.current += 1; playerAction.current += 1; mediaReplacementGeneration.current = generation.current; waitingForTranscript.current = null }, [])
 
   function beginMediaReplacement() {
     mediaReplacementGeneration.current = generation.current
@@ -195,6 +196,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   function clearAnalysisContent() {
     analysisRequest.current = null
+    conversationGeneration.current += 1
     setAnalysisPhase('idle')
     setAnalysisResult(null)
     setAnalysisError('')
@@ -221,6 +223,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   function invalidateAnalysis() {
     playerAction.current += 1
     analysisGeneration.current += 1
+    conversationGeneration.current += 1
     finishMediaReplacement(generation.current)
     generation.current += 1
     analysisRequest.current = null
@@ -789,24 +792,24 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setConversationError('AI 对话服务尚未配置')
       return
     }
-    const requestGeneration = generation.current
+    const requestGeneration = conversationGeneration.current
     setConversationError('')
     setConversationLoading(true)
     try {
       const answer = await services.ai.ask({ video, transcript: transcript.text, question: trimmedQuestion, history: conversation })
-      if (requestGeneration !== generation.current) return
+      if (requestGeneration !== conversationGeneration.current) return
       const nextConversation = [...conversation, { role: 'user' as const, content: trimmedQuestion }, { role: 'assistant' as const, content: answer }]
       setConversation(nextConversation)
       if (services.persistence?.saveConversation) await services.persistence.saveConversation(video, nextConversation)
       setQuestion('')
       setLastQuestion('')
     } catch (cause) {
-      if (requestGeneration !== generation.current) return
+      if (requestGeneration !== conversationGeneration.current) return
       const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
       setLastQuestion(trimmedQuestion)
       setConversationError(`对话失败：${message}`)
     } finally {
-      if (requestGeneration === generation.current) setConversationLoading(false)
+      if (requestGeneration === conversationGeneration.current) setConversationLoading(false)
     }
   }
 
