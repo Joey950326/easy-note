@@ -8,6 +8,7 @@ import { PublicVideoPlatform } from '../platform/video-platform'
 import { YouTubePublicPlatform } from '../platform/youtube'
 import { LocalStorageSubtitlePreferences } from '../application/subtitle-preferences'
 import { PublicVideoPlayer } from '../platform/video-player'
+import { BilibiliDirectMediaPlayer } from '../platform/bilibili-direct-media-player'
 import { BilibiliSessionPlayer } from '../platform/bilibili-session-player'
 import { ElectronSessionPlayer } from '../platform/electron-session-player'
 import { ElectronPlatformBrowser, WindowPlatformBrowser } from '../platform/platform-browser'
@@ -50,7 +51,7 @@ const services: ApplicationServices = {
     new YouTubePublicPlatform({ fetch: sessionFetch }),
   ),
   player: new PublicVideoPlayer(
-    undefined,
+    new BilibiliDirectMediaPlayer({ bridge: mediaBridge }),
     undefined,
     new BilibiliSessionPlayer({ bridge: mediaBridge }),
     new ElectronSessionPlayer(),
