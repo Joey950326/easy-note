@@ -138,6 +138,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
   const [duration, setDuration] = useState(0)
   const [currentTime, setCurrentTime] = useState(0)
+  const [isPlaying, setIsPlaying] = useState(false)
   const [jumpTime, setJumpTime] = useState('')
   const [error, setError] = useState('')
   const [subtitleError, setSubtitleError] = useState('')
@@ -153,6 +154,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [conversationLoading, setConversationLoading] = useState(false)
   const generation = useRef(0)
   const playerAction = useRef(0)
+  const playingRef = useRef(false)
   const mediaReplacementGeneration = useRef<number | null>(null)
   const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
@@ -161,6 +163,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   function beginMediaReplacement() {
     mediaReplacementGeneration.current = generation.current
+    playingRef.current = false
+    setIsPlaying(false)
     setReplacingMedia(true)
   }
 
@@ -466,7 +470,29 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       await services.player.seek(target)
       if (!isCurrent()) return
       await services.player.play()
-      if (isCurrent()) setJumpTime(String(target))
+      if (isCurrent()) {
+        playingRef.current = true
+        setIsPlaying(true)
+        setJumpTime(String(target))
+      }
+    })
+  }
+
+  function togglePlayback() {
+    if (mediaReplacementGeneration.current !== null) return
+    const nextPlaying = !playingRef.current
+    playingRef.current = nextPlaying
+    void runPlayerAction(async (isCurrent) => {
+      try {
+        await (nextPlaying ? services.player.play() : services.player.pause())
+      } catch (cause) {
+        if (isCurrent()) {
+          playingRef.current = !nextPlaying
+          setIsPlaying(!nextPlaying)
+        }
+        throw cause
+      }
+      if (isCurrent()) setIsPlaying(nextPlaying)
     })
   }
 
@@ -660,7 +686,20 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
               </div>
 
               <div className="controlled-player" aria-label="受控播放器">
-                <div ref={playerMountRef} className="player-video-surface" aria-label="视频播放画面" />
+                <div
+                  ref={playerMountRef}
+                  className="player-video-surface"
+                  aria-label="视频播放画面"
+                  aria-pressed={isPlaying}
+                  role="button"
+                  tabIndex={0}
+                  onClick={togglePlayback}
+                  onKeyDown={(event) => {
+                    if (event.key !== 'Enter' && event.key !== ' ') return
+                    event.preventDefault()
+                    togglePlayback()
+                  }}
+                />
                 <div className="player-time">
                   <span>当前时间：{formatTime(currentTime)}</span>
                   <span>总时长：{formatTime(duration)}</span>
@@ -678,10 +717,6 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                     onChange={(event) => { void seekTo(Number(event.target.value)) }}
                   />
                 </label>
-                <div className="player-controls">
-                  <button type="button" className="player-button" disabled={replacingMedia} onClick={() => { void runPlayerAction(() => services.player.play()) }}>播放</button>
-                  <button type="button" className="player-button" disabled={replacingMedia} onClick={() => { void runPlayerAction(() => services.player.pause()) }}>暂停</button>
-                </div>
                 <form className="jump-form" onSubmit={jumpToTime}>
                   <label>
                     跳转时间（秒）
