@@ -1,10 +1,12 @@
 import { createRoot } from 'react-dom/client'
+import { LocalStorageSubtitlePreferences } from '../../src/application/subtitle-preferences'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { AnalysisResult, ApplicationServices } from '../../src/application/ports'
 
 // Only injected offline adapters; this page never loads production services or credentials.
 let finishAnalysis: (result: AnalysisResult) => void = () => undefined
 const services: ApplicationServices = {
+  subtitlePreferences: new LocalStorageSubtitlePreferences(),
   platform: {
     name: '离线布局 fixture',
     openVideo: async (url) => ({ url, title: '离线长视频标题 — 布局与滚动检查', platform: 'fixture', duration: 3600 }),

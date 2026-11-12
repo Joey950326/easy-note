@@ -73,7 +73,7 @@ async function run() {
     if (!match) throw new Error(`Electron smoke exited ${exitCode} without a result`)
     const report = JSON.parse(match[1])
     if (!report.pass) throw new Error(`${report.error || 'native media smoke failed'}; requestAudit=${JSON.stringify(report.requestAudit || [])}; sessionAudit=${JSON.stringify(report.sessionAudit || [])}`)
-    console.log(`NATIVE_MEDIA_SMOKE_PASS: metadata=${report.metadata} progressed=${report.progressed} paused=${report.paused} seeked=${report.seeked} pauseResumed=${report.pauseResumed} unbufferedSeekResumed=${report.unbufferedSeekResumed} audioOutput=${report.audioOutput} released=${report.released} untrustedStatus=${report.untrustedStatus}`)
+    console.log(`NATIVE_MEDIA_SMOKE_PASS: metadata=${report.metadata} progressed=${report.progressed} paused=${report.paused} seeked=${report.seeked} pauseResumed=${report.pauseResumed} unbufferedSeekResumed=${report.unbufferedSeekResumed} audioOutput=${report.audioOutput} pendingSwitch=${report.pendingSwitch} nativeAborts=${report.nativeAborts} explicitPendingPause=${report.explicitPendingPause} released=${report.released} untrustedStatus=${report.untrustedStatus}`)
   } finally {
     if (child && child.exitCode === null) child.kill()
     await fsp.rm(tempDir, { recursive: true, force: true })
@@ -112,7 +112,16 @@ async function runCommand(command, args) {
 }
 
 function rendererScript() {
+  // Compile the real players, not a reimplementation of their cancellation policy.
+  const { stripTypeScriptTypes } = require('node:module')
+  const players = ['bilibili-session-player', 'video-player'].map((name) => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../src/platform/' + name + '.ts'), 'utf8')
+    return stripTypeScriptTypes(source, { mode: 'transform' })
+      .replace(/^import .* from .*;$/gm, '')
+      .replace(/export class /g, 'class ')
+  }).join('\n')
   return `
+    ${players}
     (async () => {
       const video = document.getElementById('video')
       const waitFor = (event, timeout = 10000) => new Promise((resolve, reject) => {
@@ -203,6 +212,43 @@ function rendererScript() {
         }
         if (!released) throw new Error('closed handle remained readable')
         evidence.released = true
+
+        // Start before metadata on the throttled stream: play is deterministically
+        // pending when replacement/pause reaches the real Chromium video element.
+        const pendingVideo = document.createElement('video')
+        document.body.appendChild(pendingVideo)
+        let nativeAborts = 0
+        const nativePlay = pendingVideo.play.bind(pendingVideo)
+        pendingVideo.play = () => nativePlay().catch((error) => {
+          if (error.name === 'AbortError') nativeAborts++
+          throw error
+        })
+        const nativePlayer = new BilibiliSessionPlayer({ bridge: window.easyNote.mediaBridge, document: { createElement: () => pendingVideo } })
+        const player = new PublicVideoPlayer(nativePlayer, nativePlayer, nativePlayer, nativePlayer)
+        const reference = { platform: 'Bilibili', platformVideoId: 'BVnativefixture', platformContentId: '1' }
+        const context = { platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili' }
+        for (let index = 0; index < 3; index++) {
+          await player.load(reference, context)
+          const pending = player.play()
+          // Observe rejection immediately; never leave an unhandled native request.
+          const outcome = pending.then(() => null, (error) => error)
+          await player.load({ ...reference, platformContentId: '2' }, context)
+          const error = await outcome
+          if (error) throw error
+          await player.play()
+          if (pendingVideo.paused) throw new Error('replacement video cannot play')
+        }
+        await player.load(reference, context)
+        const pausedOutcome = player.play().then(() => null, (error) => error)
+        await player.pause()
+        const pauseError = await pausedOutcome
+        if (pauseError) throw pauseError
+        if (!pendingVideo.paused) throw new Error('explicit pause did not remain paused')
+        await player.close()
+        if (nativeAborts !== 4) throw new Error('pending cancellation was not exercised: ' + nativeAborts)
+        evidence.pendingSwitch = 3
+        evidence.explicitPendingPause = true
+        evidence.nativeAborts = nativeAborts
         if (!progressed) throw new Error('play did not advance currentTime')
         report({ pass: true, ...evidence })
       } catch (error) {

@@ -105,9 +105,10 @@ function isLanguageMatch(value: string, preference: string): boolean {
 
 function chooseSubtitle(items: readonly BilibiliSubtitleItem[], languagePreference = 'zh-CN'): BilibiliSubtitleItem | null {
   const withUrl = items.filter((item) => item.subtitle_url)
+  if (languagePreference === 'platform-default') return withUrl[0] ?? null
   return withUrl.find((item) => isLanguageMatch(item.lan ?? '', languagePreference) || isLanguageMatch(item.lan_doc ?? '', languagePreference))
-    ?? withUrl.find((item) => /^(zh|cmn|中文|简体中文|繁體中文)/i.test(`${item.lan ?? ''} ${item.lan_doc ?? ''}`.trim()))
-    ?? withUrl.find((item) => /^(en|英语|英文)/i.test(`${item.lan ?? ''} ${item.lan_doc ?? ''}`.trim()))
+    ?? withUrl.find((item) => [item.lan, item.lan_doc].some((value) => /^(zh|cmn|ai-zh|中文|简体中文|繁體中文)/i.test(value ?? '')))
+    ?? withUrl.find((item) => [item.lan, item.lan_doc].some((value) => /^(en|英语|英文)/i.test(value ?? '')))
     ?? withUrl[0]
     ?? null
 }

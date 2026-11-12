@@ -100,7 +100,104 @@ async function renderHighlightWorkspace() {
   return { element, bridge, player, highlight, playedAt, services }
 }
 
+const interruption = 'The play() request was interrupted by a call to pause().'
+
+function pendingNativePlay(element: NativeVideoElement) {
+  const rejected: DOMException[] = []
+  const originalPause = element.pause.bind(element)
+  let rejectPlay: ((error: DOMException) => void) | undefined
+  vi.mocked(element.play).mockImplementationOnce(() => new Promise<void>((_resolve, reject) => { rejectPlay = reject }))
+  element.pause = vi.fn(() => {
+    originalPause()
+    if (rejectPlay) {
+      const error = new DOMException(interruption, 'AbortError')
+      rejected.push(error)
+      rejectPlay(error)
+      rejectPlay = undefined
+    }
+  })
+  return rejected
+}
+
 describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
+  it('pending play 切换视频取消旧动作，不污染新视频，切换后播放有效', async () => {
+    const { element, bridge, services } = await renderHighlightWorkspace()
+    const rejected = pendingNativePlay(element)
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    vi.mocked(bridge.open).mockResolvedValueOnce({ handle: 'handle-second', source: 'easy-note-media://handle-second', sourceKind: 'muxed' })
+    services.platform.openVideo = async (url) => ({ ...video, url, platformVideoId: 'BVsecond', title: '第二视频' })
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '第二视频' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+    expect(rejected[0]).toMatchObject({ name: 'AbortError', message: interruption })
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(bridge.close).not.toHaveBeenCalledWith('handle-second')
+  })
+
+  it('旧 play 即使一直 pending 也不阻塞替换和新视频播放', async () => {
+    const { element, services } = await renderHighlightWorkspace()
+    vi.mocked(element.play).mockImplementationOnce(() => new Promise<void>(() => {}))
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    services.platform.openVideo = async (url) => ({ ...video, url, title: '第二视频', platformVideoId: 'BVsecond' })
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '第二视频' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '播放' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('正常显式暂停取消 pending play，保持暂停且不显示错误', async () => {
+    const { element } = await renderHighlightWorkspace()
+    const rejected = pendingNativePlay(element)
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    await waitFor(() => expect(rejected).toHaveLength(1))
+    expect(element.paused).toBe(true)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it.each(['AbortError', 'NotAllowedError', 'NotSupportedError', 'NetworkError'])('当前媒体 %s 仍然可见，不能全局吞错', async (name) => {
+    const { element } = await renderHighlightWorkspace()
+    vi.mocked(element.play).mockRejectedValueOnce(new DOMException('当前媒体失败', name))
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    expect(await screen.findByRole('alert')).toBeVisible()
+  })
+
+  it('新媒体 open pending 时禁用旧媒体播放、暂停和跳转控件', async () => {
+    const { bridge } = await renderHighlightWorkspace()
+    let release!: () => void
+    vi.mocked(bridge.open).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { release = resolve })
+      return { handle: 'handle-second', source: 'easy-note-media://handle-second', sourceKind: 'muxed' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(release).toBeTypeOf('function'))
+    for (const name of ['播放', '暂停', '跳转']) expect(screen.getByRole('button', { name })).toBeDisabled()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()
+    release()
+    await waitFor(() => expect(screen.getByRole('button', { name: '播放' })).toBeEnabled())
+  })
+
+  it('旧看点 seek pending 时切换视频，迟到 seek 不得播放新视频', async () => {
+    const { element, player, highlight, services } = await renderHighlightWorkspace()
+    let finishSeek!: () => void
+    player.seek = async () => { await new Promise<void>((resolve) => { finishSeek = resolve }) }
+    fireEvent.click(highlight)
+    services.platform.openVideo = async (url) => ({ ...video, url, title: '第二视频', platformVideoId: 'BVsecond' })
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '第二视频' })
+    finishSeek()
+    await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+    expect(element.play).not.toHaveBeenCalled()
+    expect(element.paused).toBe(true)
+  })
+
   it('暂停态点击视频看点定位后开始播放，不重新打开或关闭媒体', async () => {
     const { element, bridge, highlight, playedAt } = await renderHighlightWorkspace()
     expect(element.paused).toBe(true)

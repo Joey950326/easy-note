@@ -25,6 +25,12 @@ async function run() {
         window.webContents.session.webRequest.onBeforeRequest((details, callback) => callback({ cancel: !details.url.startsWith(${JSON.stringify(origin + '/')}) }))
         try {
           await window.loadURL(${JSON.stringify(origin + '/tests/fixtures/ui-layout.html')})
+          if (process.argv.includes('--restore-subtitle-preference')) {
+            await window.webContents.executeJavaScript('(' + ${rendererRestoreChecks.toString()} + ')()')
+            console.log('UI_PREFERENCE_RESTART_PASS')
+            app.quit()
+            return
+          }
           const results = []
           for (const [width, height, zoom] of [[1280, 800, 1], [1440, 900, 1], [1280, 800, 1.25], [1440, 900, 1.5]]) {
             window.setContentSize(width, height)
@@ -37,7 +43,8 @@ async function run() {
             results.push({ width, height, zoom, ...result })
           }
           console.log('UI_LAYOUT_PASS:' + JSON.stringify({ outputDir: ${JSON.stringify(outputDir)}, results }))
-          app.exit(0)
+          window.webContents.session.flushStorageData()
+          app.quit()
         } catch (error) { console.error('UI_LAYOUT_FAILED:' + error.stack); app.exit(1) }
       })
     `)
@@ -45,14 +52,16 @@ async function run() {
     const binary = path.join(electronPackage, 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
     const env = { ...process.env }
     delete env.ELECTRON_RUN_AS_NODE
-    child = spawn(binary, ['--force-device-scale-factor=1', mainPath], { env, stdio: ['ignore', 'pipe', 'pipe'] })
-    let output = ''
-    child.stdout.on('data', (data) => { output += data; process.stdout.write(data) })
-    child.stderr.on('data', (data) => process.stderr.write(data))
-    const timeout = setTimeout(() => child.kill(), 60000)
-    const [code] = await once(child, 'close')
-    clearTimeout(timeout)
-    if (code !== 0 || !output.includes('UI_LAYOUT_PASS:')) throw new Error(`UI layout check failed (${code})`)
+    for (const [args, marker] of [[[], 'UI_LAYOUT_PASS:'], [['--restore-subtitle-preference'], 'UI_PREFERENCE_RESTART_PASS']]) {
+      child = spawn(binary, ['--force-device-scale-factor=1', mainPath, ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let output = ''
+      child.stdout.on('data', (data) => { output += data; process.stdout.write(data) })
+      child.stderr.on('data', (data) => process.stderr.write(data))
+      const timeout = setTimeout(() => child.kill(), 60000)
+      const [code] = await once(child, 'close')
+      clearTimeout(timeout)
+      if (code !== 0 || !output.includes(marker)) throw new Error(`UI layout/preference check failed (${code}, ${marker})`)
+    }
   } finally {
     if (child && child.exitCode === null) child.kill()
     await server.close()
@@ -117,5 +126,44 @@ async function rendererChecks() {
   const items = [...document.querySelectorAll('.highlight-item')].map((item) => item.getBoundingClientRect())
   assert(items.every((item, index) => index === 0 || item.top > items[index - 1].bottom), 'timeline is not vertical')
   assert(!document.querySelector('.conversation-form'), 'highlights contains composer')
-  return { clientWidth: innerWidth, clientHeight: innerHeight, bodyScrollHeight: document.body.scrollHeight, subtitle, note, video: initialVideo, overlayWithinBody: true }
+  button('设置').click()
+  await waitFor(() => button('字幕偏好'))
+  button('字幕偏好').click()
+  await waitFor(() => document.querySelector('select:not(:disabled)'))
+  const select = document.querySelector('select')
+  assert(select.labels[0].textContent.includes('字幕偏好'), 'subtitle select has no accessible label')
+  assert(select.options.length === 3, 'subtitle preference choices missing')
+  select.value = 'en'
+  select.dispatchEvent(new Event('change', { bubbles: true }))
+  button('保存字幕偏好').click()
+  await waitFor(() => document.querySelector('[role="status"]')?.textContent.includes('已保存'))
+  assert(document.documentElement.scrollWidth <= innerWidth, 'settings horizontally overflow')
+  assert(surface.getBoundingClientRect().top === initialVideo.top, 'subtitle settings move video')
+  assert(surface.querySelector('video'), 'subtitle settings unmounted video')
+  return { subtitlePreferenceSaved: true, clientWidth: innerWidth, clientHeight: innerHeight, bodyScrollHeight: document.body.scrollHeight, subtitle, note, video: initialVideo, overlayWithinBody: true }
+}
+
+
+async function rendererRestoreChecks() {
+  const waitFor = async (query) => {
+    for (let index = 0; index < 100; index++) {
+      if (query()) return
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    }
+    throw new Error('subtitle preference restart check timeout')
+  }
+  const button = (name) => [...document.querySelectorAll('button')].find((element) => element.textContent === name || element.getAttribute('aria-label') === name)
+  await waitFor(() => button('登录'))
+  for (const [name, value] of [['username', 'user'], ['password', '123456']]) {
+    const input = document.querySelector('input[name="' + name + '"]')
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, value)
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+  button('登录').click()
+  await waitFor(() => button('设置'))
+  button('设置').click()
+  await waitFor(() => button('字幕偏好'))
+  button('字幕偏好').click()
+  await waitFor(() => document.querySelector('select:not(:disabled)'))
+  if (document.querySelector('select').value !== 'en') throw new Error('subtitle preference did not survive Electron process restart')
 }

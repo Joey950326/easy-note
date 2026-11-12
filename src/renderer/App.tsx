@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent } from 'react'
-import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
+import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
+import { loadSubtitlePreference } from '../application/subtitle-preferences'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '../platform/bilibili'
 import { isYouTubeVideoUrl } from '../platform/youtube'
 import './app.css'
@@ -22,7 +23,7 @@ interface LocalSession {
   readonly username: string
 }
 
-type AppPage = 'workspace' | 'browse' | 'account' | 'data'
+type AppPage = 'workspace' | 'browse' | 'account' | 'data' | 'subtitles'
 
 const supportedPlatforms: readonly SupportedPlatform[] = ['Bilibili', 'YouTube']
 type PlatformStatus = 'unbound' | 'bound' | 'expired'
@@ -151,11 +152,15 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [conversationError, setConversationError] = useState('')
   const [conversationLoading, setConversationLoading] = useState(false)
   const generation = useRef(0)
+  const playerAction = useRef(0)
+  const mediaReplacing = useRef(false)
+  const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
   const waitingForTranscript = useRef<number | null>(null)
-  useEffect(() => () => { generation.current += 1; waitingForTranscript.current = null }, [])
+  useEffect(() => () => { generation.current += 1; playerAction.current += 1; mediaReplacing.current = true; waitingForTranscript.current = null }, [])
 
   function invalidateAnalysis() {
+    playerAction.current += 1
     generation.current += 1
     analysisRequest.current = null
     waitingForTranscript.current = null
@@ -201,9 +206,12 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     return services.player.onAuthenticationExpired(() => setError('平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留'))
   }, [services.player])
 
-  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number) {
+  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
     if (loadGeneration === undefined) invalidateAnalysis()
+    mediaReplacing.current = true
+    setReplacingMedia(true)
+    const selectedPreference = preferenceRequest ?? loadSubtitlePreference(services.subtitlePreferences)
     let requestGeneration = loadGeneration ?? generation.current
     setLoading(true)
     setError('')
@@ -261,6 +269,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const loadedPlayback = await operation
       if (!loadedPlayback || requestGeneration !== generation.current) return
       const { playerDuration, nextCurrentTime } = loadedPlayback
+      mediaReplacing.current = false
+      setReplacingMedia(false)
       // Requests about the still-visible old video may have started during load.
       // Commit starts a fresh generation without losing the user's pending tab intent.
       const pendingTabIntent = waitingForTranscript.current === requestGeneration
@@ -289,8 +299,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
       let nextTranscript: TranscriptText | null = null
       try {
+        const preference = await selectedPreference
+        if (requestGeneration !== generation.current) return
         nextTranscript = services.platform.getTranscript
-          ? await services.platform.getTranscript(nextVideo, typeof navigator !== 'undefined' ? navigator.language : 'zh-CN', sessionContext)
+          ? await services.platform.getTranscript(nextVideo, preference, sessionContext)
           : null
         if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error('视频没有可用字幕')
       } catch (cause) {
@@ -314,6 +326,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     } finally {
       if (requestGeneration === generation.current) {
         waitingForTranscript.current = null
+        mediaReplacing.current = false
+        setReplacingMedia(false)
         setLoading(false)
       }
     }
@@ -351,31 +365,43 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       return
     }
     invalidateAnalysis()
+    mediaReplacing.current = true
+    setReplacingMedia(true)
+    const preferenceRequest = loadSubtitlePreference(services.subtitlePreferences)
     const requestGeneration = generation.current
     setLoading(true)
     try {
       const sessionContext = await sessionContextForUrl(services, url)
       const nextVideo = await services.platform.openVideo(url, sessionContext)
       if (requestGeneration !== generation.current) return
-      await loadVideoReference(nextVideo, sessionContext, requestGeneration)
+      await loadVideoReference(nextVideo, sessionContext, requestGeneration, preferenceRequest)
     } catch (cause) {
       if (requestGeneration !== generation.current) return
       setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
     } finally {
       if (requestGeneration === generation.current) {
         waitingForTranscript.current = null
+        mediaReplacing.current = false
+        setReplacingMedia(false)
         setLoading(false)
       }
     }
   }
 
-  async function runPlayerAction(action: () => Promise<void>) {
+  async function runPlayerAction(action: (isCurrent: () => boolean) => Promise<void>) {
+    if (mediaReplacing.current) return
+    const token = ++playerAction.current
+    const isCurrent = () => token === playerAction.current && !mediaReplacing.current
     try {
       setError('')
-      await action()
-      setCurrentTime(Math.max(0, await services.player.currentTime()))
+      await action(isCurrent)
+      if (!isCurrent()) return
+      const seconds = await services.player.currentTime()
+      if (isCurrent()) setCurrentTime(Math.max(0, seconds))
     } catch (cause) {
-      const message = cause instanceof Error && cause.message ? cause.message : '播放器操作失败'
+      // A retired action cannot write into another action/media's workspace.
+      if (!isCurrent()) return
+      const message = cause && typeof cause === 'object' && 'message' in cause && typeof cause.message === 'string' && cause.message ? cause.message : '播放器操作失败'
       setError(message)
     }
   }
@@ -387,17 +413,20 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   async function seekTo(seconds: number) {
     const target = clampTime(seconds)
-    await runPlayerAction(async () => services.player.seek(target))
-    setJumpTime(String(target))
+    await runPlayerAction(async (isCurrent) => {
+      await services.player.seek(target)
+      if (isCurrent()) setJumpTime(String(target))
+    })
   }
 
   async function seekAndPlay(seconds: number) {
     const target = clampTime(seconds)
-    await runPlayerAction(async () => {
+    await runPlayerAction(async (isCurrent) => {
       await services.player.seek(target)
+      if (!isCurrent()) return
       await services.player.play()
+      if (isCurrent()) setJumpTime(String(target))
     })
-    setJumpTime(String(target))
   }
 
   async function jumpToTime(event: FormEvent<HTMLFormElement>) {
@@ -511,7 +540,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         </div>
         <ol className="transcript-cues">
           {transcript.cues.map((cue) => <li key={`${cue.startTime}-${cue.endTime}-${cue.text}`}>
-            <button type="button" className="transcript-cue" onClick={() => { void seekTo(cue.startTime) }}>
+            <button type="button" className="transcript-cue" disabled={replacingMedia} onClick={() => { void seekTo(cue.startTime) }}>
               <span>{formatTime(cue.startTime)}</span>
               <span>{cue.text}</span>
             </button>
@@ -533,9 +562,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       {analysisResult && note && <>
         {analysisTab === 'highlights' ? <section aria-label="视频看点结果" className="analysis-result">
           <h3>视频看点</h3>
-          {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`}><button type="button" className="highlight-item" onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
+          {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`}><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
         </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
-          <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
+          <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
         </section>}
         {analysisTab === 'note' && <button type="button" className="primary-button complete-note-button" onClick={() => { void openCompleteNote() }}>查看完整内容</button>}
       </>}
@@ -603,12 +632,13 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                     step="1"
                     value={Math.min(currentTime, duration)}
                     aria-label="播放进度"
+                    disabled={replacingMedia}
                     onChange={(event) => { void seekTo(Number(event.target.value)) }}
                   />
                 </label>
                 <div className="player-controls">
-                  <button type="button" className="player-button" onClick={() => { void runPlayerAction(() => services.player.play()) }}>播放</button>
-                  <button type="button" className="player-button" onClick={() => { void runPlayerAction(() => services.player.pause()) }}>暂停</button>
+                  <button type="button" className="player-button" disabled={replacingMedia} onClick={() => { void runPlayerAction(() => services.player.play()) }}>播放</button>
+                  <button type="button" className="player-button" disabled={replacingMedia} onClick={() => { void runPlayerAction(() => services.player.pause()) }}>暂停</button>
                 </div>
                 <form className="jump-form" onSubmit={jumpToTime}>
                   <label>
@@ -622,7 +652,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                       onChange={(event) => setJumpTime(event.target.value)}
                     />
                   </label>
-                  <button type="submit" className="player-button">跳转</button>
+                  <button type="submit" className="player-button" disabled={replacingMedia}>跳转</button>
                 </form>
               </div>
             </section>
@@ -767,6 +797,56 @@ function PlatformBrowsePage({ services, onSelectedVideo }: {
   </section>
 }
 
+function SubtitlePreferencesPage({ preferences }: { readonly preferences: ApplicationServices['subtitlePreferences'] }) {
+  const [preference, setPreference] = useState<SubtitlePreference>('zh-CN')
+  const [ready, setReady] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    void loadSubtitlePreference(preferences).then((value) => {
+      if (active) { setPreference(value); setReady(true) }
+    })
+    return () => { active = false }
+  }, [preferences])
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSaving(true)
+    setFeedback('')
+    setError('')
+    try {
+      if (!preferences) throw new Error('字幕偏好存储未配置')
+      await preferences.save(preference)
+      setFeedback('字幕偏好已保存')
+    } catch {
+      setError('字幕偏好保存失败，请重试；不影响视频播放')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return <section className="settings-page" aria-label="字幕偏好设置">
+    <p className="section-kicker">应用设置</p>
+    <h2>字幕偏好</h2>
+    <p>下次加载视频生效，不会重新加载当前字幕或重新分析。</p>
+    <p>偏好保存在本机，退出账户或清除工作区时保留。</p>
+    <form className="login-form" onSubmit={(event) => { void save(event) }}>
+      <label>字幕偏好
+        <select value={preference} disabled={!ready || saving} onChange={(event) => { setPreference(event.target.value as SubtitlePreference); setFeedback('') }}>
+          <option value="zh-CN">中文</option>
+          <option value="en">English</option>
+          <option value="platform-default">跟随平台默认（首个可用字幕）</option>
+        </select>
+      </label>
+      <button type="submit" className="primary-button" disabled={!ready || saving}>保存字幕偏好</button>
+    </form>
+    {feedback && <p role="status">{feedback}</p>}
+    {error && <p role="alert">{error}</p>}
+  </section>
+}
+
 function SettingsPage({ username, services, onLogout, section, onBeforeClearData }: { readonly onBeforeClearData: () => void; readonly section: 'account' | 'data'; readonly username: string; readonly services: ApplicationServices; readonly onLogout: () => void }) {
   const browser = services.platformBrowser
   const [error, setError] = useState('')
@@ -795,7 +875,7 @@ function SettingsPage({ username, services, onLogout, section, onBeforeClearData
       <button type="button" className="logout-button settings-logout" onClick={onLogout}>退出当前账户</button></>}
       {section === 'data' && <div className="settings-danger-zone">
         <h3>本地数据</h3>
-        <p>清除后，旧工作区、视频分析结果、笔记对话和平台会话都不会恢复。</p>
+        <p>清除后，旧工作区、视频分析结果、笔记对话和平台会话都不会恢复。字幕偏好保留。</p>
         <button type="button" className="danger-button" onClick={() => { void clearLocalData() }}>清除本地数据</button>
       </div>}
     </div>
@@ -826,7 +906,7 @@ function Sidebar({ page, onPageChange, username }: {
       }}>
         <button ref={settingsButton} type="button" className={`nav-item ${page !== 'workspace' ? 'active' : ''}`} aria-label="设置" title="设置" aria-expanded={expanded} aria-controls="settings-submenu" onClick={() => setExpanded(!expanded)}><span aria-hidden="true">⚙</span></button>
         {expanded && <div id="settings-submenu" className="settings-submenu" aria-label="设置子菜单">
-          {([{ page: 'browse', label: '平台浏览' }, { page: 'account', label: '账户' }, { page: 'data', label: '本地数据' }] as const).map((item) => <button type="button" key={item.page} onClick={() => { onPageChange(item.page); setExpanded(false); settingsButton.current?.focus() }}>{item.label}</button>)}
+          {([{ page: 'browse', label: '平台浏览' }, { page: 'account', label: '账户' }, { page: 'data', label: '本地数据' }, { page: 'subtitles', label: '字幕偏好' }] as const).map((item) => <button type="button" key={item.page} onClick={() => { onPageChange(item.page); setExpanded(false); settingsButton.current?.focus() }}>{item.label}</button>)}
         </div>}
       </div>
     </nav>
@@ -891,7 +971,8 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
               invalidate()
               setSelectedVideo(video); setSelectedSessionContext(sessionContext); setPage('workspace')
             }} />}
-            {page !== 'browse' && <SettingsPage onBeforeClearData={invalidate} key={page} section={page} username={session.username} services={resolvedServices} onLogout={logout} />}
+            {page === 'subtitles' && <SubtitlePreferencesPage preferences={resolvedServices.subtitlePreferences} />}
+            {(page === 'account' || page === 'data') && <SettingsPage onBeforeClearData={invalidate} key={page} section={page} username={session.username} services={resolvedServices} onLogout={logout} />}
           </>} />
         </div>
       </div>

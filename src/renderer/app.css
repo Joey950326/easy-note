@@ -22,8 +22,8 @@ p, small, h3, li { overflow-wrap: anywhere; }
 .login-intro { margin: 0 0 28px; color: #718096; }
 .login-form { display: grid; gap: 18px; }
 .login-form label:not(.remember-option) { display: grid; gap: 7px; color: #526170; font-size: 14px; font-weight: 600; }
-.login-form input[type="text"], .login-form input[type="password"] { width: 100%; padding: 11px 12px; border: 1px solid #cbd7e3; border-radius: 8px; color: #1c2530; font: inherit; }
-.login-form input:focus, .video-url-field input:focus { outline: 2px solid #9ec5f5; outline-offset: 1px; }
+.login-form input[type="text"], .login-form input[type="password"], .login-form select { width: 100%; padding: 11px 12px; border: 1px solid #cbd7e3; border-radius: 8px; color: #1c2530; font: inherit; }
+.login-form input:focus, .login-form select:focus, .video-url-field input:focus { outline: 2px solid #9ec5f5; outline-offset: 1px; }
 .remember-option { display: flex; align-items: center; gap: 8px; color: #526170; font-size: 14px; }
 .remember-option input { width: 16px; height: 16px; }
 .login-error { margin: -4px 0 0; color: #b42318; font-size: 14px; }

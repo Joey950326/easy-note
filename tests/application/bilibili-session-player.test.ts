@@ -41,6 +41,38 @@ function mediaElementFixture() {
 }
 
 describe('Bilibili 绑定态原生视频播放器', () => {
+  it('重复 play 没有暂停/替换意图时，较早请求的 AbortError 仍拒绝', async () => {
+    const element = mediaElementFixture()
+    const player = new BilibiliSessionPlayer({ bridge: {
+      open: async () => ({ handle: 'fixture', source: 'easy-note-media://fixture', sourceKind: 'muxed' }),
+      close: async () => {},
+    }, document: { createElement: () => element } })
+    await player.load(video, sessionContext)
+    let reject!: (cause: DOMException) => void
+    vi.mocked(element.play).mockImplementationOnce(() => new Promise<void>((_resolve, fail) => { reject = fail }))
+    const first = player.play()
+    const outcome = expect(first).rejects.toMatchObject({ name: 'AbortError' })
+    await player.play()
+    reject(new DOMException('unrelated cancellation', 'AbortError'))
+    await outcome
+  })
+
+  it('暂停后旧 play 的真实格式失败不冒充成功', async () => {
+    const element = mediaElementFixture()
+    const player = new BilibiliSessionPlayer({ bridge: {
+      open: async () => ({ handle: 'fixture', source: 'easy-note-media://fixture', sourceKind: 'muxed' }),
+      close: async () => {},
+    }, document: { createElement: () => element } })
+    await player.load(video, sessionContext)
+    let reject!: (cause: DOMException) => void
+    vi.mocked(element.play).mockImplementationOnce(() => new Promise<void>((_resolve, fail) => { reject = fail }))
+    const pending = player.play()
+    const outcome = expect(pending).rejects.toMatchObject({ name: 'NotSupportedError' })
+    await player.pause()
+    reject(new DOMException('bad format', 'NotSupportedError'))
+    await outcome
+  })
+
   it('通过媒体桥加载 opaque 应用地址，并挂载原生 video 而不是详情页 WebView', async () => {
     const element = mediaElementFixture()
     const bridge: BilibiliMediaBridge = {

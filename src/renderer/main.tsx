@@ -6,6 +6,7 @@ import { ElectronCompleteNoteWindow } from '../platform/complete-note-window'
 import { BilibiliPublicPlatform } from '../platform/bilibili'
 import { PublicVideoPlatform } from '../platform/video-platform'
 import { YouTubePublicPlatform } from '../platform/youtube'
+import { LocalStorageSubtitlePreferences } from '../application/subtitle-preferences'
 import { PublicVideoPlayer } from '../platform/video-player'
 import { BilibiliSessionPlayer } from '../platform/bilibili-session-player'
 import { ElectronSessionPlayer } from '../platform/electron-session-player'
@@ -43,6 +44,7 @@ const mediaBridge = window.easyNote?.mediaBridge ?? {
 }
 
 const services: ApplicationServices = {
+  subtitlePreferences: new LocalStorageSubtitlePreferences(),
   platform: new PublicVideoPlatform(
     new BilibiliPublicPlatform({ fetch: sessionFetch }),
     new YouTubePublicPlatform({ fetch: sessionFetch }),

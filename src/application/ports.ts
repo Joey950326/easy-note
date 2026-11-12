@@ -161,7 +161,16 @@ export interface NoteExportBoundary {
   exportMarkdown(filename: string, content: string): Promise<void>
 }
 
+export type SubtitlePreference = 'zh-CN' | 'en' | 'platform-default'
+
+/** Non-sensitive, installation-local subtitle setting, independent of workspace and login. */
+export interface SubtitlePreferences {
+  load(): Promise<SubtitlePreference>
+  save(preference: SubtitlePreference): Promise<void>
+}
+
 export interface ApplicationServices {
+  subtitlePreferences?: SubtitlePreferences
   readonly platform: PlatformBoundary
   readonly player: PlayerBoundary
   readonly ai: AiServiceBoundary

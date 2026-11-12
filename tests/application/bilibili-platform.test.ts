@@ -7,6 +7,21 @@ function jsonResponse(value: unknown, ok = true): Response {
 }
 
 describe('Bilibili 公共视频平台边界', () => {
+  it.each([
+    ['ai-zh', '中文（自动生成）'],
+    ['und', '中文'],
+  ])('英文竞争时按中文显示名识别 %s/%s', async (lan, name) => {
+    const platform = new BilibiliPublicPlatform({ fetch: async (input) => {
+      if (input.includes('/x/player/v2')) return jsonResponse({ code: 0, data: { subtitle: { subtitles: [
+        { lan: 'en', lan_doc: 'English', subtitle_url: '/bfs/subtitle/en.json' },
+        { lan, lan_doc: name, subtitle_url: '/bfs/subtitle/zh.json' },
+      ] } } })
+      return jsonResponse({ body: [{ from: 0, to: 1, content: input.endsWith('/zh.json') ? '中文字幕' : 'English' }] })
+    } })
+    const video = { url: 'https://www.bilibili.com/video/BVfixture', title: 'fixture', platform: 'Bilibili', platformVideoId: 'BVfixture', platformContentId: '42' }
+    await expect(platform.getTranscript(video)).resolves.toMatchObject({ language: name, text: '中文字幕' })
+  })
+
   it('识别 BV、av 视频链接并拒绝其他平台', () => {
     expect(extractBilibiliVideoId('https://www.bilibili.com/video/BV1fixture')).toBe('BV1fixture')
     expect(extractBilibiliVideoId('https://www.bilibili.com/video/av12345')).toBe('av12345')

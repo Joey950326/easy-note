@@ -39,6 +39,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
   private readonly bridge: BilibiliMediaBridge
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
   private generation = 0
+  private playbackCancellation = 0
   private handle: string | null = null
   private mountedContainer: HTMLElement | null = null
 
@@ -56,6 +57,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     this.assertVideo(video, sessionContext)
+    ++this.playbackCancellation
     const generation = ++this.generation
     const opened = await this.bridge.open(video, sessionContext)
     // A late open owns only its returned handle, never the current video.
@@ -78,6 +80,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
   }
 
   async close(): Promise<void> {
+    ++this.playbackCancellation
     ++this.generation
     await this.releaseCurrentHandle()
   }
@@ -86,6 +89,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
     const handle = this.handle
     if (!handle) return
     this.handle = null
+    ++this.playbackCancellation
     this.element.pause()
     this.element.src = ''
     this.element.load()
@@ -94,11 +98,19 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async play(): Promise<void> {
     if (!this.handle) throw new Error('请先加载 Bilibili 视频')
-    await this.element.play()
+    const cancellation = this.playbackCancellation
+    try {
+      await this.element.play()
+    } catch (cause) {
+      // Only a superseded native play may be cancelled by our pause/replacement.
+      if (cancellation !== this.playbackCancellation && cause && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError') return
+      throw cause
+    }
   }
 
   async pause(): Promise<void> {
     if (!this.handle) throw new Error('请先加载 Bilibili 视频')
+    ++this.playbackCancellation
     this.element.pause()
   }
 

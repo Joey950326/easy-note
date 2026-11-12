@@ -152,14 +152,15 @@ function captionTracks(playerResponse: unknown): YouTubeCaptionTrack[] {
 }
 
 function chooseCaptionTrack(tracks: readonly YouTubeCaptionTrack[], languagePreference = 'zh-CN'): YouTubeCaptionTrack | null {
+  if (languagePreference === 'platform-default') return tracks[0] ?? null
   const matchesPreference = (track: YouTubeCaptionTrack) => {
     const preferred = languagePreference.toLowerCase().replace('_', '-')
     const language = track.languageCode.toLowerCase().replace('_', '-')
     return language === preferred || language.startsWith(`${preferred}-`) || preferred.startsWith(`${language}-`)
   }
   return tracks.find(matchesPreference)
-    ?? tracks.find((track) => /^zh(?:-|$)/i.test(track.languageCode))
-    ?? tracks.find((track) => /^en(?:-|$)/i.test(track.languageCode))
+    ?? tracks.find((track) => [track.languageCode, track.language].some((value) => /^(zh|cmn|ai-zh|中文|简体中文|繁體中文)/i.test(value)))
+    ?? tracks.find((track) => [track.languageCode, track.language].some((value) => /^(en|英语|英文)/i.test(value)))
     ?? tracks[0]
     ?? null
 }
