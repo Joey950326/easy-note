@@ -168,6 +168,8 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     if (this.pollingHandle) this.timer.clearInterval(this.pollingHandle)
     this.pollingHandle = null
     this.detachListeners()
+    this.element.src = ''
+    this.element.load?.()
     this.loadedDuration = 0
     this.playbackTime = 0
     this.currentVolume = 1
@@ -180,6 +182,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     container.appendChild(element)
     return () => {
       if (element.parentElement === container) container.removeChild(element)
+      void this.close()
     }
   }
 

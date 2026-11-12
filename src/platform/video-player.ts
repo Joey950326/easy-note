@@ -27,14 +27,7 @@ export class PublicVideoPlayer implements PlayerBoundary {
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     const generation = ++this.generation
-    this.activeTimeUpdateCleanup?.()
-    this.activeTimeUpdateCleanup = null
-    this.activeAuthenticationExpiredCleanup?.()
-    this.activeAuthenticationExpiredCleanup = null
-    this.activeErrorCleanup?.()
-    this.activeErrorCleanup = null
-    this.activeStateCleanup?.()
-    this.activeStateCleanup = null
+    this.detachActiveListeners()
     this.emitState('loading')
     await this.active?.close?.()
     if (generation !== this.generation) return
@@ -53,12 +46,16 @@ export class PublicVideoPlayer implements PlayerBoundary {
       })
     }
     if (this.active.onTimeUpdate && this.timeUpdateListeners.size > 0) {
+      const activeGeneration = generation
       this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
+        if (activeGeneration !== this.generation) return
         this.timeUpdateListeners.forEach((listener) => listener(seconds))
       })
     }
     if (this.active.onAuthenticationExpired && this.authenticationExpiredListeners.size > 0) {
+      const activeGeneration = generation
       this.activeAuthenticationExpiredCleanup = this.active.onAuthenticationExpired((platform) => {
+        if (activeGeneration !== this.generation) return
         this.authenticationExpiredListeners.forEach((listener) => listener(platform))
       })
     }
@@ -83,10 +80,7 @@ export class PublicVideoPlayer implements PlayerBoundary {
     ++this.generation
     const active = this.active
     this.active = null
-    this.activeErrorCleanup?.()
-    this.activeErrorCleanup = null
-    this.activeStateCleanup?.()
-    this.activeStateCleanup = null
+    this.detachActiveListeners()
     this.emitState('idle')
     await active?.close?.()
   }
@@ -115,7 +109,9 @@ export class PublicVideoPlayer implements PlayerBoundary {
   onAuthenticationExpired(listener: (platform: 'Bilibili' | 'YouTube') => void): () => void {
     this.authenticationExpiredListeners.add(listener)
     if (this.active?.onAuthenticationExpired && !this.activeAuthenticationExpiredCleanup) {
+      const activeGeneration = this.generation
       this.activeAuthenticationExpiredCleanup = this.active.onAuthenticationExpired((platform) => {
+        if (activeGeneration !== this.generation) return
         this.authenticationExpiredListeners.forEach((registered) => registered(platform))
       })
     }
@@ -149,7 +145,9 @@ export class PublicVideoPlayer implements PlayerBoundary {
   onTimeUpdate(listener: (seconds: number) => void): () => void {
     this.timeUpdateListeners.add(listener)
     if (this.active?.onTimeUpdate && !this.activeTimeUpdateCleanup) {
+      const activeGeneration = this.generation
       this.activeTimeUpdateCleanup = this.active.onTimeUpdate((seconds) => {
+        if (activeGeneration !== this.generation) return
         this.timeUpdateListeners.forEach((registered) => registered(seconds))
       })
     }
@@ -187,6 +185,17 @@ export class PublicVideoPlayer implements PlayerBoundary {
 
   private emitState(state: PlayerPlaybackState): void {
     this.stateListeners.forEach((listener) => listener(state))
+  }
+
+  private detachActiveListeners(): void {
+    this.activeTimeUpdateCleanup?.()
+    this.activeTimeUpdateCleanup = null
+    this.activeAuthenticationExpiredCleanup?.()
+    this.activeAuthenticationExpiredCleanup = null
+    this.activeErrorCleanup?.()
+    this.activeErrorCleanup = null
+    this.activeStateCleanup?.()
+    this.activeStateCleanup = null
   }
 
   private requireActive(): PlayerBoundary {

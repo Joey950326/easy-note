@@ -52,6 +52,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
     if (!documentRef) throw new Error('Bilibili 原生视频播放器需要文档环境')
     this.element = documentRef.createElement('video') as unknown as NativeVideoElement
     this.element.addEventListener('timeupdate', () => {
+      if (!this.handle) return
       const seconds = this.element.currentTime
       if (!Number.isFinite(seconds) || seconds < 0) return
       this.timeUpdateListeners.forEach((listener) => listener(seconds))

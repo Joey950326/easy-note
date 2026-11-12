@@ -64,9 +64,8 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     if (sessionContext.platform !== video.platform) throw new Error('播放器平台会话与当前视频不匹配')
     if (sessionContext.partition !== platformPartitions[sessionContext.platform]) throw new Error('会话分区无效')
     this.stopPolling()
-    this.domReady = false
+    this.releaseWebview()
     // A new view also allows switching partitions without mutating an attached guest.
-    this.webview = null
     this.video = video
     this.sessionContext = sessionContext
     this.ensureWebview()
@@ -140,12 +139,22 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   onTimeUpdate(listener: (seconds: number) => void): () => void {
     this.timeUpdateListeners.add(listener)
     this.startPolling()
-    return () => this.timeUpdateListeners.delete(listener)
+    return () => {
+      this.timeUpdateListeners.delete(listener)
+      if (this.timeUpdateListeners.size === 0) this.stopPolling()
+    }
   }
 
   onAuthenticationExpired(listener: (platform: SupportedPlatform) => void): () => void {
     this.authenticationExpiredListeners.add(listener)
     return () => this.authenticationExpiredListeners.delete(listener)
+  }
+
+  async close(): Promise<void> {
+    this.stopPolling()
+    this.releaseWebview()
+    this.video = null
+    this.sessionContext = null
   }
 
   mount(container: HTMLElement): () => void {
@@ -156,10 +165,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     container.appendChild(element)
     return () => {
       if (element.parentElement === container) container.removeChild(element)
-      if (this.webview === element) {
-        this.domReady = false
-        this.stopPolling()
-      }
+      if (this.webview === element) void this.close()
     }
   }
 
@@ -206,6 +212,18 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     if (this.pollingHandle === null) return
     this.timer.clearInterval(this.pollingHandle)
     this.pollingHandle = null
+  }
+
+  private releaseWebview(): void {
+    const element = this.webview
+    if (!element) {
+      this.domReady = false
+      return
+    }
+    this.domReady = false
+    this.stopPolling()
+    if (element.parentElement) element.parentElement.removeChild(element)
+    this.webview = null
   }
 
   private async pollTime(): Promise<void> {
