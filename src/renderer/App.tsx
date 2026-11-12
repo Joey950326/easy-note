@@ -494,11 +494,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
             if (ownsPlayer()) await services.player.close?.()
             return null
           }
-          const [playerDuration, nextCurrentTime] = await Promise.all([
-            services.player.duration(),
-            services.player.currentTime(),
-          ])
-          return { playerDuration, nextCurrentTime }
+          const playerDuration = await services.player.duration()
+          return { playerDuration }
         })
         mediaOperation.current = operation.then(() => undefined, () => undefined)
         const restoredPlayback = await operation
@@ -509,7 +506,8 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
         setDuration(Math.max(0, restoredDurationReliable ? restoredPlayback.playerDuration : (snapshot.video.duration ?? 0)))
         durationReliableRef.current = restoredDurationReliable
         setDurationReliable(restoredDurationReliable)
-        setCurrentTime(restoredDurationReliable ? Math.max(0, restoredPlayback.nextCurrentTime) : 0)
+        // Playback position is runtime state, not part of the persisted workspace.
+        setCurrentTime(0)
         recoveryAttempt.current = 0
         setPlaybackState(restoredDurationReliable ? 'ready' : 'limited')
         onVideoLoaded(snapshot.video)

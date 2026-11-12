@@ -1070,11 +1070,14 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
     expect(await screen.findByText('恢复回答')).toBeVisible()
     const loadCountBeforeRestart = loadCount
+    // Simulate a runtime position that must not become persisted restart state.
+    services.player.currentTime = async () => 37
     firstRender.unmount()
 
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
     expect(await screen.findByRole('heading', { name: '可恢复视频' })).toBeVisible()
+    expect(screen.getByText('当前时间：00:00')).toBeVisible()
     expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
     fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     expect(screen.getByText('恢复看点')).toBeVisible()
