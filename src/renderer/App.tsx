@@ -542,6 +542,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   function renderTranscript() {
     return <section className="transcript-panel" aria-label="字幕文本">
       {transcript ? <>
+        {subtitleError && <p role="alert">本次字幕刷新失败：{subtitleError}。以下为上次加载字幕。</p>}
         <div className="transcript-heading">
           <h4>字幕文本</h4>
           <span>字幕语言：{transcript.language}</span>
