@@ -450,6 +450,9 @@ async function saveWorkspace(db, video, transcript) {
   const user = await db.localUser.upsert({ where: { username: 'user' }, create: { username: 'user' }, update: {} })
   const storedVideo = await upsertVideo(db, video)
   await db.transcript.upsert({ where: { videoId: storedVideo.id }, create: { videoId: storedVideo.id, language: transcript.language, text: transcript.text, cuesJson: JSON.stringify(transcript.cues) }, update: { language: transcript.language, text: transcript.text, cuesJson: JSON.stringify(transcript.cues) } })
+  await db.videoHighlight.deleteMany({ where: { videoId: storedVideo.id } })
+  await db.videoNote.deleteMany({ where: { videoId: storedVideo.id } })
+  await db.noteConversation.deleteMany({ where: { videoId: storedVideo.id } })
   await db.workspace.upsert({ where: { userId: user.id }, create: { userId: user.id, videoId: storedVideo.id }, update: { videoId: storedVideo.id } })
 }
 

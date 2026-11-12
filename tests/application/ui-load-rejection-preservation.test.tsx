@@ -32,7 +32,10 @@ function load(url: string) { fireEvent.change(screen.getByLabelText('视频 URL'
 function ask(question: string) { fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: question } }); fireEvent.click(screen.getByRole('button', { name: '发送问题' })) }
 
 afterAll(() => schedulerTurns.restore())
-beforeEach(() => { vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Offline fixture forbids fetch') })) })
+beforeEach(() => {
+  vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('Offline fixture forbids fetch') }))
+  vi.stubGlobal('confirm', vi.fn(() => true))
+})
 afterEach(() => { schedulerTurns.release(); cleanup(); localStorage.clear(); vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 async function fixture(message = 'fixture B media network rejection') {
@@ -69,7 +72,7 @@ async function fixture(message = 'fixture B media network rejection') {
     player,
     ai: { name: 'offline-ai-fixture', analyze: async () => { calls.push('ai.analyze:A'); return resultA }, ask: async () => { calls.push('ai.ask:A'); return 'A-answer' } },
     persistence: {
-      saveWorkspace: async (video, transcript) => { calls.push(`saveWorkspace:${video.title}`); saves.push({ operation: 'workspace', video: video.title, transcript: transcript.text }); persisted = { ...(persisted?.video === video ? persisted : {}), video, transcript } },
+      saveWorkspace: async (video, transcript) => { calls.push(`saveWorkspace:${video.title}`); saves.push({ operation: 'workspace', video: video.title, transcript: transcript.text }); persisted = { video, transcript } },
       saveAnalysis: async (video, _transcript, analysisResult) => { calls.push(`saveAnalysis:${video.title}`); saves.push({ operation: 'analysis', video: video.title, note: analysisResult.note }); persisted = { video, transcript: _transcript, ...persisted, analysisResult } },
       saveConversation: async (video, conversation) => { calls.push(`saveConversation:${video.title}`); saves.push({ operation: 'conversation', video: video.title, messages: conversation.map((m) => m.content) }); if (persisted) persisted = { ...persisted, conversation } },
       clearData: async () => { calls.push('clearData'); persisted = null },
@@ -136,7 +139,8 @@ it('generation guards discard late A analysis and conversation after B player.lo
   ask('late-A-question')
   vi.spyOn(window, 'confirm').mockReturnValue(true)
   fireEvent.click(screen.getByRole('button', { name: '重新生成视频笔记' }))
-  await rejectB('fixture B media network rejection')
+  load(videoB.url)
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('fixture B media network rejection'))
   const saveCountBeforeLateResults = f.saves.length
   await act(async () => { lateAnalysis.resolve({ highlights: [], note: 'late-A-note-MUST-NOT-WRITE' }); lateAnswer.resolve('late-A-answer-MUST-NOT-WRITE'); await Promise.resolve() })
   expect(screen.queryByText('late-A-note-MUST-NOT-WRITE')).not.toBeInTheDocument()
@@ -146,17 +150,17 @@ it('generation guards discard late A analysis and conversation after B player.lo
   expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false')
 })
 
-it('same-video reload retains completed notes and conversation without closing the new handle', async () => {
+it('same-video reload clears completed notes and conversation without closing the new handle', async () => {
   const f = await fixture()
   load(videoA.url)
   await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(2))
   await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
   tab('视频笔记')
-  expect(screen.getByText('A-note')).toBeVisible()
-  expect(screen.getByText('A-answer')).toBeVisible()
+  expect(screen.queryByText('A-note')).not.toBeInTheDocument()
+  expect(screen.queryByText('A-answer')).not.toBeInTheDocument()
   expect(f.element.isConnected).toBe(true)
   expect(f.calls.filter((call) => call.startsWith('bridge.close:'))).toEqual(['bridge.close:fixture-handle-BVfixtureA-1'])
-  expect(f.persisted()?.analysisResult).toEqual(resultA)
+  expect(f.persisted()?.analysisResult).toBeUndefined()
 })
 
 it.each([false, true])('B succeeds (retry=%s): commits B and clears A content only after media load succeeds', async (retry) => {
@@ -228,8 +232,8 @@ it('same-video reload failure automatically recovers and permits a subsequent re
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(f.element.isConnected).toBe(true)
   tab('视频笔记')
-  expect(screen.getByText('A-note')).toBeVisible()
-  expect(screen.getByText('A-answer')).toBeVisible()
+  expect(screen.queryByText('A-note')).not.toBeInTheDocument()
+  expect(screen.queryByText('A-answer')).not.toBeInTheDocument()
   load(videoA.url)
   await waitFor(() => expect(f.saves).toHaveLength(5))
   expect(f.element.isConnected).toBe(true)
@@ -312,7 +316,7 @@ it('late transcript from an earlier reload cannot overwrite restored A after B r
   fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('fixture B media network rejection'))
   await act(async () => { lateTranscript.resolve({ ...transcriptA, text: 'late-transcript', cues: [{ startTime: 1, endTime: 2, text: 'late-transcript' }] }) })
-  expect(screen.getByText('A-transcript')).toBeVisible()
+  expect(screen.queryByText('A-transcript')).not.toBeInTheDocument()
   expect(screen.queryByText('late-transcript')).not.toBeInTheDocument()
   expect(f.element.isConnected).toBe(true)
   expect(f.saves).toHaveLength(3)

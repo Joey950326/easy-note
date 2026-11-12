@@ -87,17 +87,17 @@ it.each([
   ['login-required', '字幕需要登录或当前会话无权访问'],
   ['permission-denied', '当前账号无权访问字幕'],
   ['empty', '字幕正文为空'],
-] as const)('同视频刷新 %s 时保留旧字幕并显示分类；随后成功清除错误', async (kind, message) => {
+] as const)('同视频刷新 %s 时清空旧字幕并显示分类；随后成功清除错误', async (kind, message) => {
   const fixture = await workspace()
   fixture.fail(kind)
   load()
   await loaded()
   const subtitles = within(screen.getByRole('region', { name: '字幕文本' }))
-  expect(subtitles.getByRole('button', { name: /00:10上次加载的 A 字幕/ })).toBeVisible()
+  expect(subtitles.queryByRole('button', { name: /00:10上次加载的 A 字幕/ })).not.toBeInTheDocument()
   const alert = subtitles.getByRole('alert')
   expect(alert).toBeVisible()
-  expect(alert).toHaveTextContent(`本次字幕刷新失败：${message}`)
-  expect(alert).toHaveTextContent('以下为上次加载字幕')
+  expect(alert).toHaveTextContent(message)
+  expect(alert).not.toHaveTextContent('以下为上次加载字幕')
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   fixture.succeed()
   load()
@@ -110,7 +110,7 @@ it.each([
   expect(fixture.services.ai.analyze).not.toHaveBeenCalled()
 })
 
-it('再次刷新 pending 时仍保留旧字幕，不把加载状态报告成失败', async () => {
+it('再次刷新 pending 时清空旧字幕，不把加载状态报告成失败', async () => {
   const fixture = await workspace()
   fixture.fail('network')
   load()
@@ -124,7 +124,7 @@ it('再次刷新 pending 时仍保留旧字幕，不把加载状态报告成失�
   load()
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
   expect(screen.getByRole('button', { name: '加载中…' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: /00:10上次加载的 A 字幕/ })).toBeVisible()
+  expect(screen.queryByRole('button', { name: /00:10上次加载的 A 字幕/ })).not.toBeInTheDocument()
   release()
   await screen.findByRole('button', { name: /00:10本次成功的新字幕/ })
   await loaded()

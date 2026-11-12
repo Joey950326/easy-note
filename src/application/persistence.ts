@@ -94,8 +94,7 @@ export class LocalStorageWorkspacePersistence implements WorkspacePersistenceBou
   constructor(private readonly storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> = window.localStorage) {}
 
   async saveWorkspace(video: VideoReference, transcript: TranscriptText): Promise<void> {
-    const existing = await this.loadWorkspace()
-    this.storage.setItem(workspaceSnapshotKey, JSON.stringify({ ...existing, video, transcript } satisfies WorkspaceSnapshot))
+    this.storage.setItem(workspaceSnapshotKey, JSON.stringify({ video, transcript } satisfies WorkspaceSnapshot))
   }
 
   async loadWorkspace(): Promise<PersistedWorkspace | null> {

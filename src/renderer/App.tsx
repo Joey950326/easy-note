@@ -167,6 +167,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [conversationError, setConversationError] = useState('')
   const [conversationLoading, setConversationLoading] = useState(false)
   const generation = useRef(0)
+  const analysisGeneration = useRef(0)
   const playerAction = useRef(0)
   const playingRef = useRef(false)
   const mediaReplacementGeneration = useRef<number | null>(null)
@@ -176,7 +177,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
   const waitingForTranscript = useRef<number | null>(null)
-  useEffect(() => () => { generation.current += 1; playerAction.current += 1; mediaReplacementGeneration.current = generation.current; waitingForTranscript.current = null }, [])
+  useEffect(() => () => { generation.current += 1; analysisGeneration.current += 1; playerAction.current += 1; mediaReplacementGeneration.current = generation.current; waitingForTranscript.current = null }, [])
 
   function beginMediaReplacement() {
     mediaReplacementGeneration.current = generation.current
@@ -192,8 +193,34 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     setReplacingMedia(false)
   }
 
+  function clearAnalysisContent() {
+    analysisRequest.current = null
+    setAnalysisPhase('idle')
+    setAnalysisResult(null)
+    setAnalysisError('')
+    setConversation([])
+    setQuestion('')
+    setLastQuestion('')
+    setConversationError('')
+    setConversationLoading(false)
+  }
+
+  function resetLoadedVideoContent() {
+    setTranscript(null)
+    setSubtitleOptions([])
+    setSubtitleSelection('')
+    setSubtitleError('')
+    clearAnalysisContent()
+  }
+
+  function confirmContentReset(message = '当前视频已有笔记，继续加载或刷新将清除当前字幕、视频看点和视频笔记。是否继续？'): boolean {
+    if (!analysisResult) return true
+    return window.confirm(message)
+  }
+
   function invalidateAnalysis() {
     playerAction.current += 1
+    analysisGeneration.current += 1
     finishMediaReplacement(generation.current)
     generation.current += 1
     analysisRequest.current = null
@@ -351,11 +378,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   async function refreshSubtitle(languagePreference = subtitleSelection || transcript?.language || 'zh-CN') {
-    if (!video || !services.platform.getTranscript || subtitleRefreshing || replacingMedia) return
+    if (!video || !services.platform.getTranscript || subtitleRefreshing || replacingMedia || !confirmContentReset()) return
     const requestGeneration = generation.current
+    analysisGeneration.current += 1
     const sessionContext = playback.current?.sessionContext
     setSubtitleRefreshing(true)
     setSubtitleError('')
+    setTranscript(null)
+    setSubtitleOptions([])
+    setSubtitleSelection('')
+    clearAnalysisContent()
     try {
       const result = await fetchTranscript(video, languagePreference, sessionContext)
       if (requestGeneration !== generation.current) return
@@ -371,9 +403,12 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     }
   }
 
-  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>) {
+  async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>, skipResetConfirmation = false) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
-    if (loadGeneration === undefined) invalidateAnalysis()
+    if (loadGeneration === undefined) {
+      if (!skipResetConfirmation && !confirmContentReset()) return
+      invalidateAnalysis()
+    }
     beginMediaReplacement()
     const selectedPreference = preferenceRequest ?? loadSubtitlePreference(services.subtitlePreferences)
     let requestGeneration = loadGeneration ?? generation.current
@@ -382,10 +417,6 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     setError('')
     recoveryAttempt.current = 0
     const previousVideo = video
-    const sameVideo = Boolean(previousVideo
-      && previousVideo.platform === nextVideo.platform
-      && previousVideo.platformContentId === nextVideo.platformContentId
-      && (previousVideo.url === nextVideo.url || (previousVideo.platformVideoId && previousVideo.platformVideoId === nextVideo.platformVideoId)))
     try {
       const platform = supportedPlatforms.includes(nextVideo.platform as SupportedPlatform) ? nextVideo.platform as SupportedPlatform : null
       const session = platform && !providedSessionContext ? await readPlatformSession(services, platform) : null
@@ -459,6 +490,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       // Commit starts a fresh generation without losing the user's pending tab intent.
       const pendingTabIntent = waitingForTranscript.current === requestGeneration
       requestGeneration = ++generation.current
+      analysisGeneration.current += 1
       waitingForTranscript.current = pendingTabIntent ? requestGeneration : null
       analysisRequest.current = null
       setAnalysisPhase('idle')
@@ -466,16 +498,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       playback.current = { video: nextVideo, sessionContext }
       failedVideoLoad.current = null
       setSubtitleError('')
-      if (!sameVideo) {
-        setTranscript(null)
-        setSubtitleOptions([])
-        setSubtitleSelection('')
-        setAnalysisResult(null)
-        setConversation([])
-        setQuestion('')
-        setLastQuestion('')
-        setConversationError('')
-      }
+      resetLoadedVideoContent()
       const nextDuration = hasReliableDuration ? playerDuration || nextVideo.duration || 0 : 0
       setPlayerRevision((revision) => revision + 1)
       setVideo(nextVideo)
@@ -615,6 +638,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setError('请输入视频 URL')
       return
     }
+    if (!confirmContentReset()) return
     invalidateAnalysis()
     beginMediaReplacement()
     const preferenceRequest = loadSubtitlePreference(services.subtitlePreferences)
@@ -624,7 +648,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const sessionContext = await sessionContextForUrl(services, url)
       const nextVideo = await services.platform.openVideo(url, sessionContext)
       if (requestGeneration !== generation.current) return
-      await loadVideoReference(nextVideo, sessionContext, requestGeneration, preferenceRequest)
+      await loadVideoReference(nextVideo, sessionContext, requestGeneration, preferenceRequest, true)
     } catch (cause) {
       if (requestGeneration !== generation.current) return
       setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
@@ -711,29 +735,33 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     })
   }
 
-  function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript, skipConfirmation = false) {
+  function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript) {
     if (analysisRequest.current) return analysisRequest.current
     if (!inputVideo || !inputTranscript) return
     const currentInput = inputVideo === video && inputTranscript === transcript
     if (!regenerate && currentInput && (analysisResult || analysisPhase === 'failed')) return
-    if (regenerate && analysisResult && !skipConfirmation && !window.confirm('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')) return
-    const requestGeneration = generation.current
+    if (regenerate && analysisResult && !confirmContentReset('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')) return
+    if (regenerate) {
+      analysisGeneration.current += 1
+      clearAnalysisContent()
+    }
+    const requestGeneration = analysisGeneration.current
     setAnalysisError('')
     setAnalysisPhase('analyzing')
     const request = (async () => {
       try {
         const result = await services.ai.analyze({ video: inputVideo, transcript: inputTranscript.text })
-        if (requestGeneration !== generation.current) return
+        if (requestGeneration !== analysisGeneration.current) return
         setAnalysisResult(result)
         setAnalysisPhase('complete')
         if (services.persistence?.saveAnalysis) await services.persistence.saveAnalysis(inputVideo, inputTranscript, result)
       } catch (cause) {
-        if (requestGeneration !== generation.current) return
+        if (requestGeneration !== analysisGeneration.current) return
         const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
         setAnalysisError(`分析失败：${message}`)
         setAnalysisPhase('failed')
       } finally {
-        if (requestGeneration === generation.current) analysisRequest.current = null
+        if (requestGeneration === analysisGeneration.current) analysisRequest.current = null
       }
     })()
     analysisRequest.current = request
@@ -843,7 +871,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       {analysisError && <div className="analysis-error" role="alert">{analysisError}<button type="button" className="player-button" onClick={() => { void analyzeVideo(true) }}>重试分析</button></div>}
       {analysisResult && note && <>
         {analysisTab === 'highlights' ? <section aria-label="视频看点结果" className="analysis-result">
-          <div className="analysis-result-heading"><h3>视频看点</h3><button type="button" className="player-button" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true, video, transcript, true) }}>刷新</button></div>
+          <div className="analysis-result-heading"><h3>视频看点</h3><button type="button" className="player-button" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>刷新</button></div>
           {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`}><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
         </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
           <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>

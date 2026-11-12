@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationServices, PlayerBoundary, PlatformSessionContext, VideoReference } from '../../src/application/ports'
 import { BilibiliSubtitleError } from '../../src/platform/bilibili'
 import { EasyNoteApp } from '../../src/renderer/App'
@@ -56,6 +56,7 @@ function inertPlayer(name: string): PlayerBoundary {
   }
 }
 
+beforeEach(() => { vi.stubGlobal('confirm', vi.fn(() => true)) })
 afterEach(() => {
   cleanup()
   localStorage.clear()

@@ -34,9 +34,11 @@ function createJourneyServices(): ApplicationServices {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  vi.restoreAllMocks()
 })
 
 function loginToWorkspace() {
+  if (!vi.isMockFunction(window.confirm)) vi.spyOn(window, 'confirm').mockReturnValue(true)
   fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
   fireEvent.click(screen.getByRole('button', { name: '登录' }))
@@ -632,6 +634,7 @@ describe('本地用户登录用户旅程', () => {
 
   it('视频看点顶部提供刷新按钮并重新生成看点', async () => {
     let analyzeCount = 0
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
     const services = createJourneyServices()
     services.platform.openVideo = async (url) => ({ url, title: '看点刷新测试视频', platform: 'Bilibili', duration: 120 })
     services.platform.getTranscript = async () => ({ language: '中文', text: '视频字幕内容', cues: [{ startTime: 0, endTime: 5, text: '视频字幕内容' }] })
@@ -652,8 +655,48 @@ describe('本地用户登录用户旅程', () => {
     const refresh = screen.getByRole('button', { name: '刷新' })
     expect(refresh).toBeVisible()
     fireEvent.click(refresh)
+    expect(confirm).toHaveBeenCalled()
     await waitFor(() => expect(screen.getByText('刷新后的看点 2')).toBeVisible())
     expect(analyzeCount).toBe(2)
+    confirm.mockRestore()
+  })
+
+  it('同一视频重新加载时确认并重置字幕和旧分析', async () => {
+    let transcriptCount = 0
+    let analyzeCount = 0
+    const services = createJourneyServices()
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
+    services.platform.openVideo = async (url) => ({ url, title: '可刷新视频', platform: 'Bilibili', duration: 120 })
+    services.platform.getTranscript = async () => {
+      transcriptCount += 1
+      return { language: '中文', text: `字幕 ${transcriptCount}`, cues: [{ startTime: 0, endTime: 5, text: `字幕 ${transcriptCount}` }] }
+    }
+    services.ai.analyze = async () => {
+      analyzeCount += 1
+      return { highlights: [{ startTime: 1, title: `旧分析 ${analyzeCount}`, description: '说明' }], note: { overview: `笔记 ${analyzeCount}`, keyPoints: [], actionItems: [], summary: '总结' } }
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    const url = 'https://fixture.test/video/reload-reset'
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: url } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '可刷新视频' })
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
+    expect(await screen.findByText('旧分析 1')).toBeVisible()
+
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: url } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(confirm).toHaveBeenCalled()
+    await screen.findByRole('button', { name: /00:00字幕 2/ })
+    expect(screen.queryByText('旧分析 1')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
+    expect(await screen.findByText('旧分析 2')).toBeVisible()
+    expect(analyzeCount).toBe(2)
+    confirm.mockRestore()
   })
 
   it('视频笔记输入区固定在笔记内容底部', async () => {

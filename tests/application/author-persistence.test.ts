@@ -57,6 +57,10 @@ class PersistenceFixturePrismaClient {
     },
   }
 
+  readonly videoHighlight = { deleteMany: async () => undefined }
+  readonly videoNote = { deleteMany: async () => undefined }
+  readonly noteConversation = { deleteMany: async () => undefined }
+
   async $connect() {}
   async $executeRawUnsafe() {}
   async $queryRawUnsafe() { return [] }

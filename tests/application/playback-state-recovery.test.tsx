@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices, PlayerPlaybackState } from '../../src/application/ports'
 
@@ -41,7 +41,8 @@ function login() {
   fireEvent.click(screen.getByRole('button', { name: '登录' }))
 }
 
-afterEach(() => { cleanup(); localStorage.clear() })
+beforeEach(() => { vi.stubGlobal('confirm', vi.fn(() => true)) })
+afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
 
 describe('统一播放状态与失败恢复 seam', () => {
   it('初始视频播放器加载失败后只自动恢复一次并进入工作区', async () => {
