@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, SupportedPlatform, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, SupportedPlatform, VideoReference } from '../application/ports'
 
 interface SessionWebviewLike extends HTMLElement {
   src: string
@@ -33,6 +33,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   private readonly document?: Pick<Document, 'createElement'>
   private readonly timer: SessionTimer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly stateListeners = new Set<(state: PlayerPlaybackState) => void>()
   private readonly authenticationExpiredListeners = new Set<(platform: SupportedPlatform) => void>()
   private readonly removeSessionExpiredListener: (() => void) | null
   private webview: SessionWebviewLike | null = null
@@ -56,6 +57,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    this.emitState('loading')
     if (!sessionContext) throw new Error('绑定平台视频需要 Electron 会话播放器，未提供平台会话上下文')
     if (sessionContext.platform !== video.platform) throw new Error('播放器平台会话与当前视频不匹配')
     if (sessionContext.partition !== platformPartitions[sessionContext.platform]) throw new Error('会话分区无效')
@@ -67,17 +69,21 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     this.sessionContext = sessionContext
     this.ensureWebview()
     this.configureWebview()
+    this.emitState('ready')
   }
 
   async play(): Promise<void> {
     await this.evaluate("document.querySelector('video')?.play()")
+    this.emitState('playing')
   }
 
   async pause(): Promise<void> {
     await this.evaluate("document.querySelector('video')?.pause()")
+    this.emitState('paused')
   }
 
   async seek(seconds: number): Promise<void> {
+    this.emitState('seeking')
     const target = Math.max(0, seconds)
     await this.evaluate(`(() => { const video = document.querySelector('video'); if (video) video.currentTime = ${JSON.stringify(target)} })()`)
   }
@@ -93,6 +99,11 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     if (!this.canEvaluate()) return metadataDuration
     const value = await this.evaluate("document.querySelector('video')?.duration || 0")
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : metadataDuration
+  }
+
+  onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
+    this.stateListeners.add(listener)
+    return () => this.stateListeners.delete(listener)
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {
@@ -119,6 +130,10 @@ export class ElectronSessionPlayer implements PlayerBoundary {
         this.stopPolling()
       }
     }
+  }
+
+  private emitState(state: PlayerPlaybackState): void {
+    this.stateListeners.forEach((listener) => listener(state))
   }
 
   private ensureWebview(): void {

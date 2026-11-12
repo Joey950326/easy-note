@@ -1,0 +1,98 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
+import { EasyNoteApp } from '../../src/renderer/App'
+import type { ApplicationServices, PlayerPlaybackState } from '../../src/application/ports'
+
+function fixturePlayer() {
+  const states = new Set<(state: PlayerPlaybackState) => void>()
+  const errors = new Set<(error: Error) => void>()
+  let loads = 0
+  let failRecovery = false
+  const player = {
+    name: '可控播放边界',
+    load: async () => {
+      loads += 1
+      if (failRecovery && loads > 1) throw new Error('媒体恢复失败')
+    },
+    play: async () => undefined,
+    pause: async () => undefined,
+    seek: async () => undefined,
+    currentTime: async () => 12,
+    duration: async () => 120,
+    onStateChange: (listener: (state: PlayerPlaybackState) => void) => { states.add(listener); return () => states.delete(listener) },
+    onError: (listener: (error: Error) => void) => { errors.add(listener); return () => errors.delete(listener) },
+    emitState: (state: PlayerPlaybackState) => states.forEach((listener) => listener(state)),
+    emitError: (error: Error) => errors.forEach((listener) => listener(error)),
+    setFailRecovery: (value: boolean) => { failRecovery = value },
+    loads: () => loads,
+  }
+  return player
+}
+
+function login() {
+  fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+  fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+  fireEvent.click(screen.getByRole('button', { name: '登录' }))
+}
+
+afterEach(() => { cleanup(); localStorage.clear() })
+
+describe('统一播放状态与失败恢复 seam', () => {
+  it('映射可控播放器状态并在播放失败后只自动恢复一次', async () => {
+    const player = fixturePlayer()
+    const services: ApplicationServices = {
+      platform: {
+        name: '状态测试平台',
+        openVideo: async (url) => ({ url, title: '状态测试视频', platform: 'Bilibili', duration: 120 }),
+        getTranscript: async () => ({ language: '中文', text: '保留字幕', cues: [{ startTime: 0, endTime: 3, text: '保留字幕' }] }),
+      },
+      player,
+      ai: { name: '测试 AI', analyze: async () => ({ highlights: [], note: '保留笔记' }) },
+    }
+
+    render(<EasyNoteApp services={services} />)
+    login()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/state' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '状态测试视频' })
+    expect(screen.getByText('播放状态：ready')).toBeVisible()
+
+    player.emitState('playing')
+    await waitFor(() => expect(screen.getByText('播放状态：playing')).toBeVisible())
+    player.emitError(new Error('短暂媒体错误'))
+    await waitFor(() => expect(player.loads()).toBe(2))
+    expect(screen.getByText('播放状态：paused')).toBeVisible()
+    expect(screen.queryByText('短暂媒体错误')).not.toBeInTheDocument()
+
+    player.setFailRecovery(true)
+    player.emitState('playing')
+    await waitFor(() => expect(screen.getByText('播放状态：playing')).toBeVisible())
+    player.emitError(new Error('第二次媒体错误'))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('第二次媒体错误'))
+    expect(player.loads()).toBe(2)
+    fireEvent.click(screen.getByRole('button', { name: '重试播放' }))
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('媒体恢复失败'))
+    expect(player.loads()).toBe(3)
+    expect(screen.getByText('保留字幕')).toBeVisible()
+  })
+
+  it('时间或时长不可用时进入 limited，进度条不执行 seek', async () => {
+    const player = fixturePlayer()
+    player.duration = async () => 0
+    let seeks = 0
+    player.seek = async () => { seeks += 1 }
+    const services: ApplicationServices = {
+      platform: { name: '受限测试平台', openVideo: async (url) => ({ url, title: '受限视频', platform: 'Bilibili' }) },
+      player,
+      ai: { name: '测试 AI', analyze: async () => ({ highlights: [], note: '无时长笔记' }) },
+    }
+    render(<EasyNoteApp services={services} />)
+    login()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/limited' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByRole('heading', { name: '受限视频' })
+    expect(screen.getByText('播放状态：limited')).toBeVisible()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()
+    expect(seeks).toBe(0)
+  })
+})

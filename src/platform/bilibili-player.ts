@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
 
 type BilibiliFetch = (input: string, init?: RequestInit) => Promise<Response>
 
@@ -17,8 +17,8 @@ interface MediaElementLike {
   load(): void
   play(): Promise<void>
   pause(): void
-  addEventListener?(type: 'timeupdate', listener: (event: Event) => void): void
-  removeEventListener?(type: 'timeupdate', listener: (event: Event) => void): void
+  addEventListener?(type: string, listener: (event: Event) => void): void
+  removeEventListener?(type: string, listener: (event: Event) => void): void
 }
 
 export interface BilibiliPlayerOptions {
@@ -34,6 +34,13 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
   private readonly fetcher: BilibiliFetch
   private readonly apiBaseUrl: string
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly stateListeners = new Set<(state: PlayerPlaybackState) => void>()
+  private readonly errorListeners = new Set<(error: Error) => void>()
+  private readonly handleState = (state: PlayerPlaybackState) => () => this.stateListeners.forEach((listener) => listener(state))
+  private readonly handleError = () => {
+    this.stateListeners.forEach((listener) => listener('error'))
+    this.errorListeners.forEach((listener) => listener(new Error('Bilibili 视频播放失败，请检查视频是否可播放')))
+  }
   private readonly handleTimeUpdate = () => {
     const seconds = Number(this.element.currentTime)
     if (!Number.isFinite(seconds) || seconds < 0) return
@@ -45,9 +52,17 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
     this.fetcher = options.fetch ?? globalThis.fetch.bind(globalThis)
     this.apiBaseUrl = (options.apiBaseUrl ?? 'https://api.bilibili.com').replace(/\/$/, '')
     this.element.addEventListener?.('timeupdate', this.handleTimeUpdate)
+    this.element.addEventListener?.('waiting', this.handleState('buffering'))
+    this.element.addEventListener?.('playing', this.handleState('playing'))
+    this.element.addEventListener?.('pause', this.handleState('paused'))
+    this.element.addEventListener?.('seeking', this.handleState('seeking'))
+    this.element.addEventListener?.('seeked', this.handleState('paused'))
+    this.element.addEventListener?.('ended', this.handleState('ended'))
+    this.element.addEventListener?.('error', this.handleError)
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    this.stateListeners.forEach((listener) => listener('loading'))
     if (sessionContext) throw new Error('绑定 Bilibili 视频不能使用公共播放地址，请使用 Electron 平台会话播放器')
     if (!video.platformVideoId || !video.platformContentId) throw new Error('Bilibili 视频信息不完整，无法播放')
     const idQuery = video.platformVideoId.startsWith('av')
@@ -61,18 +76,22 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
     }
     this.element.src = payload.data.durl[0].url
     this.element.load()
+    this.stateListeners.forEach((listener) => listener('ready'))
   }
 
-  play(): Promise<void> {
-    return this.element.play()
+  async play(): Promise<void> {
+    await this.element.play()
+    this.stateListeners.forEach((listener) => listener('playing'))
   }
 
   pause(): Promise<void> {
     this.element.pause()
+    this.stateListeners.forEach((listener) => listener('paused'))
     return Promise.resolve()
   }
 
   seek(seconds: number): Promise<void> {
+    this.stateListeners.forEach((listener) => listener('seeking'))
     this.element.currentTime = Math.max(0, seconds)
     return Promise.resolve()
   }
@@ -83,6 +102,16 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
 
   duration(): Promise<number> {
     return Promise.resolve(Number.isFinite(this.element.duration) ? this.element.duration : 0)
+  }
+
+  onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
+    this.stateListeners.add(listener)
+    return () => this.stateListeners.delete(listener)
+  }
+
+  onError(listener: (error: Error) => void): () => void {
+    this.errorListeners.add(listener)
+    return () => this.errorListeners.delete(listener)
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {
