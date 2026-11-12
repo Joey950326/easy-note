@@ -20,6 +20,8 @@ export type VideoJsFactory = (mediaElement: HTMLVideoElement, options: Readonly<
 export interface VideoJsDirectMediaPlayerOptions {
   readonly document?: Pick<Document, 'createElement'>
   readonly videojs?: VideoJsFactory
+  /** 仅由受控主进程媒体桥适配器开启，普通直接媒体不接受应用内 opaque 协议。 */
+  readonly allowOpaqueSource?: boolean
 }
 
 export type DirectMediaPlayerErrorKind = 'invalid-source' | 'load' | 'playback' | 'seek' | 'read'
@@ -51,6 +53,7 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
   private readonly document?: Pick<Document, 'createElement'>
   private readonly factory: VideoJsFactory
   private readonly mediaElement: HTMLVideoElement
+  private readonly allowOpaqueSource: boolean
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
   private readonly timeUpdateHandlers = new WeakMap<VideoJsPlayerLike, () => void>()
   private player: VideoJsPlayerLike | null = null
@@ -62,6 +65,7 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     if (!this.document) throw new Error('直接媒体播放器需要文档环境')
     this.mediaElement = this.document.createElement('video') as HTMLVideoElement
     this.mediaElement.setAttribute('playsinline', '')
+    this.allowOpaqueSource = options.allowOpaqueSource === true
     this.factory = options.videojs ?? createVideoJsFactory(this.document)
   }
 
@@ -210,6 +214,10 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
   private validateSource(source: string): string {
     try {
       const parsed = new URL(source)
+      if (parsed.protocol === 'easy-note-media:') {
+        if (!this.allowOpaqueSource || !/^easy-note-media:\/\/[A-Za-z0-9_-]+$/.test(source)) throw new Error('invalid opaque source')
+        return source
+      }
       if (!['http:', 'https:', 'file:', 'blob:'].includes(parsed.protocol)) throw new Error('unsupported protocol')
       return source
     } catch {

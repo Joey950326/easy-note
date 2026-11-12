@@ -102,5 +102,6 @@ describe('Video.js 直接媒体播放器边界', () => {
       message: '直接媒体加载失败',
     })
     await expect(adapter.load({ ...video, url: 'javascript:alert(1)' })).rejects.toThrow('直接媒体地址无效')
+    await expect(adapter.load({ ...video, url: 'easy-note-media://opaque-handle' })).rejects.toThrow('直接媒体地址无效')
   })
 })
