@@ -4,8 +4,10 @@ export interface NativeVideoElement {
   src: string
   currentTime: number
   readonly duration: number
-  volume: number
-  muted: boolean
+  volume?: number
+  muted?: boolean
+  playbackRate?: number
+  requestFullscreen?(): Promise<void>
   readonly paused: boolean
   load(): void
   play(): Promise<void> | void
@@ -35,6 +37,7 @@ const bilibiliPartition = 'persist:easy-note-platform-bilibili'
 /** 仅使用主进程 opaque 媒体地址的 Bilibili 原生 video 播放边界。 */
 export class BilibiliSessionPlayer implements PlayerBoundary {
   readonly name = 'Bilibili 绑定态原生视频播放器'
+  readonly capabilities = { volume: true, muted: true, playbackRate: true, fullscreen: true } as const
   readonly element: NativeVideoElement
   private readonly bridge: BilibiliMediaBridge
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
@@ -126,6 +129,39 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async duration(): Promise<number> {
     return this.handle ? this.safeTime(this.element.duration) : 0
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    if (!this.handle) throw new Error('请先加载 Bilibili 视频')
+    if (!Number.isFinite(volume)) throw new Error('音量无效')
+    this.element.volume = Math.min(1, Math.max(0, volume))
+  }
+
+  async volume(): Promise<number> { return this.handle && typeof this.element.volume === 'number' ? this.element.volume : 1 }
+
+  async setMuted(muted: boolean): Promise<void> {
+    if (!this.handle) throw new Error('请先加载 Bilibili 视频')
+    this.element.muted = Boolean(muted)
+  }
+
+  async muted(): Promise<boolean> { return this.handle && typeof this.element.muted === 'boolean' ? this.element.muted : false }
+
+  async setPlaybackRate(rate: number): Promise<void> {
+    if (!this.handle) throw new Error('请先加载 Bilibili 视频')
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('播放速度无效')
+    this.element.playbackRate = rate
+  }
+
+  async playbackRate(): Promise<number> { return this.handle && typeof this.element.playbackRate === 'number' ? this.element.playbackRate : 1 }
+
+  async enterFullscreen(): Promise<void> {
+    if (!this.element.requestFullscreen) throw new Error('当前环境不支持全屏')
+    await this.element.requestFullscreen()
+  }
+
+  async exitFullscreen(): Promise<void> {
+    if (typeof document.exitFullscreen !== 'function') throw new Error('当前环境不支持退出全屏')
+    if (document.fullscreenElement) await document.exitFullscreen()
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {

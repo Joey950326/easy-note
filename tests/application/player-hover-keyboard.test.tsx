@@ -57,6 +57,9 @@ describe('播放器悬浮和键盘交互', () => {
     const surface = screen.getByLabelText('视频播放画面')
     const controls = screen.getByLabelText('播放器控制层')
 
+    expect(screen.getByRole('slider', { name: '音量' })).toBeDisabled()
+    expect(screen.getByRole('combobox', { name: '播放速度' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '进入全屏' })).toBeDisabled()
     expect(controls).toHaveAttribute('data-visible', 'true')
     player.emitState('playing')
     await waitFor(() => expect(screen.getByText('播放状态：playing')).toBeVisible())

@@ -163,6 +163,25 @@ describe('YouTube 公共视频平台边界', () => {
     expect(await player.currentTime()).toBe(42)
   })
 
+  it('YouTube 音量、静音和倍速只通过公开 iframe 命令控制', async () => {
+    const messages: string[] = []
+    const iframe = { src: '', contentWindow: { postMessage: (message: string) => messages.push(message) } }
+    const player = new YouTubePublicPlayer({ iframe })
+    await player.load({ url: 'https://www.youtube.com/watch?v=fixture', title: 'Fixture', platform: 'YouTube', platformVideoId: 'fixture', duration: 125 })
+
+    expect(player.capabilities).toMatchObject({ volume: true, muted: true, playbackRate: true })
+    await player.setVolume(0.4)
+    await player.setMuted(true)
+    await player.setPlaybackRate(1.5)
+
+    const commands = messages.map((message) => JSON.parse(message)).filter((message) => message.event === 'command')
+    expect(commands).toEqual(expect.arrayContaining([
+      expect.objectContaining({ func: 'setVolume', args: [40] }),
+      expect.objectContaining({ func: 'mute' }),
+      expect.objectContaining({ func: 'setPlaybackRate', args: [1.5] }),
+    ]))
+  })
+
   it('YouTube iframe 错误会通知工作区且关闭时停止后台轮询', async () => {
     const listeners = new Set<(event: MessageEvent) => void>()
     const timerCallbacks = new Set<() => void>()

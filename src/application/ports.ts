@@ -119,8 +119,18 @@ export interface WorkspacePersistenceBoundary {
 
 export type PlayerPlaybackState = 'idle' | 'loading' | 'ready' | 'playing' | 'paused' | 'seeking' | 'ended' | 'error' | 'limited' | 'buffering'
 
+/** 播放器通过实际适配器能力声明控制层可用的可选操作。 */
+export interface PlayerCapabilities {
+  readonly volume?: boolean
+  readonly muted?: boolean
+  readonly playbackRate?: boolean
+  readonly fullscreen?: boolean
+}
+
 export interface PlayerBoundary {
   readonly name: string
+  /** 仅声明底层确实能够执行的可选控制；未声明的控制必须保持受限。 */
+  readonly capabilities?: PlayerCapabilities
   /** Bound videos receive the platform's Electron partition; public videos omit it. */
   load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void>
   play(): Promise<void>
@@ -128,6 +138,14 @@ export interface PlayerBoundary {
   seek(seconds: number): Promise<void>
   currentTime(): Promise<number>
   duration(): Promise<number>
+  setVolume?(volume: number): Promise<void>
+  volume?(): Promise<number>
+  setMuted?(muted: boolean): Promise<void>
+  muted?(): Promise<boolean>
+  setPlaybackRate?(rate: number): Promise<void>
+  playbackRate?(): Promise<number>
+  enterFullscreen?(): Promise<void>
+  exitFullscreen?(): Promise<void>
   /** 释放当前媒体句柄和播放器资源；切换视频或卸载工作区时调用。 */
   close?(): Promise<void>
   /** 播放器从实际媒体/iframe 收到当前位置事件时通知工作区。 */

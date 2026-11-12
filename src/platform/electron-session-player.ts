@@ -30,6 +30,8 @@ export interface ElectronSessionPlayerOptions {
  */
 export class ElectronSessionPlayer implements PlayerBoundary {
   readonly name = 'Electron 平台会话播放器'
+  /** 会话页面仅通过页面公开 video API 控制媒体；WebView 全屏不作为可用能力。 */
+  readonly capabilities = { volume: true, muted: true, playbackRate: true, fullscreen: false } as const
   private readonly document?: Pick<Document, 'createElement'>
   private readonly timer: SessionTimer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
@@ -99,6 +101,35 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     if (!this.canEvaluate()) return metadataDuration
     const value = await this.evaluate("document.querySelector('video')?.duration || 0")
     return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : metadataDuration
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    if (!Number.isFinite(volume)) throw new Error('音量无效')
+    await this.evaluate(`(() => { const video = document.querySelector('video'); if (video) video.volume = ${JSON.stringify(Math.min(1, Math.max(0, volume)))} })()`)
+  }
+
+  async volume(): Promise<number> {
+    const value = await this.evaluate("document.querySelector('video')?.volume ?? 1")
+    return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 1
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    await this.evaluate(`(() => { const video = document.querySelector('video'); if (video) video.muted = ${Boolean(muted)} })()`)
+  }
+
+  async muted(): Promise<boolean> {
+    const value = await this.evaluate("document.querySelector('video')?.muted ?? false")
+    return Boolean(value)
+  }
+
+  async setPlaybackRate(rate: number): Promise<void> {
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('播放速度无效')
+    await this.evaluate(`(() => { const video = document.querySelector('video'); if (video) video.playbackRate = ${JSON.stringify(rate)} })()`)
+  }
+
+  async playbackRate(): Promise<number> {
+    const value = await this.evaluate("document.querySelector('video')?.playbackRate ?? 1")
+    return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 1
   }
 
   onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {

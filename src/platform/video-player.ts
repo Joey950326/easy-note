@@ -6,6 +6,7 @@ import { ElectronSessionPlayer } from './electron-session-player'
 /** 根据当前视频选择平台播放器，同时保持工作区唯一的受控播放器边界。 */
 export class PublicVideoPlayer implements PlayerBoundary {
   readonly name = 'Bilibili 与 YouTube 公共播放器'
+  get capabilities() { return this.active?.capabilities }
   private generation = 0
   private active: PlayerBoundary | null = null
   private activeTimeUpdateCleanup: (() => void) | null = null
@@ -102,6 +103,15 @@ export class PublicVideoPlayer implements PlayerBoundary {
     return this.active ? this.active.duration() : 0
   }
 
+  async setVolume(volume: number): Promise<void> { return this.requireActiveControl('setVolume', volume) }
+  async volume(): Promise<number> { return this.active?.volume ? this.active.volume() : 1 }
+  async setMuted(muted: boolean): Promise<void> { return this.requireActiveControl('setMuted', muted) }
+  async muted(): Promise<boolean> { return this.active?.muted ? this.active.muted() : false }
+  async setPlaybackRate(rate: number): Promise<void> { return this.requireActiveControl('setPlaybackRate', rate) }
+  async playbackRate(): Promise<number> { return this.active?.playbackRate ? this.active.playbackRate() : 1 }
+  async enterFullscreen(): Promise<void> { return this.requireActiveControl('enterFullscreen') }
+  async exitFullscreen(): Promise<void> { return this.requireActiveControl('exitFullscreen') }
+
   onAuthenticationExpired(listener: (platform: 'Bilibili' | 'YouTube') => void): () => void {
     this.authenticationExpiredListeners.add(listener)
     if (this.active?.onAuthenticationExpired && !this.activeAuthenticationExpiredCleanup) {
@@ -182,5 +192,13 @@ export class PublicVideoPlayer implements PlayerBoundary {
   private requireActive(): PlayerBoundary {
     if (!this.active) throw new Error('请先加载视频')
     return this.active
+  }
+
+  private async requireActiveControl(method: 'setVolume' | 'setMuted' | 'setPlaybackRate' | 'enterFullscreen' | 'exitFullscreen', value?: number | boolean): Promise<void> {
+    const active = this.requireActive()
+    const operation = active[method]
+    if (typeof operation !== 'function') throw new Error('当前播放器不支持该控制')
+    if (value === undefined) await (operation as () => Promise<void>).call(active)
+    else await (operation as (value: number | boolean) => Promise<void>).call(active, value)
   }
 }
