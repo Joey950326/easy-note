@@ -238,9 +238,10 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   private matchesCurrentLoad(payload: Record<string, unknown>): boolean {
-    if (payload.id !== undefined && String(payload.id) !== String(this.messageAssociation.id)) return false
-    if (payload.channel !== undefined && payload.channel !== this.messageAssociation.channel) return false
-    return true
+    return payload.id !== undefined
+      && payload.channel !== undefined
+      && String(payload.id) === String(this.messageAssociation.id)
+      && payload.channel === this.messageAssociation.channel
   }
 
   private parseMessage(data: string): Record<string, unknown> | null {

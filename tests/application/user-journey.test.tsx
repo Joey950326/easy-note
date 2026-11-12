@@ -423,7 +423,7 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '时间同步视频' })).toBeVisible()
 
-    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 37, duration: 125 } }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'infoDelivery', id: 1, channel: 'easy-note-1', info: { currentTime: 37, duration: 125 } }) } as unknown as MessageEvent))
     await waitFor(() => expect(screen.getByText('当前时间：00:37')).toBeVisible())
   })
 
@@ -454,7 +454,7 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('heading', { name: '保留数据的 YouTube 视频' })).toBeVisible()
     expect(screen.getByText('已有字幕')).toBeVisible()
 
-    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', info: 150 }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', id: 1, channel: 'easy-note-1', info: 150 }) } as unknown as MessageEvent))
     expect(await screen.findByRole('alert')).toHaveTextContent('YouTube 视频加载失败，请检查视频是否可播放')
     expect(screen.getByRole('heading', { name: '保留数据的 YouTube 视频' })).toBeVisible()
     expect(screen.getByText('已有字幕')).toBeVisible()
