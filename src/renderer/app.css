@@ -92,7 +92,6 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
 .player-time { display: flex; justify-content: space-between; color: #526170; font-size: 13px; }
 .progress-field { display: grid; gap: 7px; color: #526170; font-size: 13px; }
 .progress-field input { width: 100%; accent-color: #3178d5; }
-.player-controls { display: flex; gap: 8px; }
 .player-button { padding: 8px 14px; border: 1px solid #cbd7e3; border-radius: 8px; color: #245c9e; background: white; font: inherit; cursor: pointer; }
 .player-button:hover { background: #edf5ff; }
 .jump-form { display: flex; align-items: flex-end; gap: 8px; }

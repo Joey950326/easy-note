@@ -123,7 +123,7 @@ it.each(['fixture B media network rejection', '平台会话已过期，请重新
   // Saved A remains intact: this deliberately distinguishes UI loss from storage deletion.
   expect(f.persisted()).toMatchObject({ video: videoA, transcript: transcriptA, analysisResult: resultA, conversation: [{ role: 'user', content: 'A-question' }, { role: 'assistant', content: 'A-answer' }] })
   expect(f.saves).toHaveLength(3)
-  fireEvent.click(screen.getByRole('button', { name: '播放' }))
+  fireEvent.click(screen.getByLabelText('视频播放画面'))
   await waitFor(() => expect(f.calls.filter((call) => call === 'element.play')).toHaveLength(2))
 })
 
@@ -374,7 +374,7 @@ it('cross-mount ownership: late B after logout/login cannot replace or close cur
   expect.soft(f.calls.filter((call) => call.startsWith('bridge.close:'))).toEqual([
     'bridge.close:fixture-handle-BVfixtureA-1', 'bridge.close:fixture-handle-BVfixtureB-3',
   ])
-  fireEvent.click(screen.getByRole('button', { name: '播放' }))
+  fireEvent.click(screen.getByLabelText('视频播放画面'))
   await waitFor(() => expect(f.calls).toContain('element.play'))
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(screen.getByRole('heading', { name: videoC.title })).toBeVisible()

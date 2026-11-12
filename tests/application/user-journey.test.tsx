@@ -85,7 +85,7 @@ describe('已绑定平台 WebView 加载旅程', () => {
     expect(screen.getByText('时长：03:00')).toBeVisible()
     ready = true
     fireEvent(webview, new Event('dom-ready'))
-    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
     await waitFor(() => expect(screen.getByText('当前时间：00:17')).toBeVisible())
     expect(screen.queryByText(/The WebView must be attached/)).not.toBeInTheDocument()
   })
@@ -205,6 +205,41 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByRole('region', { name: '当前视频' })).toBeVisible()
   })
 
+  it('点击视频画面切换播放暂停，控制区域不会误触发且不显示外置按钮', async () => {
+    let currentTime = 0
+    let playCount = 0
+    let pauseCount = 0
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '一体化测试视频', platform: '测试平台' })
+    services.player.play = async () => { playCount += 1 }
+    services.player.pause = async () => { pauseCount += 1 }
+    services.player.seek = async (seconds) => { currentTime = seconds }
+    services.player.currentTime = async () => currentTime
+    services.player.duration = async () => 125
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), {
+      target: { value: 'https://fixture.test/video/unified-surface' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(screen.getByRole('heading', { name: '一体化测试视频' })).toBeVisible())
+
+    expect(screen.queryByRole('button', { name: '播放' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '暂停' })).not.toBeInTheDocument()
+    const surface = screen.getByLabelText('视频播放画面')
+    fireEvent.click(surface)
+    await waitFor(() => expect(playCount).toBe(1))
+    fireEvent.click(surface)
+    await waitFor(() => expect(pauseCount).toBe(1))
+
+    fireEvent.change(screen.getByRole('spinbutton', { name: '跳转时间（秒）' }), { target: { value: '42' } })
+    fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    await waitFor(() => expect(currentTime).toBe(42))
+    expect(playCount).toBe(1)
+    expect(pauseCount).toBe(1)
+  })
+
   it('通过受控播放器边界播放、暂停、调整进度并跳转到指定时间点', async () => {
     let currentTime = 0
     let playCount = 0
@@ -226,8 +261,8 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     await waitFor(() => expect(screen.getByRole('heading', { name: '受控测试视频' })).toBeVisible())
 
-    fireEvent.click(screen.getByRole('button', { name: '播放' }))
-    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
     expect(playCount).toBe(1)
     expect(pauseCount).toBe(1)
 
