@@ -132,6 +132,8 @@ export interface PlayerBoundary {
   onTimeUpdate?(listener: (seconds: number) => void): () => void
   /** 受控平台播放器收到明确的认证失效信号时通知工作区提示重新登录。 */
   onAuthenticationExpired?(listener: (platform: SupportedPlatform) => void): () => void
+  /** 播放器底层报告不可恢复错误时通知工作区显示公开错误。 */
+  onError?(listener: (error: Error) => void): () => void
   mount?(container: HTMLElement): () => void
 }
 

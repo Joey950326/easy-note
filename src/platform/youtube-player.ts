@@ -6,6 +6,8 @@ interface YouTubeIframeLike {
   width?: string
   height?: string
   contentWindow?: { postMessage(message: string, targetOrigin: string): void }
+  addEventListener?(type: 'error', listener: () => void): void
+  removeEventListener?(type: 'error', listener: () => void): void
   load?(): void
   parentElement?: HTMLElement | null
 }
@@ -37,7 +39,9 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private readonly eventTarget?: YouTubeMessageTarget
   private readonly timer: YouTubeTimer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly errorListeners = new Set<(error: Error) => void>()
   private readonly handleMessage = (event: MessageEvent) => this.readPlayerInfo(event)
+  private readonly handleIframeError = () => this.reportError()
   private loadedDuration = 0
   private playbackTime = 0
   private pollingHandle: YouTubeTimerHandle | null = null
@@ -52,12 +56,13 @@ export class YouTubePublicPlayer implements PlayerBoundary {
       setInterval: (callback, delay) => globalThis.setInterval(callback, delay),
       clearInterval: (handle) => globalThis.clearInterval(handle),
     }
-    this.eventTarget?.addEventListener('message', this.handleMessage)
+    this.attachListeners()
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     if (sessionContext) throw new Error('绑定 YouTube 视频不能使用默认 iframe，请使用 Electron 平台会话播放器')
     if (video.platform !== 'YouTube' || !video.platformVideoId) throw new Error('YouTube 视频信息不完整，无法播放')
+    this.attachListeners()
     this.pollingHandle && this.timer.clearInterval(this.pollingHandle)
     this.pollingHandle = null
     this.loadedDuration = Math.max(0, video.duration ?? 0)
@@ -98,6 +103,19 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     return () => this.timeUpdateListeners.delete(listener)
   }
 
+  onError(listener: (error: Error) => void): () => void {
+    this.errorListeners.add(listener)
+    return () => this.errorListeners.delete(listener)
+  }
+
+  async close(): Promise<void> {
+    if (this.pollingHandle) this.timer.clearInterval(this.pollingHandle)
+    this.pollingHandle = null
+    this.detachListeners()
+    this.loadedDuration = 0
+    this.playbackTime = 0
+  }
+
   mount(container: HTMLElement): () => void {
     const element = this.element as unknown as HTMLElement
     container.appendChild(element)
@@ -107,7 +125,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   private command(func: string, args: readonly unknown[] = []): void {
-    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), '*')
+    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube.com')
   }
 
   private subscribeToPlayer(): void {
@@ -123,14 +141,19 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   private sendListening(): void {
-    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'easy-note' }), '*')
+    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'easy-note' }), 'https://www.youtube.com')
   }
 
   private readPlayerInfo(event: MessageEvent): void {
-    if (event.source && this.element.contentWindow && event.source !== this.element.contentWindow) return
-    if (event.origin && !/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(event.origin)) return
+    if (!this.element.contentWindow || event.source !== this.element.contentWindow) return
+    if (!/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(event.origin)) return
     const payload = typeof event.data === 'string' ? this.parseMessage(event.data) : event.data
-    if (!payload || payload.event !== 'infoDelivery' || !payload.info || typeof payload.info !== 'object') return
+    if (!payload) return
+    if (payload.event === 'onError') {
+      this.reportError()
+      return
+    }
+    if (payload.event !== 'infoDelivery' || !payload.info || typeof payload.info !== 'object') return
     const info = payload.info as Record<string, unknown>
     const nextTime = typeof info.currentTime === 'number' ? info.currentTime : Number(info.currentTime)
     const nextDuration = typeof info.duration === 'number' ? info.duration : Number(info.duration)
@@ -147,6 +170,23 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     } catch {
       return null
     }
+  }
+
+  private attachListeners(): void {
+    this.eventTarget?.removeEventListener('message', this.handleMessage)
+    this.eventTarget?.addEventListener('message', this.handleMessage)
+    this.element.removeEventListener?.('error', this.handleIframeError)
+    this.element.addEventListener?.('error', this.handleIframeError)
+  }
+
+  private detachListeners(): void {
+    this.eventTarget?.removeEventListener('message', this.handleMessage)
+    this.element.removeEventListener?.('error', this.handleIframeError)
+  }
+
+  private reportError(): void {
+    const error = new Error('YouTube 视频加载失败，请检查视频是否可播放')
+    this.errorListeners.forEach((listener) => listener(error))
   }
 
   private createIframe(): YouTubeIframeLike {

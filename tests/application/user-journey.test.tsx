@@ -400,7 +400,9 @@ describe('本地用户登录用户旅程', () => {
 
   it('YouTube 实际播放时间事件会同步到工作区当前时间', async () => {
     const listeners = new Set<(event: MessageEvent) => void>()
+    const iframeWindow = { postMessage: () => undefined }
     const player = new YouTubePublicPlayer({
+      iframe: { src: '', contentWindow: iframeWindow },
       eventTarget: {
         addEventListener: (_type, listener) => { listeners.add(listener) },
         removeEventListener: (_type, listener) => { listeners.delete(listener) },
@@ -421,8 +423,41 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
     expect(await screen.findByRole('heading', { name: '时间同步视频' })).toBeVisible()
 
-    listeners.forEach((listener) => listener({ data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 37, duration: 125 } }) } as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 37, duration: 125 } }) } as unknown as MessageEvent))
     await waitFor(() => expect(screen.getByText('当前时间：00:37')).toBeVisible())
+  })
+
+  it('YouTube iframe 加载失败时显示明确错误并保留当前视频工作区', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>()
+    const iframeWindow = { postMessage: () => undefined }
+    const player = new YouTubePublicPlayer({
+      iframe: { src: '', contentWindow: iframeWindow },
+      eventTarget: {
+        addEventListener: (_type, listener) => { listeners.add(listener) },
+        removeEventListener: (_type, listener) => { listeners.delete(listener) },
+      },
+    })
+    const services: ApplicationServices = {
+      ...createJourneyServices(),
+      platform: {
+        name: 'YouTube fixture',
+        openVideo: async (url) => ({ url, title: '保留数据的 YouTube 视频', platform: 'YouTube', duration: 125, platformVideoId: 'error-fixture' }),
+        getTranscript: async () => ({ language: '中文', text: '已有字幕', cues: [{ startTime: 0, endTime: 4, text: '已有字幕' }] }),
+      },
+      player,
+    }
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.youtube.com/watch?v=error-fixture' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '保留数据的 YouTube 视频' })).toBeVisible()
+    expect(screen.getByText('已有字幕')).toBeVisible()
+
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', info: 150 }) } as unknown as MessageEvent))
+    expect(await screen.findByRole('alert')).toHaveTextContent('YouTube 视频加载失败，请检查视频是否可播放')
+    expect(screen.getByRole('heading', { name: '保留数据的 YouTube 视频' })).toBeVisible()
+    expect(screen.getByText('已有字幕')).toBeVisible()
   })
 
   it('畸形 AI 分析响应不会使工作区崩溃并显示明确的可重试错误', async () => {
