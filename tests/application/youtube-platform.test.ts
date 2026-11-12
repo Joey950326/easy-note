@@ -133,7 +133,7 @@ describe('YouTube 公共视频平台边界', () => {
     const event = {
       source: iframeWindow,
       origin: 'https://www.youtube.com',
-      data: JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42, duration: 125 } }),
+      data: JSON.stringify({ event: 'infoDelivery', id: 1, channel: 'easy-note-1', info: { currentTime: 42, duration: 125 } }),
     } as unknown as MessageEvent
     listeners.forEach((listener) => listener(event))
 
@@ -173,6 +173,9 @@ describe('YouTube 公共视频平台边界', () => {
     listeners.forEach((listener) => listener(info(oldListening, 99, 125)))
     listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onStateChange', ...oldListening, info: { playerState: 1 } }) } as unknown as MessageEvent))
     listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', ...oldListening, info: 150 }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener(info({}, 77, 125)))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onStateChange', info: { playerState: 1 } }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', info: 150 }) } as unknown as MessageEvent))
 
     expect(await player.currentTime()).toBe(0)
     expect(await player.duration()).toBe(240)
@@ -195,7 +198,7 @@ describe('YouTube 公共视频平台边界', () => {
       },
     })
     await player.load({ url: 'https://www.youtube.com/watch?v=fixture', title: 'Fixture', platform: 'YouTube', platformVideoId: 'fixture', duration: 125 })
-    const info = JSON.stringify({ event: 'infoDelivery', info: { currentTime: 42, duration: 125 } })
+    const info = JSON.stringify({ event: 'infoDelivery', id: 1, channel: 'easy-note-1', info: { currentTime: 42, duration: 125 } })
 
     listeners.forEach((listener) => listener({ source: {}, origin: 'https://www.youtube.com', data: info } as unknown as MessageEvent))
     listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://attacker.example', data: info } as unknown as MessageEvent))
@@ -242,7 +245,7 @@ describe('YouTube 公共视频平台边界', () => {
     const errors: string[] = []
     player.onError?.((error) => errors.push(error.message))
     await player.load({ url: 'https://www.youtube.com/watch?v=fixture', title: 'Fixture', platform: 'YouTube', platformVideoId: 'fixture', duration: 125 })
-    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', info: 150 }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', id: 1, channel: 'easy-note-1', info: 150 }) } as unknown as MessageEvent))
 
     expect(errors).toEqual(['YouTube 视频加载失败，请检查视频是否可播放'])
     expect(timerCallbacks.size).toBe(1)
