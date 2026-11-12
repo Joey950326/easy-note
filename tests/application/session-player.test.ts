@@ -135,6 +135,58 @@ describe('Electron 平台会话播放器边界', () => {
     }
   })
 
+  it.each([
+    ['Bilibili', 'persist:easy-note-platform-bilibili'],
+    ['YouTube', 'persist:easy-note-platform-youtube'],
+  ] as const)('%s 会话视频使用对应的 Electron platform partition，并持续提供统一控制边界', async (platform, partition) => {
+    const webview = document.createElement('div') as unknown as HTMLElement & {
+      src: string
+      partition?: string
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    const executed: string[] = []
+    webview.executeJavaScript = async (code) => {
+      executed.push(code)
+      return code.includes('duration') ? 120 : code.includes('currentTime') ? 24 : undefined
+    }
+    const player = new ElectronSessionPlayer({ document: { createElement: () => webview as unknown as HTMLElement } })
+    const sessionVideo = {
+      ...video,
+      platform,
+      url: platform === 'YouTube' ? 'https://www.youtube.com/watch?v=session' : video.url,
+    }
+
+    await player.load(sessionVideo, { platform, partition })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const unmount = player.mount(container)
+    webview.dispatchEvent(new Event('dom-ready'))
+
+    expect(webview.partition).toBe(partition)
+    expect(webview.getAttribute('partition')).toBe(partition)
+    await player.play()
+    await player.pause()
+    await player.seek(36)
+    await expect(player.currentTime()).resolves.toBe(24)
+    await expect(player.duration()).resolves.toBe(120)
+    expect(executed.some((code) => code.includes('.play()'))).toBe(true)
+    expect(executed.some((code) => code.includes('.pause()'))).toBe(true)
+    expect(executed.some((code) => code.includes('currentTime = 36'))).toBe(true)
+
+    unmount()
+    container.remove()
+  })
+
+  it.each([
+    ['Bilibili', 'persist:easy-note-platform-bilibili'],
+    ['YouTube', 'persist:easy-note-platform-youtube'],
+  ] as const)('%s 会话视频拒绝错误的 Electron platform partition', async (platform, partition) => {
+    const player = new ElectronSessionPlayer({ document })
+    const sessionVideo = { ...video, platform }
+
+    await expect(player.load(sessionVideo, { platform, partition: `${partition}-wrong` })).rejects.toThrow('会话分区无效')
+  })
+
   it('没有平台会话上下文时明确拒绝受控播放', async () => {
     const player = new ElectronSessionPlayer({ document })
 

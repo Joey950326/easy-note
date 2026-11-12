@@ -8,7 +8,6 @@ import { PublicVideoPlatform } from '../platform/video-platform'
 import { YouTubePublicPlatform } from '../platform/youtube'
 import { LocalStorageSubtitlePreferences } from '../application/subtitle-preferences'
 import { PublicVideoPlayer } from '../platform/video-player'
-import { BilibiliSessionPlayer } from '../platform/bilibili-session-player'
 import { ElectronSessionPlayer } from '../platform/electron-session-player'
 import { ElectronPlatformBrowser, WindowPlatformBrowser } from '../platform/platform-browser'
 
@@ -38,10 +37,7 @@ const sessionFetch = async (input: string, init?: RequestInit, sessionContext?: 
   return response
 }
 
-const mediaBridge = window.easyNote?.mediaBridge ?? {
-  open: async () => { throw new Error('Bilibili 媒体桥尚未配置') },
-  close: async () => undefined,
-}
+const sessionPlayer = new ElectronSessionPlayer()
 
 const services: ApplicationServices = {
   subtitlePreferences: new LocalStorageSubtitlePreferences(),
@@ -52,8 +48,8 @@ const services: ApplicationServices = {
   player: new PublicVideoPlayer(
     undefined,
     undefined,
-    new BilibiliSessionPlayer({ bridge: mediaBridge }),
-    new ElectronSessionPlayer(),
+    sessionPlayer,
+    sessionPlayer,
   ),
   ai: configuredAi,
   noteExport: window.easyNote?.noteExport,

@@ -6,6 +6,11 @@ interface SessionWebviewLike extends HTMLElement {
   executeJavaScript?(code: string): Promise<unknown>
 }
 
+const platformPartitions: Record<SupportedPlatform, string> = {
+  Bilibili: 'persist:easy-note-platform-bilibili',
+  YouTube: 'persist:easy-note-platform-youtube',
+}
+
 type SessionTimerHandle = ReturnType<typeof setInterval>
 
 interface SessionTimer {
@@ -53,6 +58,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     if (!sessionContext) throw new Error('绑定平台视频需要 Electron 会话播放器，未提供平台会话上下文')
     if (sessionContext.platform !== video.platform) throw new Error('播放器平台会话与当前视频不匹配')
+    if (sessionContext.partition !== platformPartitions[sessionContext.platform]) throw new Error('会话分区无效')
     this.stopPolling()
     this.domReady = false
     // A new view also allows switching partitions without mutating an attached guest.

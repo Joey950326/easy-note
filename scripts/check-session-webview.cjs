@@ -17,7 +17,7 @@ try {
     (async () => {
       const player = new Player();
       await player.load({ platform: 'Bilibili', title: 'Local lifecycle check', duration: 90,
-        url: 'data:text/html,<video></video>' }, { platform: 'Bilibili', partition: 'webview-lifecycle-check' });
+        url: 'data:text/html,<video></video>' }, { platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili' });
       if (await player.currentTime() !== 0 || await player.duration() !== 90) throw new Error('Pre-mount metadata unavailable');
       const container = document.getElementById('player');
       const unmount = player.mount(container);
