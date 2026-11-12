@@ -63,7 +63,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderHighlightWorkspace(persistence?: ApplicationServices['persistence']) {
+async function renderHighlightWorkspace(persistence?: ApplicationServices['persistence'], highlights = [{ startTime: 42, title: '关键看点', description: '离线说明' }]) {
   const playedAt: number[] = []
   const element = mediaElementFixture((seconds) => { playedAt.push(seconds) })
   const bridge: BilibiliMediaBridge = {
@@ -88,7 +88,7 @@ async function renderHighlightWorkspace(persistence?: ApplicationServices['persi
       selectVideo: async () => video,
     },
     player,
-    ai: { name: '离线 AI', analyze: async () => ({ highlights: [{ startTime: 42, title: '关键看点', description: '离线说明' }], note: '离线笔记' }) },
+    ai: { name: '离线 AI', analyze: async () => ({ highlights, note: '离线笔记' }) },
   }
   render(<EasyNoteApp services={services} />)
   fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
@@ -323,6 +323,23 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     expect(playedAt).toEqual([42])
     expect(bridge.open).toHaveBeenCalledTimes(1)
     expect(bridge.close).not.toHaveBeenCalled()
+  })
+
+  it('连续点击同一视频看点可重复定位并保持播放', async () => {
+    const { element, highlight, playedAt } = await renderHighlightWorkspace(undefined, [
+      { startTime: 42, title: '关键看点', description: '离线说明' },
+      { startTime: 84, title: '第二看点', description: '另一处说明' },
+    ])
+    const secondHighlight = await screen.findByRole('button', { name: /01:24第二看点/ })
+    fireEvent.click(highlight)
+    await waitFor(() => expect(element.paused).toBe(false))
+    fireEvent.click(secondHighlight)
+    await waitFor(() => expect(playedAt).toHaveLength(2))
+    expect(element.currentTime).toBe(84)
+    fireEvent.click(highlight)
+    await waitFor(() => expect(playedAt).toHaveLength(3))
+    expect(element.currentTime).toBe(42)
+    expect(element.paused).toBe(false)
   })
 
   it('连续加载新视频只释放旧句柄，设置和 tab 切换不关闭新 video', async () => {

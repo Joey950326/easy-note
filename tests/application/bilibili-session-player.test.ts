@@ -57,6 +57,21 @@ describe('Bilibili 绑定态原生视频播放器', () => {
     await outcome
   })
 
+  it('seek 替换 pending play 后，浏览器 AbortError 不应阻塞后续播放', async () => {
+    const element = mediaElementFixture()
+    const player = new BilibiliSessionPlayer({ bridge: {
+      open: async () => ({ handle: 'fixture', source: 'easy-note-media://fixture', sourceKind: 'muxed' }),
+      close: async () => {},
+    }, document: { createElement: () => element } })
+    await player.load(video, sessionContext)
+    let reject!: (cause: DOMException) => void
+    vi.mocked(element.play).mockImplementationOnce(() => new Promise<void>((_resolve, fail) => { reject = fail }))
+    const pending = player.play()
+    await player.seek(42)
+    reject(new DOMException('seek interrupted playback', 'AbortError'))
+    await expect(pending).resolves.toBeUndefined()
+  })
+
   it('暂停后旧 play 的真实格式失败不冒充成功', async () => {
     const element = mediaElementFixture()
     const player = new BilibiliSessionPlayer({ bridge: {

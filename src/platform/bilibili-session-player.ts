@@ -121,6 +121,9 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
   async seek(seconds: number): Promise<void> {
     if (!this.handle) throw new Error('请先加载 Bilibili 视频')
     if (!Number.isFinite(seconds)) throw new Error('播放跳转时间无效')
+    // Changing currentTime can abort a pending native play request. Mark that
+    // request as superseded so its AbortError cannot poison the next play.
+    ++this.playbackCancellation
     this.element.currentTime = Math.max(0, seconds)
   }
 
