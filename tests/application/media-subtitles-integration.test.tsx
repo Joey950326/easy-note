@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationServices, PlayerBoundary, PlatformSessionContext, VideoReference } from '../../src/application/ports'
 import { BilibiliSubtitleError } from '../../src/platform/bilibili'
@@ -59,9 +59,10 @@ function inertPlayer(name: string): PlayerBoundary {
 afterEach(() => {
   cleanup()
   localStorage.clear()
+  vi.restoreAllMocks()
 })
 
-async function renderHighlightWorkspace() {
+async function renderHighlightWorkspace(persistence?: ApplicationServices['persistence']) {
   const playedAt: number[] = []
   const element = mediaElementFixture((seconds) => { playedAt.push(seconds) })
   const bridge: BilibiliMediaBridge = {
@@ -71,6 +72,7 @@ async function renderHighlightWorkspace() {
   const nativePlayer = new BilibiliSessionPlayer({ bridge, document: { createElement: () => element } })
   const player: PlayerBoundary = new PublicVideoPlayer(inertPlayer('公共 Bilibili'), inertPlayer('YouTube'), nativePlayer, inertPlayer('YouTube 会话'))
   const services: ApplicationServices = {
+    persistence,
     platform: {
       name: '离线平台',
       openVideo: async () => video,
@@ -120,6 +122,123 @@ function pendingNativePlay(element: NativeVideoElement) {
 }
 
 describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
+  it('元数据 pending 时清数据失败，保留 A 的播放暂停和 seek，丢弃迟到 B', async () => {
+    const persistence = {
+      saveWorkspace: vi.fn(async (_video: VideoReference) => undefined),
+      clearData: vi.fn(async () => { throw new Error('清除失败：数据库锁定') }),
+    }
+    const { element, bridge, services } = await renderHighlightWorkspace(persistence)
+    let finishMetadata!: (value: VideoReference) => void
+    services.platform.openVideo = vi.fn(() => new Promise<VideoReference>((resolve) => { finishMetadata = resolve }))
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(finishMetadata).toBeTypeOf('function'))
+    expect(screen.getByRole('button', { name: '播放' })).toBeDisabled()
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('清除失败：数据库锁定')
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    expect(screen.getByRole('heading', { name: video.title })).toBeVisible()
+    expect(screen.getByText('字幕语言：中文')).toBeVisible()
+    for (const name of ['播放', '暂停', '跳转']) expect(screen.getByRole('button', { name })).toBeEnabled()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '暂停' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+    fireEvent.change(screen.getByRole('spinbutton', { name: '跳转时间（秒）' }), { target: { value: '25' } })
+    fireEvent.click(screen.getByRole('button', { name: '跳转' }))
+    await waitFor(() => expect(screen.getByText('当前时间：00:25')).toBeVisible())
+    await act(async () => { finishMetadata({ ...video, title: '迟到 B', platformVideoId: 'BVsecond' }) })
+    expect(screen.queryByRole('heading', { name: '迟到 B' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '播放' })).toBeEnabled()
+    fireEvent.change(screen.getByRole('slider', { name: '播放进度' }), { target: { value: '30' } })
+    await waitFor(() => expect(element.currentTime).toBe(30))
+    expect(bridge.open).toHaveBeenCalledTimes(1)
+    expect(bridge.close).not.toHaveBeenCalled()
+    expect(persistence.saveWorkspace).toHaveBeenCalledTimes(1)
+    expect(persistence.saveWorkspace).toHaveBeenCalledWith(video, expect.objectContaining({ language: '中文' }))
+  })
+
+  it.each(['返回', '失败'] as const)('清数据失败后 C 媒体 pending，迟到 B %s 不得解锁 C', async (outcome) => {
+    const persistence = {
+      saveWorkspace: vi.fn(async (_video: VideoReference) => undefined),
+      clearData: async () => { throw new Error('清除失败') },
+    }
+    const { services, bridge, element } = await renderHighlightWorkspace(persistence)
+    let finishB!: (value: VideoReference) => void
+    let rejectB!: (cause: Error) => void
+    services.platform.openVideo = () => new Promise<VideoReference>((resolve, reject) => { finishB = resolve; rejectB = reject })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(finishB).toBeTypeOf('function'))
+    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    fireEvent.click(screen.getByRole('button', { name: '设置' }))
+    fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
+    fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('清除失败')
+    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    let finishC!: () => void
+    const videoC = { ...video, title: '新 C', platformVideoId: 'BVthird' }
+    services.platform.openVideo = async () => videoC
+    vi.mocked(bridge.open).mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => { finishC = resolve })
+      return { handle: 'handle-C', source: 'easy-note-media://handle-C', sourceKind: 'muxed' }
+    })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(finishC).toBeTypeOf('function'))
+    await act(async () => {
+      if (outcome === '返回') finishB({ ...video, title: '迟到 B', platformVideoId: 'BVsecond' })
+      else rejectB(new Error('迟到 B 失败'))
+    })
+    for (const name of ['播放', '暂停', '跳转']) expect(screen.getByRole('button', { name })).toBeDisabled()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await act(async () => { finishC() })
+    await screen.findByRole('heading', { name: '新 C' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(persistence.saveWorkspace.mock.calls.map(([savedVideo]) => savedVideo)).toEqual([video, videoC])
+    expect(bridge.close).not.toHaveBeenCalledWith('handle-C')
+  })
+
+  it.each(['清除成功', '退出登录'] as const)('元数据 pending 后%s，不保留 A 或保存迟到 B，不解锁新 mount 的 C', async (exit) => {
+    const persistence = { saveWorkspace: vi.fn(async (_video: VideoReference) => undefined), clearData: vi.fn(async () => undefined) }
+    const { services, bridge } = await renderHighlightWorkspace(persistence)
+    let finishB!: (value: VideoReference) => void
+    services.platform.openVideo = () => new Promise<VideoReference>((resolve) => { finishB = resolve })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(finishB).toBeTypeOf('function'))
+    if (exit === '清除成功') {
+      vi.spyOn(window, 'confirm').mockReturnValue(true)
+      fireEvent.click(screen.getByRole('button', { name: '设置' }))
+      fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
+      fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
+    } else fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    await screen.findByRole('heading', { name: '登录 Easy Note' })
+    fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
+    fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
+    fireEvent.click(screen.getByRole('button', { name: '登录' }))
+    expect(screen.queryByRole('heading', { name: video.title })).not.toBeInTheDocument()
+    expect(screen.queryByText('字幕语言：中文')).not.toBeInTheDocument()
+    let finishC!: (value: VideoReference) => void
+    services.platform.openVideo = () => new Promise<VideoReference>((resolve) => { finishC = resolve })
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVthird' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await waitFor(() => expect(finishC).toBeTypeOf('function'))
+    await act(async () => { finishB({ ...video, title: '迟到 B', platformVideoId: 'BVsecond' }) })
+    expect(screen.queryByRole('heading', { name: '迟到 B' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '播放' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '加载中…' })).toBeDisabled()
+    await act(async () => { finishC({ ...video, title: '新 mount C', platformVideoId: 'BVthird' }) })
+    await screen.findByRole('heading', { name: '新 mount C' })
+    await waitFor(() => expect(screen.getByRole('button', { name: '播放' })).toBeEnabled())
+    expect(bridge.open).toHaveBeenCalledTimes(2)
+    expect(persistence.saveWorkspace.mock.calls.map(([savedVideo]) => savedVideo.title)).toEqual([video.title, '新 mount C'])
+  })
+
   it('pending play 切换视频取消旧动作，不污染新视频，切换后播放有效', async () => {
     const { element, bridge, services } = await renderHighlightWorkspace()
     const rejected = pendingNativePlay(element)

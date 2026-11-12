@@ -153,14 +153,27 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [conversationLoading, setConversationLoading] = useState(false)
   const generation = useRef(0)
   const playerAction = useRef(0)
-  const mediaReplacing = useRef(false)
+  const mediaReplacementGeneration = useRef<number | null>(null)
   const [replacingMedia, setReplacingMedia] = useState(false)
   const analysisRequest = useRef<Promise<void> | null>(null)
   const waitingForTranscript = useRef<number | null>(null)
-  useEffect(() => () => { generation.current += 1; playerAction.current += 1; mediaReplacing.current = true; waitingForTranscript.current = null }, [])
+  useEffect(() => () => { generation.current += 1; playerAction.current += 1; mediaReplacementGeneration.current = generation.current; waitingForTranscript.current = null }, [])
+
+  function beginMediaReplacement() {
+    mediaReplacementGeneration.current = generation.current
+    setReplacingMedia(true)
+  }
+
+  function finishMediaReplacement(requestGeneration: number) {
+    // Cancellation/completion may release only its own selection's action lock.
+    if (mediaReplacementGeneration.current !== requestGeneration) return
+    mediaReplacementGeneration.current = null
+    setReplacingMedia(false)
+  }
 
   function invalidateAnalysis() {
     playerAction.current += 1
+    finishMediaReplacement(generation.current)
     generation.current += 1
     analysisRequest.current = null
     waitingForTranscript.current = null
@@ -209,8 +222,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
     if (loadGeneration === undefined) invalidateAnalysis()
-    mediaReplacing.current = true
-    setReplacingMedia(true)
+    beginMediaReplacement()
     const selectedPreference = preferenceRequest ?? loadSubtitlePreference(services.subtitlePreferences)
     let requestGeneration = loadGeneration ?? generation.current
     setLoading(true)
@@ -269,8 +281,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       const loadedPlayback = await operation
       if (!loadedPlayback || requestGeneration !== generation.current) return
       const { playerDuration, nextCurrentTime } = loadedPlayback
-      mediaReplacing.current = false
-      setReplacingMedia(false)
+      finishMediaReplacement(requestGeneration)
       // Requests about the still-visible old video may have started during load.
       // Commit starts a fresh generation without losing the user's pending tab intent.
       const pendingTabIntent = waitingForTranscript.current === requestGeneration
@@ -326,8 +337,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     } finally {
       if (requestGeneration === generation.current) {
         waitingForTranscript.current = null
-        mediaReplacing.current = false
-        setReplacingMedia(false)
+        finishMediaReplacement(requestGeneration)
         setLoading(false)
       }
     }
@@ -365,8 +375,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       return
     }
     invalidateAnalysis()
-    mediaReplacing.current = true
-    setReplacingMedia(true)
+    beginMediaReplacement()
     const preferenceRequest = loadSubtitlePreference(services.subtitlePreferences)
     const requestGeneration = generation.current
     setLoading(true)
@@ -381,17 +390,16 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     } finally {
       if (requestGeneration === generation.current) {
         waitingForTranscript.current = null
-        mediaReplacing.current = false
-        setReplacingMedia(false)
+        finishMediaReplacement(requestGeneration)
         setLoading(false)
       }
     }
   }
 
   async function runPlayerAction(action: (isCurrent: () => boolean) => Promise<void>) {
-    if (mediaReplacing.current) return
+    if (mediaReplacementGeneration.current !== null) return
     const token = ++playerAction.current
-    const isCurrent = () => token === playerAction.current && !mediaReplacing.current
+    const isCurrent = () => token === playerAction.current && mediaReplacementGeneration.current === null
     try {
       setError('')
       await action(isCurrent)
