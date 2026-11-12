@@ -359,10 +359,43 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setAnalysisResult(snapshot.analysisResult ?? null)
       setConversation(snapshot.conversation ?? [])
       setAnalysisPhase(snapshot.analysisResult ? 'complete' : 'idle')
-      onVideoLoaded(snapshot.video)
-      // 恢复仅展示已保存的工作区；失效资源必须由用户主动重新加载后才连接播放器。
-      setDuration(Math.max(0, snapshot.video.duration || 0))
-      setCurrentTime(0)
+      beginMediaReplacement()
+      setLoading(true)
+      setError('')
+      try {
+        const platform = supportedPlatforms.includes(snapshot.video.platform as SupportedPlatform) ? snapshot.video.platform as SupportedPlatform : null
+        const session = platform ? await readPlatformSession(services, platform) : null
+        if (!active || snapshotGeneration !== generation.current) return
+        const operation = mediaOperation.current.then(async () => {
+          if (!active || snapshotGeneration !== generation.current) return null
+          playerOwners.set(services.player, playerOwner.current)
+          await services.player.load(snapshot.video, session?.sessionContext)
+          if (!active || snapshotGeneration !== generation.current) {
+            if (ownsPlayer()) await services.player.close?.()
+            return null
+          }
+          const [playerDuration, nextCurrentTime] = await Promise.all([
+            services.player.duration(),
+            services.player.currentTime(),
+          ])
+          return { playerDuration, nextCurrentTime }
+        })
+        mediaOperation.current = operation.then(() => undefined, () => undefined)
+        const restoredPlayback = await operation
+        if (!restoredPlayback || !active || snapshotGeneration !== generation.current) return
+        playback.current = { video: snapshot.video, sessionContext: session?.sessionContext }
+        setPlayerRevision((revision) => revision + 1)
+        setDuration(Math.max(0, restoredPlayback.playerDuration || snapshot.video.duration || 0))
+        setCurrentTime(Math.max(0, restoredPlayback.nextCurrentTime))
+        onVideoLoaded(snapshot.video)
+      } catch (cause) {
+        if (active && snapshotGeneration === generation.current) setError(cause instanceof Error && cause.message ? cause.message : '播放器加载失败')
+      } finally {
+        if (active && snapshotGeneration === generation.current) {
+          finishMediaReplacement(snapshotGeneration)
+          setLoading(false)
+        }
+      }
     }).catch(() => undefined)
     return () => { active = false }
   }, [initialVideo, onVideoLoaded, selectedVideo, services.persistence, services.player])

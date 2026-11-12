@@ -940,7 +940,7 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('完整笔记窗口打开失败：保存位置不可用')
   })
 
-  it('应用重启后恢复最近工作区、分析结果和笔记对话且不连接播放器', async () => {
+  it('应用重启后恢复最近工作区、分析结果和笔记对话并重新连接播放器', async () => {
     let playCount = 0
     let loadCount = 0
     let persisted: any = null
@@ -986,9 +986,39 @@ describe('本地用户登录用户旅程', () => {
     expect(screen.getByText('恢复概览')).toBeVisible()
     expect(screen.getByText('恢复回答')).toBeVisible()
     expect(playCount).toBe(0)
-    expect(loadCount).toBe(loadCountBeforeRestart)
-    expect(services.player.mount).toHaveBeenCalledTimes(1)
+    expect(loadCount).toBe(loadCountBeforeRestart + 1)
+    expect(services.player.mount).toHaveBeenCalledTimes(2)
     expect(services.ai.analyze).toHaveBeenCalledTimes(1)
+  })
+
+  it('恢复工作区后点击视频看点会重新连接播放器并跳转', async () => {
+    const persisted = {
+      video: { url: 'https://www.bilibili.com/video/BVrecovered', title: '恢复视频', platform: 'Bilibili', platformVideoId: 'BVrecovered', platformContentId: '1', duration: 120 },
+      transcript: { language: '中文', text: '恢复字幕', cues: [{ startTime: 0, endTime: 5, text: '恢复字幕' }] },
+      analysisResult: { highlights: [{ startTime: 42, title: '恢复看点', description: '恢复说明' }], note: { overview: '恢复概览', keyPoints: [], actionItems: [], summary: '恢复总结' } },
+    }
+    let loaded = false
+    let currentTime = 0
+    const services = createJourneyServices()
+    services.platform.getTranscript = async () => persisted.transcript
+    services.persistence = { loadWorkspace: async () => persisted, saveWorkspace: async () => undefined }
+    services.player.load = vi.fn(async () => { loaded = true })
+    services.player.seek = async (seconds) => {
+      if (!loaded) throw new Error('播放器尚未加载')
+      currentTime = seconds
+    }
+    services.player.currentTime = async () => currentTime
+    services.player.duration = async () => 120
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    expect(await screen.findByRole('heading', { name: '恢复视频' })).toBeVisible()
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    expect(await screen.findByRole('button', { name: /00:42恢复看点/ })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: /00:42恢复看点/ }))
+
+    await waitFor(() => expect(screen.getByText('当前时间：00:42')).toBeVisible())
+    expect(services.player.load).toHaveBeenCalledWith(persisted.video, undefined)
   })
 
   it('设置页清除本地数据后不再恢复工作区并删除平台会话', async () => {
