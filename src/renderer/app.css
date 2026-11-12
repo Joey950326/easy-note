@@ -91,7 +91,15 @@ h1 { margin: 0; font-size: 30px; letter-spacing: -.03em; }
 
 .player-time { display: flex; justify-content: space-between; color: #526170; font-size: 13px; }
 .progress-field { display: grid; gap: 7px; color: #526170; font-size: 13px; }
-.progress-field input { width: 100%; accent-color: #3178d5; }
+.progress-timeline { position: relative; display: flex; align-items: center; min-width: 0; }
+.progress-timeline > input { width: 100%; accent-color: #3178d5; }
+.timeline-marker { position: absolute; top: 50%; width: 12px; height: 16px; padding: 0; border: 0; border-radius: 4px; background: transparent; transform: translate(-50%, -50%); cursor: pointer; }
+.timeline-marker::before { content: ""; position: absolute; top: 3px; left: 4px; width: 4px; height: 10px; border-radius: 3px; background: #d97706; }
+.timeline-marker:hover, .timeline-marker:focus-visible { background: #fff3d6; }
+.timeline-marker-tooltip { position: absolute; z-index: 2; bottom: calc(100% + 8px); left: 50%; display: grid; gap: 3px; min-width: 150px; max-width: 240px; padding: 8px 10px; border: 1px solid #e8c77b; border-radius: 7px; color: #36485c; background: white; box-shadow: 0 5px 16px rgb(28 37 48 / 15%); font-size: 12px; text-align: left; opacity: 0; pointer-events: none; transform: translateX(-50%); visibility: hidden; }
+.timeline-marker-tooltip.visible { opacity: 1; visibility: visible; }
+.timeline-marker-tooltip strong { color: #1c2530; }
+.timeline-marker-tooltip small { color: #607083; line-height: 1.35; }
 .player-limited { color: #8a5a00; font-size: 13px; }
 .player-button { padding: 8px 14px; border: 1px solid #cbd7e3; border-radius: 8px; color: #245c9e; background: white; font: inherit; cursor: pointer; }
 .player-button:hover { background: #edf5ff; }

@@ -648,6 +648,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   const completeNote = analysisResult ? noteSections(analysisResult.note) : null
+  const timelineHighlights = analysisResult
+    ? [...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10)
+    : []
+  const [hoveredHighlight, setHoveredHighlight] = useState<string | null>(null)
 
   return (
     <section className="workspace" aria-label="视频工作区">
@@ -698,16 +702,43 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                 </div>
                 <label className="progress-field">
                   播放进度
-                  <input
-                    type="range"
-                    min="0"
-                    max={duration}
-                    step="1"
-                    value={Math.min(currentTime, duration)}
-                    aria-label="播放进度"
-                    disabled={replacingMedia || !durationReliable}
-                    onChange={(event) => { void seekTo(Number(event.target.value)) }}
-                  />
+                  <div className="progress-timeline" aria-label="视频看点时间轴">
+                    <input
+                      type="range"
+                      min="0"
+                      max={duration}
+                      step="1"
+                      value={Math.min(currentTime, duration)}
+                      aria-label="播放进度"
+                      disabled={replacingMedia || !durationReliable}
+                      onChange={(event) => { void seekTo(Number(event.target.value)) }}
+                    />
+                    {durationReliable && timelineHighlights.map((highlight, index) => {
+                      const markerTime = clampTime(highlight.startTime)
+                      const markerKey = `${highlight.startTime}-${index}`
+                      const markerLabel = `视频看点标记：${formatTime(markerTime)} · ${highlight.title}${highlight.description ? ` · ${highlight.description}` : ''}`
+                      return <button
+                        key={markerKey}
+                        type="button"
+                        className="timeline-marker"
+                        style={{ left: `${(markerTime / duration) * 100}%` }}
+                        aria-label={markerLabel}
+                        title={markerLabel}
+                        disabled={replacingMedia}
+                        onClick={() => { void seekTo(markerTime) }}
+                        onMouseEnter={() => setHoveredHighlight(markerKey)}
+                        onMouseLeave={() => setHoveredHighlight(null)}
+                        onFocus={() => setHoveredHighlight(markerKey)}
+                        onBlur={() => setHoveredHighlight(null)}
+                      >
+                        {hoveredHighlight === markerKey && <span className="timeline-marker-tooltip visible" role="tooltip">
+                          <span>{formatTime(markerTime)}</span>
+                          <strong>{highlight.title}</strong>
+                          {highlight.description && <small>{highlight.description}</small>}
+                        </span>}
+                      </button>
+                    })}
+                  </div>
                 </label>
                 {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
               </div>

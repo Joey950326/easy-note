@@ -1252,6 +1252,59 @@ describe('设置子菜单保持视频助手挂载', () => {
   })
 })
 
+describe('视频看点时间轴标记', () => {
+  it('根据可靠时长绘制标记，悬浮显示详情且点击只 seek 不改变播放状态', async () => {
+    let currentTime = 0
+    let playCount = 0
+    const services = createJourneyServices()
+    services.platform.getTranscript = async () => ({ language: '中文', text: 'marker字幕', cues: [{ startTime: 0, endTime: 1, text: 'marker字幕' }] })
+    services.player.duration = async () => 100
+    services.player.currentTime = async () => currentTime
+    services.player.seek = vi.fn(async (seconds) => { currentTime = seconds })
+    services.player.play = vi.fn(async () => { playCount += 1 })
+    services.ai.analyze = async () => ({ highlights: [{ startTime: 25, title: '时间轴看点', description: '时间轴说明' }], note: {
+      overview: '概览', keyPoints: [{ text: '核心观点', timestamp: 75 }], actionItems: [], summary: '总结',
+    } })
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/timeline-marker' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await screen.findAllByText('时间轴看点')
+
+    const marker = screen.getByRole('button', { name: /视频看点标记：00:25/ })
+    expect(marker).toBeDefined()
+    expect(marker).toHaveClass('timeline-marker')
+    expect(marker).toHaveStyle({ left: '25%' })
+    expect(screen.getAllByRole('button').filter((button) => button.classList.contains('timeline-marker'))).toHaveLength(1)
+    fireEvent.mouseOver(marker)
+    expect(screen.getAllByText('时间轴说明').some((element) => element.closest('.timeline-marker-tooltip')?.classList.contains('visible'))).toBe(true)
+    fireEvent.click(marker)
+    await waitFor(() => expect(screen.getByText('当前时间：00:25')).toBeVisible())
+    expect(services.player.seek).toHaveBeenCalledWith(25)
+    expect(playCount).toBe(0)
+  })
+
+  it('时长不可靠时不绘制看点位置标记', async () => {
+    const services = createJourneyServices()
+    services.platform.getTranscript = async () => ({ language: '中文', text: 'limited字幕', cues: [{ startTime: 0, endTime: 1, text: 'limited字幕' }] })
+    services.player.duration = async () => 0
+    services.ai.analyze = async () => ({ highlights: [{ startTime: 25, title: '不可定位看点', description: '不可定位说明' }], note: 'limited笔记' })
+
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/timeline-marker-limited' } })
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    await screen.findByText('字幕语言：中文')
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    await screen.findByText('不可定位看点')
+
+    expect(screen.queryAllByRole('button').filter((button) => button.classList.contains('timeline-marker'))).toHaveLength(0)
+  })
+})
+
 describe('视频看点垂直时间轴', () => {
   it('稳定排序且最多十条，负时间和超片长时间显示并 seek clamp 后播放', async () => {
     const services = createJourneyServices()
