@@ -22,4 +22,4 @@
 3. 加载不提供对应能力的平台会话视频，确认相应控件显示禁用/受限，操作不会提示虚假成功。
 4. 在视频播放中点击音量、倍速、静音和全屏控件，确认画面不会误触发播放/暂停。
 
-测试结果：`npm test -- --run` 通过（22 个测试文件，320 个测试）；`npx tsc --noEmit` 通过。
+测试结果：`npm test -- --run` 通过（22 个测试文件，320 个测试）；`npx tsc --noEmit` 通过；`npx vite build` 通过。`npm run build` 在 Prisma generate 阶段因 Windows 文件锁触发 `EPERM`（`query_engine-windows.dll.node.tmp25580` 重命名失败）未完成，未修改 Prisma 或依赖。
