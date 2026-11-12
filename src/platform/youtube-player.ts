@@ -52,6 +52,8 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private isMuted = false
   private currentPlaybackRate = 1
   private pollingHandle: YouTubeTimerHandle | null = null
+  private loadGeneration = 0
+  private messageAssociation: { readonly id: number; readonly channel: string } = { id: 0, channel: 'easy-note-0' }
 
   private static readonly pollingIntervalMs = 250
 
@@ -67,6 +69,8 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    const loadGeneration = ++this.loadGeneration
+    this.messageAssociation = { id: loadGeneration, channel: `easy-note-${loadGeneration}` }
     this.emitState('loading')
     if (sessionContext) throw new Error('绑定 YouTube 视频不能使用默认 iframe，请使用 Electron 平台会话播放器')
     if (video.platform !== 'YouTube' || !video.platformVideoId) throw new Error('YouTube 视频信息不完整，无法播放')
@@ -165,6 +169,8 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   async close(): Promise<void> {
+    ++this.loadGeneration
+    this.messageAssociation = { id: this.loadGeneration, channel: `easy-note-${this.loadGeneration}` }
     if (this.pollingHandle) this.timer.clearInterval(this.pollingHandle)
     this.pollingHandle = null
     this.detachListeners()
@@ -187,7 +193,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   private command(func: string, args: readonly unknown[] = []): void {
-    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args }), 'https://www.youtube.com')
+    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'command', func, args, ...this.messageAssociation }), 'https://www.youtube.com')
   }
 
   private subscribeToPlayer(): void {
@@ -203,14 +209,14 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   private sendListening(): void {
-    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'easy-note' }), 'https://www.youtube.com')
+    this.element.contentWindow?.postMessage(JSON.stringify({ event: 'listening', ...this.messageAssociation }), 'https://www.youtube.com')
   }
 
   private readPlayerInfo(event: MessageEvent): void {
     if (!this.element.contentWindow || event.source !== this.element.contentWindow) return
     if (!/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(event.origin)) return
     const payload = typeof event.data === 'string' ? this.parseMessage(event.data) : event.data
-    if (!payload) return
+    if (!payload || !this.matchesCurrentLoad(payload)) return
     if (payload.event === 'onError') {
       this.reportError()
       return
@@ -229,6 +235,12 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     if (!Number.isFinite(nextTime) || nextTime < 0) return
     this.playbackTime = nextTime
     this.timeUpdateListeners.forEach((listener) => listener(nextTime))
+  }
+
+  private matchesCurrentLoad(payload: Record<string, unknown>): boolean {
+    if (payload.id !== undefined && String(payload.id) !== String(this.messageAssociation.id)) return false
+    if (payload.channel !== undefined && payload.channel !== this.messageAssociation.channel) return false
+    return true
   }
 
   private parseMessage(data: string): Record<string, unknown> | null {

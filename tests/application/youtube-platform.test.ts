@@ -142,6 +142,48 @@ describe('YouTube 公共视频平台边界', () => {
     expect(updates).toEqual([42])
   })
 
+  it('同一 iframe 切换视频时只接受当前加载代次的合法消息', async () => {
+    const listeners = new Set<(event: MessageEvent) => void>()
+    const messages: string[] = []
+    const iframeWindow = { postMessage: (message: string) => messages.push(message) }
+    const player = new YouTubePublicPlayer({
+      iframe: { src: '', contentWindow: iframeWindow },
+      eventTarget: {
+        addEventListener: (_type, listener) => { listeners.add(listener) },
+        removeEventListener: (_type, listener) => { listeners.delete(listener) },
+      },
+    })
+    const states: string[] = []
+    const errors: string[] = []
+    player.onStateChange?.((state) => states.push(state))
+    player.onError?.((error) => errors.push(error.message))
+
+    await player.load({ url: 'https://www.youtube.com/watch?v=old', title: '旧视频', platform: 'YouTube', platformVideoId: 'old', duration: 125 })
+    const oldListening = JSON.parse(messages.filter((message) => JSON.parse(message).event === 'listening').pop()!)
+    await player.load({ url: 'https://www.youtube.com/watch?v=new', title: '新视频', platform: 'YouTube', platformVideoId: 'new', duration: 240 })
+    const newListening = JSON.parse(messages.filter((message) => JSON.parse(message).event === 'listening').pop()!)
+    expect(newListening.channel).not.toBe(oldListening.channel)
+
+    const statesAfterCurrentLoad = states.length
+    const info = (association: Record<string, unknown>, currentTime: number, duration: number) => ({
+      source: iframeWindow,
+      origin: 'https://www.youtube.com',
+      data: JSON.stringify({ event: 'infoDelivery', id: association.id, channel: association.channel, info: { currentTime, duration } }),
+    }) as unknown as MessageEvent
+    listeners.forEach((listener) => listener(info(oldListening, 99, 125)))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onStateChange', ...oldListening, info: { playerState: 1 } }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', ...oldListening, info: 150 }) } as unknown as MessageEvent))
+
+    expect(await player.currentTime()).toBe(0)
+    expect(await player.duration()).toBe(240)
+    expect(states).toHaveLength(statesAfterCurrentLoad)
+    expect(errors).toEqual([])
+
+    listeners.forEach((listener) => listener(info(newListening, 42, 240)))
+    expect(await player.currentTime()).toBe(42)
+    expect(await player.duration()).toBe(240)
+  })
+
   it('只接受来自 YouTube iframe window 且来源可信的消息', async () => {
     const listeners = new Set<(event: MessageEvent) => void>()
     const iframeWindow = { postMessage: () => undefined }

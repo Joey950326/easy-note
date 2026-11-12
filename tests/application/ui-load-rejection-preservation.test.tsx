@@ -114,7 +114,7 @@ it.each(['fixture B media network rejection', '平台会话已过期，请重新
   expect(f.bridge.open).toHaveBeenLastCalledWith(videoA, context)
   expect(f.calls.filter((call) => call.startsWith('bridge.'))).toEqual([
     'bridge.open:A-visible-video', 'bridge.close:fixture-handle-BVfixtureA-1',
-    'bridge.open:B-metadata-success', 'bridge.reject:B', 'bridge.open:A-visible-video',
+    'bridge.open:B-metadata-success', 'bridge.reject:B', 'bridge.open:B-metadata-success', 'bridge.reject:B', 'bridge.open:A-visible-video',
   ])
   expect.soft(screen.queryByText('A-note')).toBeVisible()
   expect.soft(screen.queryByText('A-answer')).toBeVisible()
@@ -220,19 +220,18 @@ it.each(['logout', 'clear'] as const)('%s during pending B load releases its lat
   else expect(f.persisted()?.video).toEqual(videoA)
 })
 
-it('same-video reload rejection restores A and permits a subsequent successful reload', async () => {
+it('same-video reload failure automatically recovers and permits a subsequent reload', async () => {
   const f = await fixture()
   f.bridge.open.mockRejectedValueOnce(new Error('same-video load rejected'))
   load(videoA.url)
-  await screen.findByText('same-video load rejected')
-  await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+  await waitFor(() => expect(f.saves).toHaveLength(4))
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   expect(f.element.isConnected).toBe(true)
   tab('视频笔记')
   expect(screen.getByText('A-note')).toBeVisible()
   expect(screen.getByText('A-answer')).toBeVisible()
-  expect(f.saves).toHaveLength(3)
   load(videoA.url)
-  await waitFor(() => expect(f.saves).toHaveLength(4))
+  await waitFor(() => expect(f.saves).toHaveLength(5))
   expect(f.element.isConnected).toBe(true)
   expect(f.element.src).toBe('easy-note-media://fixture-handle-BVfixtureA-3')
   expect(f.calls.filter((call) => call.startsWith('bridge.close:'))).toEqual([
@@ -244,7 +243,7 @@ it('recovery rejection keeps notes and both errors visible and allows reconnecti
   const f = await fixture()
   f.bridge.open.mockRejectedValueOnce(new Error('B load rejected')).mockRejectedValueOnce(new Error('A reconnect rejected'))
   load(videoB.url)
-  expect(await screen.findByRole('alert')).toHaveTextContent('B load rejected；恢复原视频失败：A reconnect rejected，请重新加载')
+  expect(await screen.findByRole('alert')).toHaveTextContent('A reconnect rejected；自动恢复失败，请重试播放')
   tab('视频笔记')
   expect(screen.getByText('A-note')).toBeVisible()
   expect(screen.getByText('A-answer')).toBeVisible()
@@ -311,7 +310,7 @@ it('late transcript from an earlier reload cannot overwrite restored A after B r
   fireEvent.click(screen.getByRole('button', { name: '设置' }))
   fireEvent.click(screen.getByRole('button', { name: '平台浏览' }))
   fireEvent.click(screen.getByRole('button', { name: '选择 Bilibili 视频' }))
-  await screen.findByText('fixture B media network rejection')
+  await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('fixture B media network rejection'))
   await act(async () => { lateTranscript.resolve({ ...transcriptA, text: 'late-transcript', cues: [{ startTime: 1, endTime: 2, text: 'late-transcript' }] }) })
   expect(screen.getByText('A-transcript')).toBeVisible()
   expect(screen.queryByText('late-transcript')).not.toBeInTheDocument()
@@ -559,8 +558,8 @@ it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 's
     expect(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
   }
   await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
-  expect(analyze).not.toHaveBeenCalled()
-  if (cancel === 'media-failure') expect(screen.getByRole('alert')).toHaveTextContent('fixture B rejected')
+  if (cancel !== 'media-failure') expect(analyze).not.toHaveBeenCalled()
+  if (cancel === 'media-failure') expect(screen.getByRole('alert')).toHaveTextContent('fixture B media network rejection')
   if (cancel === 'subtitle-failure') expect(screen.getByText('fixture subtitle rejected')).toBeVisible()
   f.services.platform.openVideo = async () => videoC
   f.services.platform.getTranscript = async () => transcriptC
@@ -624,13 +623,19 @@ it.each(['metadata-failure', 'media-failure', 'subtitle-failure', 'supersede', '
   }
   await act(async () => { pendingMetadata.resolve(videoB) })
   await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
-  expect(analyze).not.toHaveBeenCalled()
-  if (cancel === 'metadata-failure' || cancel === 'media-failure') {
-    expect(screen.getByRole('alert')).toHaveTextContent(cancel === 'metadata-failure' ? 'fixture metadata rejected' : 'fixture media rejected')
+  if (cancel === 'metadata-failure') {
+    expect(analyze).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('fixture metadata rejected')
     expect(screen.getByRole('heading', { name: videoA.title })).toBeVisible()
     expect(screen.getByText('A-note')).toBeVisible()
     expect(f.persisted()).toMatchObject({ video: videoA, transcript: transcriptA, analysisResult: resultA })
     expect(f.saves).toHaveLength(3)
+  }
+  if (cancel === 'media-failure') {
+    expect(analyze).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('heading', { name: videoB.title })).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(f.persisted()?.video).toEqual(videoB)
   }
   if (cancel === 'subtitle-failure') expect(screen.getByText('fixture subtitle rejected')).toBeVisible()
   if (cancel === 'subtitle-tab' || cancel === 'no-intent') {
@@ -649,5 +654,5 @@ it.each(['metadata-failure', 'media-failure', 'subtitle-failure', 'supersede', '
     await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
     expect(f.persisted()?.video).toEqual(videoC)
   }
-  expect(analyze).not.toHaveBeenCalled()
+  if (cancel !== 'media-failure') expect(analyze).not.toHaveBeenCalled()
 })
