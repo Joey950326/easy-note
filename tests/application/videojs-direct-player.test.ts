@@ -27,6 +27,9 @@ function playerFixture() {
       return position
     }),
     duration: vi.fn(() => length),
+    volume: vi.fn((value?: number) => value === undefined ? 1 : value),
+    muted: vi.fn((value?: boolean) => value === undefined ? false : value),
+    playbackRate: vi.fn((value?: number) => value === undefined ? 1 : value),
     dispose: vi.fn(),
     emit(type: string) { listeners.get(type)?.forEach((listener) => listener()) },
     setDuration(value: number) { length = value },
@@ -73,6 +76,21 @@ describe('Video.js 直接媒体播放器边界', () => {
     unmount()
     expect(container.firstChild).toBeNull()
     expect(player.dispose).toHaveBeenCalledOnce()
+  })
+
+  it('声明并执行音量、静音和倍速能力，不依赖 Video.js 默认控制条', async () => {
+    const player = playerFixture()
+    const adapter = new VideoJsDirectMediaPlayer({ videojs: () => player })
+    await adapter.load(video)
+
+    expect(adapter.capabilities).toEqual({ volume: true, muted: true, playbackRate: true, fullscreen: true })
+    await adapter.setVolume(0.4)
+    await adapter.setMuted(true)
+    await adapter.setPlaybackRate(1.5)
+
+    expect(player.volume).toHaveBeenCalledWith(0.4)
+    expect(player.muted).toHaveBeenCalledWith(true)
+    expect(player.playbackRate).toHaveBeenCalledWith(1.5)
   })
 
   it('关闭时释放 Video.js 实例，并允许下一次加载重新创建底层播放器', async () => {

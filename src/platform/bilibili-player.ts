@@ -14,6 +14,10 @@ interface MediaElementLike {
   src: string
   currentTime: number
   readonly duration: number
+  volume?: number
+  muted?: boolean
+  playbackRate?: number
+  requestFullscreen?(): Promise<void>
   load(): void
   play(): Promise<void>
   pause(): void
@@ -30,6 +34,14 @@ export interface BilibiliPlayerOptions {
 /** 使用 Bilibili 公共播放地址驱动 HTML 媒体元素，保留受控播放器边界。 */
 export class BilibiliPublicPlayer implements PlayerBoundary {
   readonly name = 'Bilibili 公共播放器'
+  get capabilities() {
+    return {
+      volume: typeof this.element.volume === 'number',
+      muted: typeof this.element.muted === 'boolean',
+      playbackRate: typeof this.element.playbackRate === 'number',
+      fullscreen: typeof this.element.requestFullscreen === 'function',
+    }
+  }
   readonly element: MediaElementLike
   private readonly fetcher: BilibiliFetch
   private readonly apiBaseUrl: string
@@ -102,6 +114,51 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
 
   duration(): Promise<number> {
     return Promise.resolve(Number.isFinite(this.element.duration) ? this.element.duration : 0)
+  }
+
+  setVolume(volume: number): Promise<void> {
+    if (!Number.isFinite(volume)) throw new Error('音量无效')
+    if (typeof this.element.volume !== 'number') throw new Error('当前媒体不支持音量')
+    this.element.volume = Math.min(1, Math.max(0, volume))
+    return Promise.resolve()
+  }
+
+  volume(): Promise<number> {
+    if (typeof this.element.volume !== 'number') return Promise.reject(new Error('当前媒体不支持音量'))
+    return Promise.resolve(this.element.volume)
+  }
+
+  setMuted(muted: boolean): Promise<void> {
+    if (typeof this.element.muted !== 'boolean') throw new Error('当前媒体不支持静音')
+    this.element.muted = Boolean(muted)
+    return Promise.resolve()
+  }
+
+  muted(): Promise<boolean> {
+    if (typeof this.element.muted !== 'boolean') return Promise.reject(new Error('当前媒体不支持静音'))
+    return Promise.resolve(this.element.muted)
+  }
+
+  setPlaybackRate(rate: number): Promise<void> {
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('播放速度无效')
+    if (typeof this.element.playbackRate !== 'number') throw new Error('当前媒体不支持倍速')
+    this.element.playbackRate = rate
+    return Promise.resolve()
+  }
+
+  playbackRate(): Promise<number> {
+    if (typeof this.element.playbackRate !== 'number') return Promise.reject(new Error('当前媒体不支持倍速'))
+    return Promise.resolve(this.element.playbackRate)
+  }
+
+  async enterFullscreen(): Promise<void> {
+    if (!this.element.requestFullscreen) throw new Error('当前环境不支持全屏')
+    await this.element.requestFullscreen()
+  }
+
+  async exitFullscreen(): Promise<void> {
+    if (typeof document.exitFullscreen !== 'function') throw new Error('当前环境不支持退出全屏')
+    if (document.fullscreenElement) await document.exitFullscreen()
   }
 
   onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {

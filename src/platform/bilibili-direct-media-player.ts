@@ -40,6 +40,7 @@ const bridgeErrorMessages: Record<BilibiliMediaErrorKind, string> = {
 /** 通过主进程 opaque 媒体桥把可直接播放的 Bilibili 公共视频接入 Video.js。 */
 export class BilibiliDirectMediaPlayer implements PlayerBoundary {
   readonly name = 'Bilibili Video.js 直接媒体播放器'
+  readonly capabilities = { volume: true, muted: true, playbackRate: true, fullscreen: true } as const
   private readonly bridge: BilibiliDirectMediaBridge
   private readonly direct: VideoJsDirectMediaPlayer
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
@@ -134,6 +135,42 @@ export class BilibiliDirectMediaPlayer implements PlayerBoundary {
   async duration(): Promise<number> {
     if (!this.handle) return 0
     return this.direct.duration()
+  }
+
+  async setVolume(volume: number): Promise<void> {
+    this.requireHandle()
+    return this.direct.setVolume(volume)
+  }
+
+  async volume(): Promise<number> {
+    return this.handle ? this.direct.volume() : 0
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    this.requireHandle()
+    return this.direct.setMuted(muted)
+  }
+
+  async muted(): Promise<boolean> {
+    return this.handle ? this.direct.muted() : false
+  }
+
+  async setPlaybackRate(rate: number): Promise<void> {
+    this.requireHandle()
+    return this.direct.setPlaybackRate(rate)
+  }
+
+  async playbackRate(): Promise<number> {
+    return this.handle ? this.direct.playbackRate() : 1
+  }
+
+  async enterFullscreen(): Promise<void> {
+    this.requireHandle()
+    return this.direct.enterFullscreen()
+  }
+
+  async exitFullscreen(): Promise<void> {
+    return this.direct.exitFullscreen()
   }
 
   onTimeUpdate(listener: (seconds: number) => void): () => void {

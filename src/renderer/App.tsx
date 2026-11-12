@@ -147,6 +147,10 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [currentTime, setCurrentTime] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [playbackState, setPlaybackState] = useState<PlayerPlaybackState>('idle')
+  const [volume, setVolume] = useState(1)
+  const [muted, setMuted] = useState(false)
+  const [playbackRate, setPlaybackRate] = useState(1)
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [error, setError] = useState('')
   const [subtitleError, setSubtitleError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -229,6 +233,24 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (durationReliableRef.current) setCurrentTime(Math.max(0, seconds))
     })
   }, [services.player])
+
+  useEffect(() => {
+    let active = true
+    const capabilities = services.player.capabilities
+    setVolume(1)
+    setMuted(false)
+    setPlaybackRate(1)
+    if (capabilities?.volume && services.player.volume) void services.player.volume().then((value) => { if (active && Number.isFinite(value)) setVolume(Math.min(1, Math.max(0, value))) }).catch(() => undefined)
+    if (capabilities?.muted && services.player.muted) void services.player.muted().then((value) => { if (active) setMuted(value) }).catch(() => undefined)
+    if (capabilities?.playbackRate && services.player.playbackRate) void services.player.playbackRate().then((value) => { if (active && Number.isFinite(value) && value > 0) setPlaybackRate(value) }).catch(() => undefined)
+    return () => { active = false }
+  }, [playerRevision, services.player])
+
+  useEffect(() => {
+    const handleFullscreenChange = () => setIsFullscreen(Boolean(document.fullscreenElement))
+    document.addEventListener('fullscreenchange', handleFullscreenChange)
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange)
+  }, [])
 
   useEffect(() => {
     if (!services.player.onStateChange) return
@@ -812,14 +834,61 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     void seekTo(currentTime + (event.key === 'ArrowLeft' ? -5 : 5))
   }
 
+  function supportsVolume() { return services.player.capabilities?.volume === true && typeof services.player.setVolume === 'function' }
+  function supportsMuted() { return services.player.capabilities?.muted === true && typeof services.player.setMuted === 'function' }
+  function supportsPlaybackRate() { return services.player.capabilities?.playbackRate === true && typeof services.player.setPlaybackRate === 'function' }
+  function supportsFullscreen() { return services.player.capabilities?.fullscreen === true && typeof services.player.enterFullscreen === 'function' && typeof services.player.exitFullscreen === 'function' }
+
+  function changeVolume(nextVolume: number) {
+    if (!supportsVolume()) return
+    void runPlayerAction(async () => {
+      await services.player.setVolume!(nextVolume)
+      setVolume(nextVolume)
+      if (nextVolume > 0 && muted && supportsMuted()) {
+        await services.player.setMuted!(false)
+        setMuted(false)
+      }
+    })
+  }
+
+  function toggleMuted() {
+    if (!supportsMuted()) return
+    const nextMuted = !muted
+    void runPlayerAction(async () => {
+      await services.player.setMuted!(nextMuted)
+      setMuted(nextMuted)
+    })
+  }
+
+  function changePlaybackRate(nextRate: number) {
+    if (!supportsPlaybackRate()) return
+    void runPlayerAction(async () => {
+      await services.player.setPlaybackRate!(nextRate)
+      setPlaybackRate(nextRate)
+    })
+  }
+
   async function toggleFullscreen() {
-    const surface = playerMountRef.current
-    if (!surface) return
+    if (!supportsFullscreen()) {
+      // Legacy boundaries may expose a real browser surface without declaring
+      // optional capabilities; preserve that compatibility without claiming it
+      // for an explicitly limited adapter.
+      if (services.player.capabilities?.fullscreen === false) return
+      const surface = playerMountRef.current
+      if (!surface) return
+      try {
+        if (document.fullscreenElement) await document.exitFullscreen()
+        else await surface.requestFullscreen()
+      } catch {
+        // Fullscreen is optional; a rejected request must not affect playback.
+      }
+      return
+    }
     try {
-      if (document.fullscreenElement) await document.exitFullscreen()
-      else await surface.requestFullscreen()
+      if (document.fullscreenElement) await services.player.exitFullscreen!()
+      else await services.player.enterFullscreen!()
     } catch {
-      // Fullscreen is an optional browser capability; a rejected request must not break playback.
+      // Fullscreen is optional; a rejected request must not affect playback.
     }
   }
 
@@ -915,6 +984,29 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                     </div>
                   </label>
                   {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
+                  <div className="player-extra-controls" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+                    <label className="volume-control">
+                      音量
+                      <input
+                        type="range"
+                        min="0"
+                        max="1"
+                        step="0.05"
+                        value={volume}
+                        aria-label="音量"
+                        disabled={replacingMedia || !supportsVolume()}
+                        onChange={(event) => changeVolume(Number(event.target.value))}
+                      />
+                    </label>
+                    <button type="button" className="player-button" aria-label={muted ? '取消静音' : '静音'} disabled={replacingMedia || !supportsMuted()} onClick={toggleMuted}>{muted ? '取消静音' : '静音'}</button>
+                    <label className="rate-control">
+                      倍速
+                      <select aria-label="播放速度" value={String(playbackRate)} disabled={replacingMedia || !supportsPlaybackRate()} onChange={(event) => changePlaybackRate(Number(event.target.value))}>
+                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
+                      </select>
+                    </label>
+                    <button type="button" className="player-button" aria-label={isFullscreen ? '退出全屏' : '进入全屏'} disabled={replacingMedia || !supportsFullscreen()} onClick={() => { void toggleFullscreen() }}>{isFullscreen ? '退出全屏' : '全屏'}</button>
+                  </div>
                 </div>
               </div>
             </section>

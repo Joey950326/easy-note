@@ -10,6 +10,9 @@ export interface VideoJsPlayerLike {
   pause(): void
   currentTime(value?: number): number
   duration(): number
+  volume?(value?: number): number
+  muted?(value?: boolean): boolean
+  playbackRate?(value?: number): number
   on(type: string, listener: () => void): void
   off(type: string, listener: () => void): void
   dispose(): void
@@ -50,6 +53,7 @@ const publicErrorMessages: Record<Exclude<DirectMediaPlayerErrorKind, 'invalid-s
  */
 export class VideoJsDirectMediaPlayer implements PlayerBoundary {
   readonly name = 'Video.js 直接媒体播放器'
+  readonly capabilities = { volume: true, muted: true, playbackRate: true, fullscreen: true } as const
   private readonly document?: Pick<Document, 'createElement'>
   private readonly factory: VideoJsFactory
   private readonly mediaElement: HTMLVideoElement
@@ -155,6 +159,59 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     }
   }
 
+  async setVolume(volume: number): Promise<void> {
+    const player = this.requirePlayer()
+    if (!Number.isFinite(volume)) throw new DirectMediaPlayerError('playback', '音量无效')
+    this.requireControl(player.volume)
+    player.volume!(Math.min(1, Math.max(0, volume)))
+  }
+
+  async volume(): Promise<number> {
+    const player = this.requirePlayer()
+    this.requireControl(player.volume)
+    const value = player.volume!()
+    if (!Number.isFinite(value)) throw new DirectMediaPlayerError('read', publicErrorMessages.read)
+    return Math.min(1, Math.max(0, value))
+  }
+
+  async setMuted(muted: boolean): Promise<void> {
+    const player = this.requirePlayer()
+    this.requireControl(player.muted)
+    player.muted!(Boolean(muted))
+  }
+
+  async muted(): Promise<boolean> {
+    const player = this.requirePlayer()
+    this.requireControl(player.muted)
+    return Boolean(player.muted!())
+  }
+
+  async setPlaybackRate(rate: number): Promise<void> {
+    const player = this.requirePlayer()
+    if (!Number.isFinite(rate) || rate <= 0) throw new DirectMediaPlayerError('playback', '播放速度无效')
+    this.requireControl(player.playbackRate)
+    player.playbackRate!(rate)
+  }
+
+  async playbackRate(): Promise<number> {
+    const player = this.requirePlayer()
+    this.requireControl(player.playbackRate)
+    const value = player.playbackRate!()
+    if (!Number.isFinite(value) || value <= 0) throw new DirectMediaPlayerError('read', publicErrorMessages.read)
+    return value
+  }
+
+  async enterFullscreen(): Promise<void> {
+    const element = this.player?.element ?? this.mediaElement
+    if (!this.loaded || typeof element.requestFullscreen !== 'function') throw new DirectMediaPlayerError('playback', '当前环境不支持全屏')
+    await element.requestFullscreen()
+  }
+
+  async exitFullscreen(): Promise<void> {
+    if (typeof document.exitFullscreen !== 'function') throw new DirectMediaPlayerError('playback', '当前环境不支持退出全屏')
+    if (document.fullscreenElement) await document.exitFullscreen()
+  }
+
   onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
     this.stateListeners.add(listener)
     return () => this.stateListeners.delete(listener)
@@ -222,6 +279,10 @@ export class VideoJsDirectMediaPlayer implements PlayerBoundary {
     return this.player
   }
 
+  private requireControl<T>(control: T | undefined): asserts control is NonNullable<T> {
+    if (typeof control !== 'function') throw new DirectMediaPlayerError('playback', '当前媒体不支持该控制')
+  }
+
   private async readTime(method: 'currentTime'): Promise<number> {
     if (!this.player || !this.loaded) return 0
     try {
@@ -287,6 +348,9 @@ function createVideoJsFactory(documentRef: Pick<Document, 'createElement'>): Vid
       pause: () => { mediaElement.pause() },
       currentTime: (value) => value === undefined ? mediaElement.currentTime : (mediaElement.currentTime = value),
       duration: () => mediaElement.duration,
+      volume: (value) => value === undefined ? mediaElement.volume : (mediaElement.volume = value),
+      muted: (value) => value === undefined ? mediaElement.muted : (mediaElement.muted = value),
+      playbackRate: (value) => value === undefined ? mediaElement.playbackRate : (mediaElement.playbackRate = value),
       on: (type, listener) => { mediaElement.addEventListener(type, listener) },
       off: (type, listener) => { mediaElement.removeEventListener(type, listener) },
       dispose: () => {

@@ -5,7 +5,9 @@ interface YouTubeIframeLike {
   title?: string
   width?: string
   height?: string
+  allowFullscreen?: boolean
   contentWindow?: { postMessage(message: string, targetOrigin: string): void }
+  requestFullscreen?(): Promise<void>
   addEventListener?(type: 'error', listener: () => void): void
   removeEventListener?(type: 'error', listener: () => void): void
   load?(): void
@@ -34,6 +36,7 @@ export interface YouTubePlayerOptions {
 /** 使用 YouTube IFrame 播放器驱动统一受控播放边界。 */
 export class YouTubePublicPlayer implements PlayerBoundary {
   readonly name = 'YouTube 公共播放器'
+  readonly capabilities = { volume: true, muted: true, playbackRate: true, fullscreen: true } as const
   readonly element: YouTubeIframeLike
   private readonly document?: Pick<Document, 'createElement'>
   private readonly eventTarget?: YouTubeMessageTarget
@@ -45,6 +48,9 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private readonly handleIframeError = () => this.reportError()
   private loadedDuration = 0
   private playbackTime = 0
+  private currentVolume = 1
+  private isMuted = false
+  private currentPlaybackRate = 1
   private pollingHandle: YouTubeTimerHandle | null = null
 
   private static readonly pollingIntervalMs = 250
@@ -69,6 +75,9 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.pollingHandle = null
     this.loadedDuration = Math.max(0, video.duration ?? 0)
     this.playbackTime = 0
+    this.currentVolume = 1
+    this.isMuted = false
+    this.currentPlaybackRate = 1
     this.element.src = `https://www.youtube.com/embed/${encodeURIComponent(video.platformVideoId)}?enablejsapi=1&origin=${encodeURIComponent(globalThis.location?.origin ?? 'http://localhost')}`
     this.element.title = video.title
     this.element.load?.()
@@ -104,6 +113,42 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     return Promise.resolve(this.loadedDuration)
   }
 
+  setVolume(volume: number): Promise<void> {
+    if (!Number.isFinite(volume)) throw new Error('音量无效')
+    this.currentVolume = Math.min(1, Math.max(0, volume))
+    this.command('setVolume', [Math.round(this.currentVolume * 100)])
+    return Promise.resolve()
+  }
+
+  volume(): Promise<number> { return Promise.resolve(this.currentVolume) }
+
+  setMuted(muted: boolean): Promise<void> {
+    this.isMuted = Boolean(muted)
+    this.command(this.isMuted ? 'mute' : 'unMute')
+    return Promise.resolve()
+  }
+
+  muted(): Promise<boolean> { return Promise.resolve(this.isMuted) }
+
+  setPlaybackRate(rate: number): Promise<void> {
+    if (!Number.isFinite(rate) || rate <= 0) throw new Error('播放速度无效')
+    this.currentPlaybackRate = rate
+    this.command('setPlaybackRate', [rate])
+    return Promise.resolve()
+  }
+
+  playbackRate(): Promise<number> { return Promise.resolve(this.currentPlaybackRate) }
+
+  async enterFullscreen(): Promise<void> {
+    if (!this.element.requestFullscreen) throw new Error('当前环境不支持全屏')
+    await this.element.requestFullscreen()
+  }
+
+  async exitFullscreen(): Promise<void> {
+    if (typeof document.exitFullscreen !== 'function') throw new Error('当前环境不支持退出全屏')
+    if (document.fullscreenElement) await document.exitFullscreen()
+  }
+
   onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
     this.stateListeners.add(listener)
     return () => this.stateListeners.delete(listener)
@@ -125,6 +170,9 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.detachListeners()
     this.loadedDuration = 0
     this.playbackTime = 0
+    this.currentVolume = 1
+    this.isMuted = false
+    this.currentPlaybackRate = 1
   }
 
   mount(container: HTMLElement): () => void {
@@ -216,6 +264,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     const iframe = this.document.createElement('iframe') as unknown as YouTubeIframeLike
     iframe.width = '100%'
     iframe.height = '360'
+    iframe.allowFullscreen = true
     return iframe
   }
 }
