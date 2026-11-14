@@ -5,6 +5,7 @@ import { BilibiliSubtitleError } from '../../src/platform/bilibili'
 import { EasyNoteApp } from '../../src/renderer/App'
 import { BilibiliSessionPlayer, type BilibiliMediaBridge, type NativeVideoElement } from '../../src/platform/bilibili-session-player'
 import { PublicVideoPlayer } from '../../src/platform/video-player'
+import { loadWorkspaceVideo } from './workspace-load-helpers'
 
 const sessionContext: PlatformSessionContext = {
   platform: 'Bilibili',
@@ -19,17 +20,24 @@ const video: VideoReference = {
   platformContentId: '123',
 }
 
-function mediaElementFixture(onPlay: (seconds: number) => void = () => undefined) {
+function mediaElementFixture(onPlay: (seconds: number) => void = () => undefined, options?: { holdSeekMs?: number; pauseOnSeek?: boolean }) {
   const listeners = new Map<string, Set<() => void>>()
   const element = document.createElement('video') as unknown as NativeVideoElement
   let currentTime = 0
   let paused = true
+  let seeking = false
+  let seekToken = 0
+  const emit = (type: string) => listeners.get(type)?.forEach((listener) => listener())
   Object.assign(element, {
     src: '',
     volume: 1,
     muted: false,
     load: vi.fn(),
-    play: vi.fn(async () => { onPlay(currentTime); paused = false }),
+    play: vi.fn(async () => {
+      if (seeking) throw new DOMException('The play() request was interrupted by a new load request.', 'AbortError')
+      onPlay(currentTime)
+      paused = false
+    }),
     pause: vi.fn(() => { paused = true }),
     addEventListener: (type: string, listener: () => void) => {
       const callbacks = listeners.get(type) ?? new Set<() => void>()
@@ -38,9 +46,25 @@ function mediaElementFixture(onPlay: (seconds: number) => void = () => undefined
     },
     removeEventListener: (type: string, listener: () => void) => listeners.get(type)?.delete(listener),
   })
-  Object.defineProperty(element, 'currentTime', { configurable: true, get: () => currentTime, set: (value: number) => { currentTime = value } })
+  Object.defineProperty(element, 'currentTime', {
+    configurable: true,
+    get: () => currentTime,
+    set: (value: number) => {
+      currentTime = value
+      if (options?.pauseOnSeek) paused = true
+      if (!options?.holdSeekMs) return
+      seeking = true
+      const token = ++seekToken
+      setTimeout(() => {
+        if (token !== seekToken) return
+        seeking = false
+        emit('seeked')
+      }, options.holdSeekMs)
+    },
+  })
   Object.defineProperty(element, 'duration', { configurable: true, value: 120 })
   Object.defineProperty(element, 'paused', { configurable: true, get: () => paused })
+  Object.defineProperty(element, 'seeking', { configurable: true, get: () => seeking })
   return element
 }
 
@@ -63,9 +87,9 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-async function renderHighlightWorkspace(persistence?: ApplicationServices['persistence'], highlights = [{ startTime: 42, title: '关键看点', description: '离线说明' }]) {
+async function renderHighlightWorkspace(persistence?: ApplicationServices['persistence'], highlights = [{ startTime: 42, title: '关键看点', description: '离线说明' }], mediaOptions?: { holdSeekMs?: number; pauseOnSeek?: boolean }) {
   const playedAt: number[] = []
-  const element = mediaElementFixture((seconds) => { playedAt.push(seconds) })
+  const element = mediaElementFixture((seconds) => { playedAt.push(seconds) }, mediaOptions)
   const bridge: BilibiliMediaBridge = {
     open: vi.fn(async () => ({ handle: 'handle-highlight', source: 'easy-note-media://handle-highlight', sourceKind: 'muxed' as const })),
     close: vi.fn(async () => undefined),
@@ -94,8 +118,7 @@ async function renderHighlightWorkspace(persistence?: ApplicationServices['persi
   fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
   fireEvent.click(screen.getByRole('button', { name: '登录' }))
-  fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: video.url } })
-  fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+  loadWorkspaceVideo(video.url)
   await screen.findByRole('heading', { name: video.title })
   await screen.findByText('字幕语言：中文')
   fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
@@ -131,8 +154,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     const { element, bridge, services } = await renderHighlightWorkspace(persistence)
     let finishMetadata!: (value: VideoReference) => void
     services.platform.openVideo = vi.fn(() => new Promise<VideoReference>((resolve) => { finishMetadata = resolve }))
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://www.bilibili.com/video/BVsecond')
     await waitFor(() => expect(finishMetadata).toBeTypeOf('function'))
     expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()
     vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -140,7 +162,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
     fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('清除失败：数据库锁定')
-    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
     expect(screen.getByRole('heading', { name: video.title })).toBeVisible()
     expect(screen.getByText('字幕语言：中文')).toBeVisible()
     expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled()
@@ -177,7 +199,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
     fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
     expect(await screen.findByRole('alert')).toHaveTextContent('清除失败')
-    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
     let finishC!: () => void
     const videoC = { ...video, title: '新 C', platformVideoId: 'BVthird' }
     services.platform.openVideo = async () => videoC
@@ -214,7 +236,10 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
       fireEvent.click(screen.getByRole('button', { name: '设置' }))
       fireEvent.click(screen.getByRole('button', { name: '本地数据' }))
       fireEvent.click(screen.getByRole('button', { name: '清除本地数据' }))
-    } else fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: '账户：user' }))
+      fireEvent.click(screen.getByRole('button', { name: '退出当前账户' }))
+    }
     await screen.findByRole('heading', { name: '登录 Easy Note' })
     fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
     fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
@@ -223,13 +248,12 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     expect(screen.queryByText('字幕语言：中文')).not.toBeInTheDocument()
     let finishC!: (value: VideoReference) => void
     services.platform.openVideo = () => new Promise<VideoReference>((resolve) => { finishC = resolve })
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVthird' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://www.bilibili.com/video/BVthird')
     await waitFor(() => expect(finishC).toBeTypeOf('function'))
     await act(async () => { finishB({ ...video, title: '迟到 B', platformVideoId: 'BVsecond' }) })
     expect(screen.queryByRole('heading', { name: '迟到 B' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '播放' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '加载中…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: '加载中…' })).toHaveAttribute('aria-busy', 'true')
     await act(async () => { finishC({ ...video, title: '新 mount C', platformVideoId: 'BVthird' }) })
     await screen.findByRole('heading', { name: '新 mount C' })
     await waitFor(() => expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled())
@@ -243,8 +267,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     fireEvent.click(screen.getByLabelText('视频播放画面'))
     vi.mocked(bridge.open).mockResolvedValueOnce({ handle: 'handle-second', source: 'easy-note-media://handle-second', sourceKind: 'muxed' })
     services.platform.openVideo = async (url) => ({ ...video, url, platformVideoId: 'BVsecond', title: '第二视频' })
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://www.bilibili.com/video/BVsecond')
     await screen.findByRole('heading', { name: '第二视频' })
     await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
     expect(rejected[0]).toMatchObject({ name: 'AbortError', message: interruption })
@@ -259,8 +282,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     vi.mocked(element.play).mockImplementationOnce(() => new Promise<void>(() => {}))
     fireEvent.click(screen.getByLabelText('视频播放画面'))
     services.platform.openVideo = async (url) => ({ ...video, url, title: '第二视频', platformVideoId: 'BVsecond' })
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://www.bilibili.com/video/BVsecond')
     await screen.findByRole('heading', { name: '第二视频' })
     await waitFor(() => expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled())
     fireEvent.click(screen.getByLabelText('视频播放画面'))
@@ -305,8 +327,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     player.seek = async () => { await new Promise<void>((resolve) => { finishSeek = resolve }) }
     fireEvent.click(highlight)
     services.platform.openVideo = async (url) => ({ ...video, url, title: '第二视频', platformVideoId: 'BVsecond' })
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://www.bilibili.com/video/BVsecond')
     await screen.findByRole('heading', { name: '第二视频' })
     finishSeek()
     await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
@@ -346,17 +367,16 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     const { element, bridge, services } = await renderHighlightWorkspace()
     vi.mocked(bridge.open).mockResolvedValueOnce({ handle: 'handle-second', source: 'easy-note-media://handle-second', sourceKind: 'muxed' })
     services.platform.openVideo = async (url) => ({ ...video, url, platformVideoId: 'BVsecond', title: '第二视频' })
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVsecond' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://www.bilibili.com/video/BVsecond')
     await screen.findByRole('heading', { name: '第二视频' })
     expect(bridge.close).toHaveBeenCalledWith('handle-highlight')
     expect(bridge.close).not.toHaveBeenCalledWith('handle-second')
     fireEvent.click(screen.getByRole('button', { name: '设置' }))
     fireEvent.click(screen.getByRole('button', { name: '账户' }))
     expect((element as unknown as HTMLElement).isConnected).toBe(true)
-    fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+    fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
-    await screen.findByRole('heading', { name: '原始视频笔记' })
+    await screen.findByLabelText('笔记条目')
     fireEvent.click(screen.getByLabelText('视频播放画面'))
     await waitFor(() => expect(element.paused).toBe(false))
     expect(bridge.open).toHaveBeenCalledTimes(2)
@@ -394,6 +414,229 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('媒体跳转失败')
     expect(element.currentTime).toBe(0)
     expect(playedAt).toEqual([])
+  })
+
+  it('连续快速点击字幕与看点仍串行跳转且可继续播放', async () => {
+    const { element, player, highlight } = await renderHighlightWorkspace()
+    const seeks: number[] = []
+    const originalSeek = player.seek.bind(player)
+    player.seek = async (seconds) => {
+      seeks.push(seconds)
+      await originalSeek(seconds)
+      await new Promise<void>((resolve) => { setTimeout(resolve, 5) })
+    }
+    fireEvent.click(screen.getByRole('tab', { name: '字幕' }))
+    const firstCue = screen.getByRole('button', { name: /00:10/ })
+    fireEvent.click(firstCue)
+    fireEvent.click(firstCue)
+    fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
+    const highlightAgain = await screen.findByRole('button', { name: /00:42关键看点/ })
+    fireEvent.click(highlightAgain)
+    fireEvent.click(highlightAgain)
+    await waitFor(() => expect(seeks.length).toBeGreaterThanOrEqual(2))
+    expect(seeks).toContain(10)
+    expect(seeks).toContain(42)
+    expect(seeks.length).toBeLessThanOrEqual(4)
+    expect(screen.queryByText('播放状态：seeking')).not.toBeInTheDocument()
+    fireEvent.click(highlightAgain)
+    await waitFor(() => expect(seeks.at(-1)).toBe(42))
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    const wasPaused = element.paused
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
+    await waitFor(() => expect(element.paused).toBe(!wasPaused))
+  })
+
+  it('播放中多次前进后视频仍在播放且可以暂停', async () => {
+    const { element } = await renderHighlightWorkspace(undefined, undefined, { pauseOnSeek: true })
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    const forward = screen.getByRole('button', { name: '前进 10 秒' })
+    for (let index = 0; index < 3; index += 1) {
+      fireEvent.click(forward)
+      await waitFor(() => expect(forward).toBeEnabled())
+    }
+    expect(element.paused).toBe(false)
+    expect(screen.getByText('播放状态：playing')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: '暂停播放' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+    expect(screen.getByText('播放状态：paused')).toBeInTheDocument()
+  })
+
+  it('暂停后多次前进，跳转落点后再恢复播放', async () => {
+    const { element } = await renderHighlightWorkspace(undefined, undefined, { holdSeekMs: 200 })
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '暂停播放' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+    const forward = screen.getByRole('button', { name: '前进 10 秒' })
+    fireEvent.click(forward)
+    fireEvent.click(forward)
+    fireEvent.click(forward)
+    await waitFor(() => expect(forward).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('连续点击前进后仍可播放暂停', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    const originalSeek = player.seek.bind(player)
+    player.seek = async (seconds) => {
+      await new Promise<void>((resolve) => { setTimeout(resolve, 8) })
+      await originalSeek(seconds)
+    }
+    const forward = screen.getByRole('button', { name: '前进 10 秒' })
+    fireEvent.click(forward)
+    fireEvent.click(forward)
+    fireEvent.click(forward)
+    fireEvent.click(forward)
+    fireEvent.click(forward)
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    fireEvent.click(screen.getByRole('button', { name: '暂停播放' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+    expect(screen.queryByText('播放状态：seeking')).not.toBeInTheDocument()
+  })
+
+  it('连点前进 1 分钟合并为少量 seek 且跳转时显示遮罩', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    const seeks: number[] = []
+    const originalSeek = player.seek.bind(player)
+    player.seek = async (seconds) => {
+      seeks.push(seconds)
+      await new Promise<void>((resolve) => { setTimeout(resolve, 30) })
+      await originalSeek(seconds)
+    }
+    const forward = screen.getByRole('button', { name: '前进 1 分钟' })
+    for (let index = 0; index < 8; index += 1) fireEvent.click(forward)
+    expect(screen.getByText('正在跳转…')).toBeInTheDocument()
+    await waitFor(() => expect(seeks).toEqual([60]))
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+  })
+
+  it('播放中连续点击前进后退仍可恢复播控', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    let playCalls = 0
+    const originalPlay = player.play.bind(player)
+    player.play = async () => {
+      playCalls += 1
+      await originalPlay()
+    }
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    playCalls = 0
+    const forward = screen.getByRole('button', { name: '前进 1 分钟' })
+    const back = screen.getByRole('button', { name: '倒退 10 秒' })
+    fireEvent.click(forward)
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    expect(playCalls).toBe(0)
+    fireEvent.click(back)
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    expect(playCalls).toBe(0)
+    fireEvent.click(screen.getByRole('button', { name: '暂停播放' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+  })
+
+  it('播放中连点前进 1 分钟只跳一次并保持可暂停', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    const seeks: number[] = []
+    const originalSeek = player.seek.bind(player)
+    player.seek = async (seconds) => {
+      seeks.push(seconds)
+      await new Promise<void>((resolve) => { setTimeout(resolve, 20) })
+      await originalSeek(seconds)
+    }
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    const forward = screen.getByRole('button', { name: '前进 1 分钟' })
+    for (let index = 0; index < 6; index += 1) fireEvent.click(forward)
+    expect(screen.getByText('正在跳转…')).toBeInTheDocument()
+    expect(forward).toBeDisabled()
+    await waitFor(() => expect(seeks).toEqual([60]))
+    await waitFor(() => expect(element.paused).toBe(false))
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    await waitFor(() => expect(forward).toBeEnabled())
+    fireEvent.click(screen.getByRole('button', { name: '暂停播放' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+  })
+
+  it('连续快速点击进度条合并 seek 且跳转期间锁定控件', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    const seeks: number[] = []
+    const originalSeek = player.seek.bind(player)
+    player.seek = async (seconds) => {
+      seeks.push(seconds)
+      await new Promise<void>((resolve) => { setTimeout(resolve, 25) })
+      await originalSeek(seconds)
+    }
+    const progress = screen.getByRole('slider', { name: '播放进度' })
+    fireEvent.pointerDown(progress)
+    fireEvent.change(progress, { target: { value: '15' } })
+    fireEvent.change(progress, { target: { value: '35' } })
+    fireEvent.change(progress, { target: { value: '55' } })
+    fireEvent.pointerUp(progress)
+    expect(screen.getByText('正在跳转…')).toBeInTheDocument()
+    await waitFor(() => expect(seeks.length).toBe(1))
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    expect(seeks.at(-1)).toBe(55)
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+  })
+
+  it('连续拖动进度条后播放控制仍可响应', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
+    await waitFor(() => expect(element.paused).toBe(false))
+    const progress = screen.getByRole('slider', { name: '播放进度' })
+    fireEvent.pointerDown(progress)
+    fireEvent.change(progress, { target: { value: '20' } })
+    fireEvent.change(progress, { target: { value: '40' } })
+    fireEvent.change(progress, { target: { value: '60' } })
+    fireEvent.pointerUp(progress)
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('当前时间：01:00')).toBeVisible())
+    fireEvent.click(screen.getByRole('button', { name: '暂停播放' }))
+    await waitFor(() => expect(element.paused).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(screen.queryByText('播放状态：seeking')).not.toBeInTheDocument()
+  })
+
+  it('暂停后连续点击字幕后仍可恢复播放', async () => {
+    const { element, player } = await renderHighlightWorkspace()
+    const originalSeek = player.seek.bind(player)
+    let inFlight = 0
+    player.seek = async (seconds) => {
+      inFlight += 1
+      try {
+        await new Promise<void>((resolve) => { setTimeout(resolve, 15) })
+        await originalSeek(seconds)
+      } finally {
+        inFlight -= 1
+      }
+    }
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
+    await waitFor(() => expect(element.paused).toBe(false))
+    fireEvent.click(screen.getByRole('tab', { name: '字幕' }))
+    const cue = screen.getByRole('button', { name: /00:10/ })
+    fireEvent.click(cue)
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
+    await waitFor(() => expect(element.paused).toBe(true))
+    fireEvent.click(cue)
+    fireEvent.click(cue)
+    fireEvent.click(cue)
+    fireEvent.click(cue)
+    await waitFor(() => expect(screen.queryByText('正在跳转…')).not.toBeInTheDocument())
+    fireEvent.click(screen.getByLabelText('视频播放画面'))
+    await waitFor(() => expect(element.paused).toBe(false))
+    expect(screen.queryByText('播放状态：seeking')).not.toBeInTheDocument()
+    await waitFor(() => expect(inFlight).toBe(0))
   })
 
   it('统一进度条和字幕点击保持暂停，不隐式开始播放', async () => {
@@ -446,8 +689,7 @@ describe('Bilibili 字幕与纯媒体播放器集成边界', () => {
     fireEvent.change(screen.getByLabelText('用户名'), { target: { value: 'user' } })
     fireEvent.change(screen.getByLabelText('密码'), { target: { value: '123456' } })
     fireEvent.click(screen.getByRole('button', { name: '登录' }))
-    fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: video.url } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo(video.url)
 
     expect(await screen.findByRole('heading', { name: video.title })).toBeVisible()
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('字幕需要登录或当前会话无权访问'))

@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import './globals.css'
 import { EasyNoteApp } from './App'
 import type { ApplicationServices, PlatformSessionContext } from '../application/ports'
 import { ElectronCompleteNoteWindow } from '../platform/complete-note-window'
@@ -7,6 +8,7 @@ import { BilibiliPublicPlatform } from '../platform/bilibili'
 import { PublicVideoPlatform } from '../platform/video-platform'
 import { YouTubePublicPlatform } from '../platform/youtube'
 import { LocalStorageSubtitlePreferences } from '../application/subtitle-preferences'
+import { publicYouTubeSessionContext, shouldUseYouTubePlatformFetch } from '../application/youtube-network'
 import { PublicVideoPlayer } from '../platform/video-player'
 import { BilibiliDirectMediaPlayer } from '../platform/bilibili-direct-media-player'
 import { BilibiliSessionPlayer } from '../platform/bilibili-session-player'
@@ -18,16 +20,26 @@ const unavailableAi = {
   analyze: async () => { throw new Error('AI 服务尚未配置') },
 }
 
-const configuredAi = window.easyNote?.ai
-  ? { name: 'DeepSeek 视频分析', analyze: window.easyNote.ai.analyze, ask: window.easyNote.ai.ask }
+type RendererAiService = ApplicationServices['ai'] & {
+  readonly tidyNote?: NonNullable<NonNullable<Window['easyNote']>['ai']['tidyNote']>
+}
+
+const configuredAi: RendererAiService = window.easyNote?.ai
+  ? {
+      name: 'DeepSeek 视频分析',
+      analyze: window.easyNote.ai.analyze,
+      ask: window.easyNote.ai.ask,
+      tidyNote: window.easyNote.ai.tidyNote,
+    }
   : unavailableAi
 
 const sessionFetch = async (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext): Promise<Response> => {
-  const bridge = sessionContext ? window.easyNote?.platformFetch : undefined
-  if (!bridge || !sessionContext) return fetch(input, init)
+  const resolvedContext = sessionContext ?? (shouldUseYouTubePlatformFetch(input) ? publicYouTubeSessionContext(Boolean(window.easyNote?.platformFetch)) : undefined)
+  const bridge = resolvedContext ? window.easyNote?.platformFetch : undefined
+  if (!bridge || !resolvedContext) return fetch(input, init)
   let result
   try {
-    result = await bridge(input, init, sessionContext)
+    result = await bridge(input, init, resolvedContext)
   } catch (cause) {
     const kind = cause && typeof cause === 'object' && 'kind' in cause ? cause.kind : undefined
     if (kind === 'login-required') return new Response(null, { status: 401 })

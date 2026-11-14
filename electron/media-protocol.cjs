@@ -39,9 +39,10 @@ function createMediaProtocolHandler({ bridge, owners, isAuthorizedRequest }) {
     if (!isAuthorizedRequest(request, owner)) return new Response(null, { status: 403 })
     const range = requestHeader(request, 'Range') || 'bytes=0-'
     try {
-      const result = await bridge.request(handle, range)
+      const result = await bridge.request(handle, range, request.signal)
       return new Response(result.body, { status: result.status, headers: result.headers })
     } catch (error) {
+      if (request.signal?.aborted || error?.name === 'AbortError') return new Response(null, { status: 499 })
       return new Response(null, { status: error instanceof MediaBridgeError ? errorStatus(error.kind) : 502 })
     }
   }

@@ -5,14 +5,17 @@ import { BilibiliPublicPlatform } from '../../src/platform/bilibili'
 import { LocalStorageSubtitlePreferences } from '../../src/application/subtitle-preferences'
 import { LocalStorageWorkspacePersistence } from '../../src/application/persistence'
 import type { ApplicationServices, SubtitlePreference, SubtitlePreferences } from '../../src/application/ports'
+import { loadWorkspaceVideo } from './workspace-load-helpers'
 
 const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })
+const WBI_NAV = { code: 0, data: { wbi_img: { img_url: 'https://i0.hdslb.com/bfs/wbi/7cd08494.png', sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff.png' } } }
 afterEach(() => { cleanup(); localStorage.clear(); vi.restoreAllMocks() })
 
 function servicesFor(field = 'subtitles'): ApplicationServices {
   const platform = new BilibiliPublicPlatform({ fetch: async (url) => {
-    if (url.includes('/x/web-interface/view')) return json({ code: 0, data: { bvid: 'BVfixture', cid: 42, title: 'Offline fixture', duration: 60 } })
-    if (url.includes('/x/player/v2')) return json({ code: 0, data: { subtitle: { [field]: [
+    if (url.includes('/x/web-interface/view')) return json({ code: 0, data: { bvid: 'BVfixture', aid: 100, cid: 42, title: 'Offline fixture', duration: 60 } })
+    if (url.includes('/x/web-interface/nav')) return json(WBI_NAV)
+    if (url.includes('/x/player/wbi/v2')) return json({ code: 0, data: { subtitle: { [field]: [
       { lan: 'en', lan_doc: 'English', subtitle_url: '/bfs/subtitle/en.json' },
       { lan: 'zh-CN', lan_doc: '中文', subtitle_url: '/bfs/subtitle/zh.json' },
     ] } } })
@@ -32,14 +35,18 @@ function login() {
 }
 
 async function load() {
-  fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: 'https://www.bilibili.com/video/BVfixture' } })
-  fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+  loadWorkspaceVideo('https://www.bilibili.com/video/BVfixture')
   await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
 }
 
 function settings() {
   fireEvent.click(screen.getByRole('button', { name: '设置' }))
   fireEvent.click(screen.getByRole('button', { name: '字幕偏好' }))
+}
+
+function logout() {
+  fireEvent.click(screen.getByRole('button', { name: '账户：user' }))
+  fireEvent.click(screen.getByRole('button', { name: '退出当前账户' }))
 }
 
 for (const field of ['list', 'subtitles']) {
@@ -68,7 +75,7 @@ it('保存英文偏好仅影响下次加载，重新挂载恢复，不重载当�
   fireEvent.click(screen.getByRole('button', { name: '保存字幕偏好' }))
   expect(await screen.findByRole('status')).toHaveTextContent('已保存')
   expect(screen.getByText(/下次加载视频生效/)).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+  fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
   expect(screen.getByText('字幕语言：中文')).toBeVisible()
   expect(services.ai.analyze).not.toHaveBeenCalled()
   await load()
@@ -78,7 +85,7 @@ it('保存英文偏好仅影响下次加载，重新挂载恢复，不重载当�
   login()
   settings()
   await waitFor(() => expect(screen.getByRole('combobox', { name: '字幕偏好' })).toHaveValue('en'))
-  fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+  fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
   await load()
   expect(screen.getByText('字幕语言：English')).toBeVisible()
 })
@@ -97,7 +104,7 @@ it('本机偏好与恢复快照的实际语言独立，退出/清数据均保留
   expect(await screen.findByText('字幕语言：中文')).toBeVisible()
   settings()
   await waitFor(() => expect(screen.getByRole('combobox', { name: '字幕偏好' })).toHaveValue('en'))
-  fireEvent.click(screen.getByRole('button', { name: '退出登录' }))
+  logout()
   login()
   expect(await screen.findByText('字幕语言：中文')).toBeVisible()
   expect(await new LocalStorageSubtitlePreferences(localStorage).load()).toBe('en')
@@ -142,7 +149,7 @@ it('保存失败可见，仍按已保存偏好播放和加载字幕', async () =
   fireEvent.click(screen.getByRole('button', { name: '保存字幕偏好' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('字幕偏好保存失败')
   expect(screen.getByRole('slider', { name: '播放进度' })).toBeEnabled()
-  fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+  fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
   await load()
   expect(screen.getByText('字幕语言：中文')).toBeVisible()
 })
@@ -156,7 +163,7 @@ it('跟随平台目录默认保存后，下次加载使用首个可用轨道', a
   fireEvent.change(screen.getByRole('combobox', { name: '字幕偏好' }), { target: { value: 'platform-default' } })
   fireEvent.click(screen.getByRole('button', { name: '保存字幕偏好' }))
   await screen.findByRole('status')
-  fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+  fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
   await load()
   expect(screen.getByText('字幕语言：English')).toBeVisible()
 })
@@ -169,15 +176,14 @@ it('一次视频加载只读取一次选择时的偏好，加载中保存只影�
   services.player.load = async () => { await new Promise<void>((resolve) => { release = resolve }) }
   render(<EasyNoteApp services={services} />)
   login()
-  fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVfixture' } })
-  fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+  loadWorkspaceVideo('https://www.bilibili.com/video/BVfixture')
   await waitFor(() => expect(release).toBeTypeOf('function'))
   settings()
   await waitFor(() => expect(screen.getByRole('combobox', { name: '字幕偏好' })).toBeEnabled())
   fireEvent.change(screen.getByRole('combobox', { name: '字幕偏好' }), { target: { value: 'en' } })
   fireEvent.click(screen.getByRole('button', { name: '保存字幕偏好' }))
   await screen.findByRole('status')
-  fireEvent.click(screen.getByRole('button', { name: '视频助手' }))
+  fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
   release()
   expect(await screen.findByText('字幕语言：中文')).toBeVisible()
   services.player.load = async () => {}
@@ -195,8 +201,7 @@ it('旧 mount 的偏好读取迟到，不覆盖新 mount 视频字幕', async ()
   const services = { ...servicesFor(), subtitlePreferences: preferences }
   const first = render(<EasyNoteApp services={services} />)
   login()
-  fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://www.bilibili.com/video/BVfixture' } })
-  fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+  loadWorkspaceVideo('https://www.bilibili.com/video/BVfixture')
   await screen.findByRole('heading', { name: 'Offline fixture' })
   first.unmount()
   render(<EasyNoteApp services={services} />)

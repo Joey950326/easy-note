@@ -10,6 +10,8 @@ interface YouTubeCaptionTrack {
 
 const youtubeHosts = new Set(['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com', 'youtu.be'])
 
+export const youtubeBrowserUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
 function isVideoId(value: string | null): value is string {
   return Boolean(value && /^[A-Za-z0-9_-]{6,}$/.test(value))
 }
@@ -50,15 +52,13 @@ function nestedRecord(value: unknown, ...keys: string[]): Record<string, unknown
   return current
 }
 
-function extractJsonObject(html: string): unknown {
-  const marker = html.indexOf('ytInitialPlayerResponse')
-  const start = html.indexOf('{', marker < 0 ? 0 : marker)
+function parseBalancedJsonObject(source: string, start: number): unknown {
   if (start < 0) return null
   let depth = 0
   let inString = false
   let escaped = false
-  for (let index = start; index < html.length; index += 1) {
-    const character = html[index]
+  for (let index = start; index < source.length; index += 1) {
+    const character = source[index]
     if (inString) {
       if (escaped) escaped = false
       else if (character === '\\') escaped = true
@@ -73,7 +73,7 @@ function extractJsonObject(html: string): unknown {
       depth -= 1
       if (depth === 0) {
         try {
-          return JSON.parse(html.slice(start, index + 1))
+          return JSON.parse(source.slice(start, index + 1))
         } catch {
           return null
         }
@@ -81,6 +81,89 @@ function extractJsonObject(html: string): unknown {
     }
   }
   return null
+}
+
+function extractJsonObject(html: string, marker: string): unknown {
+  const markerIndex = html.indexOf(marker)
+  if (markerIndex < 0) return null
+  const start = html.indexOf('{', markerIndex + marker.length)
+  return parseBalancedJsonObject(html, start)
+}
+
+function extractPlayerResponseFromHtml(html: string): unknown {
+  const parsed = extractJsonObject(html, 'ytInitialPlayerResponse')
+  if (parsed) return parsed
+  const assignment = html.match(/ytInitialPlayerResponse\s*=\s*\{/)
+  if (assignment?.index !== undefined) {
+    const braceIndex = assignment[0].indexOf('{')
+    return parseBalancedJsonObject(html, assignment.index + braceIndex)
+  }
+  return null
+}
+
+interface InnertubeConfig {
+  readonly apiKey: string
+  readonly clientVersion: string
+}
+
+function extractInnertubeConfig(html: string): InnertubeConfig | null {
+  const apiKey = html.match(/"INNERTUBE_API_KEY":"([^"]+)"/)?.[1]
+  const clientVersion = html.match(/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/)?.[1]
+  if (!apiKey || !clientVersion) return null
+  return { apiKey, clientVersion }
+}
+
+function resolveCaptionRequestUrl(baseUrl: string): string {
+  try {
+    const url = new URL(baseUrl, 'https://www.youtube.com')
+    if (!url.searchParams.has('fmt')) url.searchParams.set('fmt', 'json3')
+    return url.toString()
+  } catch {
+    return baseUrl
+  }
+}
+
+async function fetchInnertubePlayerResponse(
+  videoId: string,
+  html: string,
+  fetcher: YouTubeFetch,
+  sessionContext?: PlatformSessionContext,
+): Promise<unknown> {
+  const config = extractInnertubeConfig(html)
+  if (!config) return null
+  const endpoint = `https://www.youtube.com/youtubei/v1/player?key=${encodeURIComponent(config.apiKey)}&prettyPrint=false`
+  const response = await fetcher(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: '*/*',
+      'Accept-Language': 'zh-CN,en;q=0.9',
+      'User-Agent': youtubeBrowserUserAgent,
+    },
+    body: JSON.stringify({
+      context: {
+        client: {
+          clientName: 'WEB',
+          clientVersion: config.clientVersion,
+          hl: 'zh-CN',
+          gl: 'US',
+        },
+      },
+      videoId,
+    }),
+  }, sessionContext)
+  if (!response.ok) return null
+  try {
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
+const watchPageHeaders: HeadersInit = {
+  Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'zh-CN,zh;q=0.9,en;q=0.8',
+  'User-Agent': youtubeBrowserUserAgent,
 }
 
 function decodeHtml(value: string): string {
@@ -200,8 +283,8 @@ export class YouTubePublicPlatform implements PlatformBoundary {
       }
     }
 
-    const watchUrl = `${this.watchUrlBase}?v=${encodeURIComponent(videoId)}`
-    const pageResponse = await this.fetcher(watchUrl, undefined, sessionContext)
+    const watchUrl = `${this.watchUrlBase}?v=${encodeURIComponent(videoId)}&hl=zh-CN`
+    const pageResponse = await this.fetcher(watchUrl, { headers: watchPageHeaders }, sessionContext)
     if (!pageResponse.ok) throw new Error('YouTube 视频不存在、私密或已失效')
     const page = await pageResponse.text()
     let playerResponse: unknown = null
@@ -210,7 +293,11 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     } catch {
       playerResponse = null
     }
-    playerResponse ??= extractJsonObject(page)
+    playerResponse ??= extractPlayerResponseFromHtml(page)
+    if (!captionTracks(playerResponse).length) {
+      const innertubeResponse = await fetchInnertubePlayerResponse(videoId, page, this.fetcher, sessionContext)
+      if (innertubeResponse && captionTracks(innertubeResponse).length) playerResponse = innertubeResponse
+    }
 
     const details = nestedRecord(playerResponse, 'videoDetails')
     const microformat = nestedRecord(playerResponse, 'microformat', 'playerMicroformatRenderer')
@@ -250,7 +337,7 @@ export class YouTubePublicPlatform implements PlatformBoundary {
     const track = chooseCaptionTrack(tracks, languagePreference)
     if (!track) throw new Error('视频没有可用字幕')
 
-    const response = await this.fetcher(track.baseUrl, undefined, sessionContext)
+    const response = await this.fetcher(resolveCaptionRequestUrl(track.baseUrl), undefined, sessionContext)
     if (!response.ok) throw new Error('YouTube 字幕加载失败')
     const cues = parseCaptionCues(await response.text())
     if (!cues.length) throw new Error('视频没有可用字幕')

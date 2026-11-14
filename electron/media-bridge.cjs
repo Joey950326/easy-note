@@ -112,8 +112,27 @@ function createMediaBridge(options = {}) {
   if (typeof options.sessionForPartition !== 'function') throw new TypeError('媒体桥需要 partition session 工厂')
   const playUrlEndpoint = options.playUrlEndpoint || 'https://api.bilibili.com/x/player/playurl'
   const handles = new Map()
+  const pendingOpens = new Set()
 
   async function open(video, sessionContext) {
+    const openRequest = { controller: new AbortController(), promise: null }
+    openRequest.promise = openWithRequest(video, sessionContext, openRequest)
+    pendingOpens.add(openRequest)
+    try {
+      return await openRequest.promise
+    } finally {
+      pendingOpens.delete(openRequest)
+    }
+  }
+
+  function throwIfAborted(signal) {
+    if (!signal?.aborted) return
+    const error = new Error('The operation was aborted')
+    error.name = 'AbortError'
+    throw error
+  }
+
+  async function openWithRequest(video, sessionContext, openRequest) {
     assertRequestContext(video, sessionContext)
     const platformSession = options.sessionForPartition(sessionContext.partition)
     if (!platformSession || typeof platformSession.fetch !== 'function') fail('network', 'Bilibili 会话不可用')
@@ -123,56 +142,148 @@ function createMediaBridge(options = {}) {
         method: 'GET',
         headers: { Accept: 'application/json', Referer: 'https://www.bilibili.com/' },
         redirect: 'manual',
+        signal: openRequest.controller.signal,
       })
-    } catch {
+    } catch (error) {
+      if (openRequest.controller.signal.aborted || error?.name === 'AbortError') throw error
       fail('network', 'Bilibili 播放解析请求失败')
     }
+    throwIfAborted(openRequest.controller.signal)
     if (response.status >= 500) fail('network', 'Bilibili 播放解析请求失败')
     let payload
     try { payload = await response.json() } catch { fail('network', 'Bilibili 播放解析响应不可解析') }
+    throwIfAborted(openRequest.controller.signal)
     const failure = apiFailure(response.status, payload)
     if (failure) throw failure
     if (response.status < 200 || response.status >= 300 || payload?.code !== 0) fail('unavailable', 'Bilibili 播放解析未成功')
     const mediaUrl = classifyMediaData(payload?.data)
     const parsedMediaUrl = assertBilibiliUrl(mediaUrl, 'Bilibili 媒体地址不受支持')
+    throwIfAborted(openRequest.controller.signal)
     const handle = randomUUID().replace(/-/g, '')
-    handles.set(handle, { mediaUrl: parsedMediaUrl.toString(), sessionContext, platformSession })
+    handles.set(handle, { mediaUrl: parsedMediaUrl.toString(), sessionContext, platformSession, requests: new Set() })
     return { handle, source: `easy-note-media://${handle}`, sourceKind: 'muxed' }
   }
 
-  async function request(handle, range) {
+  function createRequestState(entry, signal) {
+    const state = {
+      controller: new AbortController(),
+      reader: null,
+      closed: false,
+      finalized: false,
+      finalizePromise: null,
+    }
+    const abort = () => state.controller.abort()
+    if (signal?.aborted) state.controller.abort()
+    else signal?.addEventListener('abort', abort, { once: true })
+
+    state.finalize = async (options = {}) => {
+      if (state.finalizePromise) return state.finalizePromise
+      state.closed = true
+      state.finalizePromise = (async () => {
+        if (options.abort !== false) state.controller.abort()
+        if (options.cancelReader && state.reader && typeof state.reader.cancel === 'function') {
+          const cancellation = Promise.resolve().then(() => state.reader.cancel(options.reason)).catch(() => undefined)
+          if (options.waitForReader) await cancellation
+        }
+        signal?.removeEventListener?.('abort', abort)
+        entry.requests.delete(state)
+        state.finalized = true
+      })()
+      return state.finalizePromise
+    }
+    entry.requests.add(state)
+    return state
+  }
+
+  function wrapResponseBody(body, state) {
+    if (!body || typeof body.getReader !== 'function' || typeof ReadableStream !== 'function') {
+      void state.finalize({ abort: false })
+      return body
+    }
+    const reader = body.getReader()
+    state.reader = reader
+    return new ReadableStream({
+      async pull(controller) {
+        if (state.closed) return
+        try {
+          const result = await reader.read()
+          if (state.closed) return
+          if (result.done) {
+            controller.close()
+            await state.finalize({ abort: false })
+            return
+          }
+          controller.enqueue(result.value)
+        } catch (error) {
+          if (state.closed) return
+          controller.error(error)
+          await state.finalize()
+        }
+      },
+      async cancel(reason) {
+        await state.finalize({ cancelReader: true, waitForReader: true, reason })
+      },
+    })
+  }
+
+  async function discardResponseBody(response) {
+    try { await response?.body?.cancel?.() } catch {}
+  }
+
+  async function request(handle, range, signal) {
     const entry = handles.get(handle)
     if (!entry) fail('expired-url', 'Bilibili 媒体句柄已失效')
     if (typeof range !== 'string' || !/^bytes=\d+(?:-\d*)?$/.test(range)) fail('unavailable', '媒体 Range 请求无效')
+    const state = createRequestState(entry, signal)
     let response
     try {
-      response = await fetchMedia(entry, range)
+      response = await fetchMedia(entry, range, state.controller.signal)
+      const failure = await mediaFailure(response)
+      if (failure) {
+        await discardResponseBody(response)
+        await state.finalize()
+        throw failure
+      }
+      if (!response.body) await state.finalize({ abort: false })
+      return {
+        status: response.status,
+        headers: responseHeaders(response.headers, entry.mediaUrl),
+        body: wrapResponseBody(response.body, state),
+      }
     } catch (error) {
+      await state.finalize({ cancelReader: true })
+      if (signal?.aborted || state.controller.signal.aborted || error?.name === 'AbortError') throw error
       if (error instanceof MediaBridgeError) throw error
       fail('network', 'Bilibili 媒体请求失败')
-    }
-    const failure = await mediaFailure(response)
-    if (failure) throw failure
-    return {
-      status: response.status,
-      headers: responseHeaders(response.headers, entry.mediaUrl),
-      body: response.body,
     }
   }
 
   async function close(handle) {
+    const entry = handles.get(handle)
+    if (!entry) return
     handles.delete(handle)
+    await Promise.all([...entry.requests].map((state) => state.finalize({ cancelReader: true })))
   }
 
-  async function fetchMedia(entry, range) {
+  async function closeAll() {
+    for (const openRequest of pendingOpens) openRequest.controller.abort()
+    await Promise.all([
+      ...[...pendingOpens].map((openRequest) => openRequest.promise?.catch(() => undefined)),
+      ...[...handles.keys()].map((handle) => close(handle)),
+    ])
+  }
+
+  async function fetchMedia(entry, range, signal) {
     let url = entry.mediaUrl
     for (let redirectCount = 0; redirectCount <= 2; redirectCount += 1) {
       const response = await entry.platformSession.fetch(url, {
         method: 'GET',
         headers: { Range: range, Referer: 'https://www.bilibili.com/' },
         redirect: 'manual',
+        signal,
       })
       if (![301, 302, 303, 307, 308].includes(response.status)) return response
+      await discardResponseBody(response)
       const location = headerValue(response.headers, 'location')
       if (!location) fail('network', 'Bilibili 媒体重定向缺少地址')
       const redirected = new URL(location, url)
@@ -182,7 +293,7 @@ function createMediaBridge(options = {}) {
     fail('network', 'Bilibili 媒体重定向次数过多')
   }
 
-  return { open, request, close }
+  return { open, request, close, closeAll }
 }
 
 module.exports = { createMediaBridge, MediaBridgeError }

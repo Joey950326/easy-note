@@ -4,13 +4,15 @@ import { YouTubePublicPlatform } from '../../src/platform/youtube'
 
 type Track = readonly [code: string, name: string]
 const json = (value: unknown) => new Response(JSON.stringify(value))
+const WBI_NAV = { code: 0, data: { wbi_img: { img_url: 'https://i0.hdslb.com/bfs/wbi/7cd08494.png', sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff.png' } } }
 
 for (const platformName of ['Bilibili', 'YouTube']) {
   describe(`${platformName} 字幕偏好选择`, () => {
     async function select(tracks: readonly Track[], preference?: string) {
       const platform = platformName === 'Bilibili'
         ? new BilibiliPublicPlatform({ fetch: async (url) => {
-          if (url.includes('/x/player/v2')) return json({ code: 0, data: { subtitle: { list: tracks.map(([lan, lan_doc], index) => ({ lan, lan_doc, subtitle_url: `/bfs/subtitle/${index}.json` })) } } })
+          if (url.includes('/x/web-interface/nav')) return json(WBI_NAV)
+          if (url.includes('/x/player/wbi/v2')) return json({ code: 0, data: { subtitle: { list: tracks.map(([lan, lan_doc], index) => ({ lan, lan_doc, subtitle_url: `/bfs/subtitle/${index}.json` })) } } })
           return json({ body: [{ from: 0, to: 1, content: 'fixture' }] })
         } })
         : new YouTubePublicPlatform({ fetch: async (url) => {
@@ -19,7 +21,7 @@ for (const platformName of ['Bilibili', 'YouTube']) {
           return new Response('<text start="0" dur="1">fixture</text>')
         } })
       const video = platformName === 'Bilibili'
-        ? { url: 'https://www.bilibili.com/video/BVfixture', title: 'fixture', platform: platformName, platformVideoId: 'BVfixture', platformContentId: '42' }
+        ? { url: 'https://www.bilibili.com/video/BVfixture', title: 'fixture', platform: platformName, platformVideoId: 'BVfixture', platformContentId: '42', platformArchiveId: '100' }
         : await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
       return (await platform.getTranscript(video, preference)).language
     }

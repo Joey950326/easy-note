@@ -6,6 +6,7 @@ export interface VideoReference {
   readonly duration?: number
   readonly platformVideoId?: string
   readonly platformContentId?: string
+  readonly platformArchiveId?: string
 }
 
 export interface SubtitleCue {
@@ -62,6 +63,7 @@ export interface NoteConversationMessage {
 export interface NoteConversationInput {
   readonly video: VideoReference
   readonly transcript: string
+  readonly note: VideoNote
   readonly question: string
   readonly history: readonly NoteConversationMessage[]
 }

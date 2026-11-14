@@ -56,6 +56,7 @@ describe('平台会话请求安全策略', () => {
     const policy = createPlatformRequestPolicy()
 
     expect(policy.validate('Bilibili', 'api', 'https://api.bilibili.com/x/player/v2?bvid=BVfixture')).toBeInstanceOf(URL)
+    expect(policy.validate('Bilibili', 'api', 'https://api.bilibili.com/x/player/wbi/v2?aid=1&cid=2')).toBeInstanceOf(URL)
     expect(policy.validate('Bilibili', 'subtitle', 'https://aisubtitle.hdslb.com/bfs/subtitle/fixture.json')).toBeInstanceOf(URL)
     expect(policy.validate('Bilibili', 'subtitle', 'https://api.bilibili.com/subtitle/fixture.json')).toBeInstanceOf(URL)
     expect(policy.validate('YouTube', 'api', 'https://www.youtube.com/oembed?format=json')).toBeInstanceOf(URL)

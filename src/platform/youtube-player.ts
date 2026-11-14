@@ -51,6 +51,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private currentVolume = 1
   private isMuted = false
   private currentPlaybackRate = 1
+  private playbackIntent: 'playing' | 'paused' = 'paused'
   private pollingHandle: YouTubeTimerHandle | null = null
   private loadGeneration = 0
   private messageAssociation: { readonly id: number; readonly channel: string } = { id: 0, channel: 'easy-note-0' }
@@ -91,12 +92,14 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   play(): Promise<void> {
+    this.playbackIntent = 'playing'
     this.command('playVideo')
     this.emitState('playing')
     return Promise.resolve()
   }
 
   pause(): Promise<void> {
+    this.playbackIntent = 'paused'
     this.command('pauseVideo')
     this.emitState('paused')
     return Promise.resolve()
@@ -106,6 +109,9 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.emitState('seeking')
     this.playbackTime = Math.min(Math.max(0, seconds), this.loadedDuration || Number.POSITIVE_INFINITY)
     this.command('seekTo', [this.playbackTime, true])
+    this.timeUpdateListeners.forEach((listener) => listener(this.playbackTime))
+    // iframe may not echo state after a paused seek; mirror user intent so UI can resume.
+    this.emitState(this.playbackIntent)
     return Promise.resolve()
   }
 

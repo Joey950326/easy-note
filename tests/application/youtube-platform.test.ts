@@ -18,6 +18,24 @@ describe('YouTube 公共视频平台边界', () => {
     expect(isYouTubeVideoUrl('not a url')).toBe(false)
   })
 
+  it('请求 watch 页时携带浏览器 User-Agent，避免 YouTube 返回无字幕的机器人页面', async () => {
+    const calls: RequestInit[] = []
+    const platform = new YouTubePublicPlatform({
+      fetch: async (input, init) => {
+        calls.push(init ?? {})
+        if (input.includes('/oembed')) return response(JSON.stringify({ title: 'UA Fixture' }), true, 'application/json')
+        if (input.includes('/watch')) {
+          return response('<script>var ytInitialPlayerResponse = {"videoDetails":{"title":"UA Fixture","lengthSeconds":"10"},"captions":{"playerCaptionsTracklistRenderer":{"captionTracks":[{"baseUrl":"https://www.youtube.com/api/timedtext?v=ua","languageCode":"en","name":{"simpleText":"English"}}]}}};</script>')
+        }
+        return response('<text start="0" dur="1">ua</text>')
+      },
+    })
+    await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    const watchInit = calls.find((_call, index) => index === 1)
+    const userAgent = new Headers(watchInit?.headers).get('User-Agent') ?? ''
+    expect(userAgent).toContain('Chrome/')
+  })
+
   it('通过可替换的页面和字幕接口加载元数据与带时间信息字幕', async () => {
     const platform = new YouTubePublicPlatform({
       fetch: async (input) => {
@@ -70,6 +88,49 @@ describe('YouTube 公共视频平台边界', () => {
     const publicVideo = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
     await platform.getTranscript(publicVideo)
     expect(contexts).toEqual([undefined, undefined, undefined])
+  })
+
+  it('watch 页缺少内嵌 playerResponse 时回退到 innertube player API 获取字幕轨道', async () => {
+    const playerPayload = {
+      videoDetails: { title: 'Innertube Fixture', author: '作者', lengthSeconds: '90' },
+      captions: {
+        playerCaptionsTracklistRenderer: {
+          captionTracks: [{ baseUrl: 'https://www.youtube.com/api/timedtext?v=fixture&lang=en', languageCode: 'en', name: { simpleText: 'English (auto-generated)' } }],
+        },
+      },
+    }
+    const platform = new YouTubePublicPlatform({
+      fetch: async (input, init) => {
+        if (input.includes('/oembed')) return response(JSON.stringify({ title: 'Innertube Fixture' }), true, 'application/json')
+        if (input.includes('/watch')) {
+          return response('{"config":1}<meta>"INNERTUBE_API_KEY":"fixture-key"</meta>"INNERTUBE_CLIENT_VERSION":"fixture-version"')
+        }
+        if (input.includes('/youtubei/v1/player')) {
+          expect(init?.method).toBe('POST')
+          return response(JSON.stringify(playerPayload), true, 'application/json')
+        }
+        return response(JSON.stringify({ events: [{ tStartMs: 0, dDurationMs: 2000, segs: [{ utf8: '自动字幕' }] }] }), true, 'application/json')
+      },
+    })
+
+    const video = await platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')
+    const transcript = await platform.getTranscript(video)
+
+    expect(video.title).toBe('Innertube Fixture')
+    expect(transcript.text).toBe('自动字幕')
+  })
+
+  it('没有 ytInitialPlayerResponse 时不会误解析页面中的其它 JSON', async () => {
+    const platform = new YouTubePublicPlatform({
+      fetch: async (input) => {
+        if (input.includes('/oembed')) return response(JSON.stringify({ title: 'Broken Fixture' }), true, 'application/json')
+        if (input.includes('/watch')) {
+          return response('{"unrelated":true}"INNERTUBE_API_KEY":"k"</meta>')
+        }
+        return response('', false)
+      },
+    })
+    await expect(platform.openVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).rejects.toThrow('YouTube 视频信息不完整')
   })
 
   it('公共视频没有字幕时返回明确错误', async () => {

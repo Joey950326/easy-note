@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, protocol, safeStorage, session } = require('electron')
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } = require('electron')
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -7,6 +7,11 @@ const { createMediaBridge, MediaBridgeError } = require('./media-bridge.cjs')
 const { createMediaProtocolHandler } = require('./media-protocol.cjs')
 const { createPlatformRequestPolicy, PlatformRequestPolicyError } = require('./platform-request-policy.cjs')
 const { closeWindowMediaHandles } = require('./window-media-cleanup.cjs')
+const { createYouTubeProxyController } = require('./youtube-proxy.cjs')
+const { createAiConfigController } = require('./ai-config.cjs')
+const { createNoteRunBridge } = require('./note-run-bridge.cjs')
+const { attachWorkspaceGuestNavigation } = require('./workspace-guest-navigation.cjs')
+const { createCompleteNoteWindowHost } = require('./complete-note-window.cjs')
 const generatedPrismaClient = path.join(process.resourcesPath || '', 'node_modules/.prisma/client/default.js')
 const { PrismaClient } = require(fs.existsSync(generatedPrismaClient) ? generatedPrismaClient : '@prisma/client')
 const bundledPrismaEngine = path.join(process.resourcesPath || '', 'prisma-engine/query_engine-windows.dll.node')
@@ -26,6 +31,31 @@ const mediaBridge = createMediaBridge({ sessionForPartition: (partition) => sess
 const platformRequestPolicy = createPlatformRequestPolicy({ maxRedirects: 3 })
 const platformRequestKinds = ['api', 'page', 'subtitle']
 let databasePromise
+let youtubeProxyController = null
+let aiConfigController = null
+let noteRunBridge = null
+
+function getNoteRunBridge() {
+  if (!noteRunBridge) {
+    noteRunBridge = createNoteRunBridge({
+      getEffectiveConfig: () => getAiConfigController().getEffectiveConfig(),
+      fetchTranscript: async () => {
+        throw new Error('字幕未就绪，请在工作区加载字幕后重试')
+      },
+    })
+  }
+  return noteRunBridge
+}
+
+function getAiConfigController() {
+  if (!aiConfigController) aiConfigController = createAiConfigController({ app })
+  return aiConfigController
+}
+
+function stripWindowMenu(window) {
+  if (typeof window.setMenuBarVisibility === 'function') window.setMenuBarVisibility(false)
+  if (typeof window.removeMenu === 'function') window.removeMenu()
+}
 
 if (protocol?.registerSchemesAsPrivileged) {
   protocol.registerSchemesAsPrivileged([{
@@ -57,12 +87,14 @@ function createPlatformBrowserWindow(platform) {
     minWidth: 960,
     minHeight: 640,
     title: `Easy Note - ${platform} 浏览`,
+    autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
       partition: platformPartition(platform),
     },
   })
+  stripWindowMenu(window)
   const state = { window, url: platformHomepages[platform], title: platform, closeWaiters: [] }
   platformBrowserWindows.set(platform, state)
   monitorPlatformSession(platform, window.webContents.session)
@@ -190,11 +222,24 @@ function ipcErrorEnvelope(error) {
   return payload ? { __easyNoteError: payload } : null
 }
 
+const youtubeBrowserUserAgent = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
 function safePlatformRequestInit(init) {
   if (!init || typeof init !== 'object') return init
   const headers = new Headers(init.headers)
   for (const name of ['cookie', 'authorization', 'proxy-authorization']) headers.delete(name)
   return { ...init, headers }
+}
+
+function enrichYouTubePlatformRequestInit(platform, kind, init) {
+  const next = safePlatformRequestInit(init ?? {})
+  if (platform !== 'YouTube') return next
+  const headers = new Headers(next.headers)
+  if (!headers.has('User-Agent')) headers.set('User-Agent', youtubeBrowserUserAgent)
+  if ((kind === 'page' || kind === 'api' || kind === 'subtitle') && !headers.has('Accept-Language')) {
+    headers.set('Accept-Language', 'zh-CN,zh;q=0.9,en;q=0.8')
+  }
+  return { ...next, headers }
 }
 
 function hasAuthenticationChallenge(headers) {
@@ -236,6 +281,24 @@ function browserSession(platform) {
   }
 }
 
+ipcMain.handle('easy-note:youtube-proxy:get', async () => {
+  if (!youtubeProxyController) throw new Error('YouTube 代理尚未初始化')
+  return youtubeProxyController.load()
+})
+
+ipcMain.handle('easy-note:youtube-proxy:save', async (_event, value) => {
+  if (!youtubeProxyController) throw new Error('YouTube 代理尚未初始化')
+  if (!value || typeof value !== 'object') throw new Error('YouTube 代理配置无效')
+  return youtubeProxyController.save(value)
+})
+
+ipcMain.handle('easy-note:ai-config:get', async () => getAiConfigController().getPublicView())
+
+ipcMain.handle('easy-note:ai-config:save', async (_event, value) => {
+  if (!value || typeof value !== 'object') throw new Error('AI 配置无效')
+  return getAiConfigController().save(value)
+})
+
 ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionContext) => {
   if (typeof input !== 'string' || !sessionContext || !supportedPlatforms.has(sessionContext.platform) || sessionContext.partition !== platformPartition(sessionContext.platform)) throw new Error('平台会话上下文无效')
   const kind = platformRequestKind(sessionContext.platform, input)
@@ -243,7 +306,7 @@ ipcMain.handle('easy-note:platform-fetch', async (_event, input, init, sessionCo
   monitorPlatformSession(sessionContext.platform, platformSession)
   let response
   try {
-    response = await platformRequestPolicy.fetch(sessionContext.platform, kind, platformSession, input, safePlatformRequestInit(init))
+    response = await platformRequestPolicy.fetch(sessionContext.platform, kind, platformSession, input, enrichYouTubePlatformRequestInit(sessionContext.platform, kind, init))
   } catch (error) {
     const failure = ipcErrorEnvelope(error)
     if (failure) return failure
@@ -288,6 +351,10 @@ ipcMain.handle('easy-note:media:open', async (event, video, sessionContext) => {
   const sender = assertMediaCaller(event)
   try {
     const opened = await mediaBridge.open(video, sessionContext)
+    if (sender.isDestroyed?.() || (mainApplicationWindow && (mainApplicationWindow.webContents !== sender || mainApplicationWindow.isDestroyed?.()))) {
+      await mediaBridge.close(opened.handle).catch(() => undefined)
+      throw new Error('媒体桥调用方已销毁')
+    }
     mediaHandleOwners.set(opened.handle, { sender, origin: applicationRendererOrigin() })
     return opened
   } catch (error) {
@@ -320,24 +387,23 @@ function registerMediaProtocol() {
   appProtocol.handle('easy-note-media', handler)
 }
 
-ipcMain.handle('easy-note:platform-browser:open', async (_event, platform) => {
-  createPlatformBrowserWindow(platform)
-})
+ipcMain.handle('easy-note:platform-browser:open', async () => undefined)
 
 ipcMain.handle('easy-note:platform-browser:login', async (_event, platform) => {
-  createPlatformBrowserWindow(platform)
-  await waitForPlatformBrowserClose(platform)
+  assertSupportedPlatform(platform)
   const platformSession = session.fromPartition(platformPartition(platform))
-  if (!await hasAuthenticatedPlatformCookie(platform, platformSession)) throw new Error(`未检测到 ${platform} 登录状态，请在平台页面完成网页登录后再关闭窗口`)
+  monitorPlatformSession(platform, platformSession)
+  if (!await hasAuthenticatedPlatformCookie(platform, platformSession)) {
+    throw new Error(`未检测到 ${platform} 登录状态，请在工作区网页中完成登录后再确认绑定`)
+  }
   clearPlatformSessionExpired(platform)
   return { ...browserSession(platform), session: `electron-platform-cookie:${platform}:${randomUUID()}` }
 })
 
 ipcMain.handle('easy-note:platform-browser:select', async (_event, platform) => {
-  const state = createPlatformBrowserWindow(platform)
-  const snapshot = await waitForPlatformBrowserClose(platform)
+  assertSupportedPlatform(platform)
   if (isPlatformSessionExpired(platform)) throw new Error(platformAuthenticationError)
-  return platformVideoFromUrl(platform, snapshot.url, snapshot.title)
+  throw new Error(`请在工作区主区域打开 ${platform} 视频详情页后加载视频`)
 })
 
 ipcMain.handle('easy-note:platform-browser:get-session', async (_event, platform) => {
@@ -516,82 +582,53 @@ ipcMain.handle('easy-note:markdown-export', async (event, { filename, content })
   await fs.promises.writeFile(result.filePath, content, 'utf8')
 })
 
-async function requestDeepSeek(input, mode) {
-  const apiKey = process.env.DEEPSEEK_API_KEY?.trim()
-  if (!apiKey) throw new Error('DeepSeek API Key 未配置，请在外部配置中设置 DEEPSEEK_API_KEY')
+ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => {
   if (!input || typeof input.transcript !== 'string' || !input.video) throw new Error('视频请求输入无效')
-  const endpoint = process.env.DEEPSEEK_API_ENDPOINT || 'https://api.deepseek.com/chat/completions'
-  const model = process.env.DEEPSEEK_MODEL || 'deepseek-v4-flash'
-  const isAnalysis = mode === 'analyze'
-  const messages = isAnalysis
-    ? [
-        { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
-        { role: 'user', content: JSON.stringify({ task: '根据带时间字幕生成约 5–8 条视频看点（最多 10 条）和结构化视频笔记', video: { title: input.video.title, platform: input.video.platform }, transcript: input.transcript, output: { highlights: [{ startTime: 'number', title: 'string', description: 'string' }], note: { overview: 'string', keyPoints: [{ text: 'string', timestamp: 'number，可选' }], actionItems: ['string'], summary: 'string' } } }) },
-      ]
-    : [
-        { role: 'system', content: '你是视频笔记助手。请根据视频字幕用中文回答用户问题，不要修改或重写原始视频笔记。' },
-        ...(Array.isArray(input.history) ? input.history : []).map((message) => ({ role: message.role, content: message.content })),
-        { role: 'user', content: JSON.stringify({ task: '回答围绕当前视频的追问', video: { title: input.video.title, platform: input.video.platform }, transcript: input.transcript, question: input.question }) },
-      ]
-  const response = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-    body: JSON.stringify({ model, temperature: isAnalysis ? 0.2 : 0.3, ...(isAnalysis ? { response_format: { type: 'json_object' } } : {}), messages }),
-  })
-  if (!response.ok) throw new Error(`DeepSeek 服务请求失败（HTTP ${response.status}）`)
-  let payload
-  try { payload = await response.json() } catch { throw new Error('DeepSeek 返回内容格式无效') }
-  const content = payload?.choices?.[0]?.message?.content
-  if (typeof content !== 'string' || (!isAnalysis && !content.trim())) throw new Error('DeepSeek 返回内容格式无效')
-  if (!isAnalysis) return content.trim()
-  let parsed
-  try { parsed = JSON.parse(content.replace(/^```json\s*/i, '').replace(/\s*```$/, '').trim()) } catch { throw new Error('DeepSeek 返回内容不是有效 JSON') }
-  return validateDeepSeekAnalysisResult(parsed)
+  return getNoteRunBridge().analyze(input)
+})
+ipcMain.handle('easy-note:deepseek-ask', async (_event, input) => {
+  if (!input || typeof input.transcript !== 'string' || !input.video) throw new Error('视频请求输入无效')
+  return getNoteRunBridge().ask(input)
+})
+ipcMain.handle('easy-note:note-tidy', async (_event, input) => {
+  if (!input || !input.video || !input.note) throw new Error('整理笔记输入无效')
+  return getNoteRunBridge().tidyNote(input)
+})
+ipcMain.handle('easy-note:note-run-cancel', async (_event, { videoUrl }) => {
+  if (typeof videoUrl !== 'string' || !videoUrl.trim()) throw new Error('视频地址无效')
+  await getNoteRunBridge().cancel(videoUrl)
+})
+
+function resolveCompleteNotePage() {
+  const developmentUrl = process.env.ELECTRON_RENDERER_URL
+  if (developmentUrl) {
+    const base = developmentUrl.endsWith('/') ? developmentUrl : `${developmentUrl}/`
+    return { kind: 'url', url: new URL('complete-note.html', base).href }
+  }
+  return { kind: 'file', filePath: path.join(__dirname, '../dist/complete-note.html') }
 }
 
-function validateDeepSeekAnalysisResult(value) {
-  if (!value || typeof value !== 'object') throw new Error('DeepSeek 分析结果格式无效')
-  if (!Array.isArray(value.highlights)) throw new Error('DeepSeek 视频看点格式无效')
-  const highlights = value.highlights.map((item) => {
-    if (!item || typeof item !== 'object' || typeof item.startTime !== 'number' || !Number.isFinite(item.startTime) || typeof item.title !== 'string' || typeof item.description !== 'string') throw new Error('DeepSeek 视频看点格式无效')
-    return { startTime: Math.max(0, item.startTime), title: item.title, description: item.description }
-  }).slice(0, 10)
-  const note = value.note
-  if (!note || typeof note !== 'object' || typeof note.overview !== 'string' || typeof note.summary !== 'string' || !Array.isArray(note.keyPoints) || !Array.isArray(note.actionItems)) throw new Error('DeepSeek 视频笔记格式无效')
-  const keyPoints = note.keyPoints.map((item) => {
-    if (!item || typeof item !== 'object' || typeof item.text !== 'string' || (item.timestamp !== undefined && (typeof item.timestamp !== 'number' || !Number.isFinite(item.timestamp)))) throw new Error('DeepSeek 核心观点格式无效')
-    return { text: item.text, ...(typeof item.timestamp === 'number' ? { timestamp: Math.max(0, item.timestamp) } : {}) }
-  })
-  if (note.actionItems.some((item) => typeof item !== 'string')) throw new Error('DeepSeek 行动清单格式无效')
-  return { highlights, note: { overview: note.overview, keyPoints, actionItems: note.actionItems, summary: note.summary } }
-}
-
-ipcMain.handle('easy-note:deepseek-analyze', async (_event, input) => requestDeepSeek(input, 'analyze'))
-ipcMain.handle('easy-note:deepseek-ask', async (_event, input) => requestDeepSeek(input, 'ask'))
-
-function escapeHtml(value) {
-  return value.replace(/[&<>\"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;', "'": '&#39;' })[character])
-}
-
-function completeNoteWindowHtml({ video, markdown, filename }) {
-  const serializedMarkdown = JSON.stringify(markdown).replace(/</g, '\\u003c')
-  const serializedFilename = JSON.stringify(filename).replace(/</g, '\\u003c')
-  return `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>完整笔记 - ${escapeHtml(video.title)}</title><style>body{margin:0;padding:32px;color:#1c2530;background:#f4f7fa;font:16px/1.65 Arial,"Microsoft YaHei",sans-serif}main{max-width:900px;margin:0 auto;padding:28px;border:1px solid #dce8f5;border-radius:16px;background:#fff;box-shadow:0 24px 70px rgb(28 37 48 / 12%)}header{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;border-bottom:1px solid #e2eaf3}h1{margin:0 0 20px;font-size:24px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}button{padding:9px 14px;border:1px solid #cbd7e3;border-radius:8px;color:#245c9e;background:#fff;font:inherit;cursor:pointer}button:hover{background:#edf5ff}.actions{display:flex;gap:8px;flex-wrap:wrap}.status{min-height:1.4em;color:#b42318;font-size:14px}</style></head><body><main><header><div><p>完整笔记</p><h1>${escapeHtml(video.title)}</h1></div><button type="button" onclick="window.close()">关闭</button></header><div class="actions"><button type="button" id="copy">复制完整笔记</button><button type="button" id="export">导出 Markdown</button></div><p class="status" id="status" role="alert"></p><pre id="content">${escapeHtml(markdown)}</pre></main><script>const markdown=${serializedMarkdown};const status=document.getElementById('status');document.getElementById('copy').onclick=async()=>{try{await window.easyNote.completeNote.copy(markdown);status.textContent='已复制'}catch(error){status.textContent='复制失败：'+(error.message||'当前环境不支持复制')}};document.getElementById('export').onclick=async()=>{try{await window.easyNote.completeNote.exportMarkdown(${serializedFilename},markdown);status.textContent='已导出'}catch(error){status.textContent='导出失败：'+(error.message||'无法保存 Markdown 文件')}}</script></body></html>`
-}
+const completeNoteWindowHost = createCompleteNoteWindowHost({
+  BrowserWindow,
+  shell,
+  preloadPath: path.join(__dirname, 'preload.cjs'),
+  partition: 'easy-note-complete-note',
+  resolvePage: resolveCompleteNotePage,
+  stripMenu: stripWindowMenu,
+})
 
 ipcMain.handle('easy-note:complete-note:open', async (_event, input) => {
-  if (!input || !input.video || typeof input.video.title !== 'string' || typeof input.markdown !== 'string' || typeof input.filename !== 'string') throw new Error('完整笔记窗口内容无效')
-  const noteWindow = new BrowserWindow({
-    width: 980,
-    height: 760,
-    minWidth: 720,
-    minHeight: 520,
-    title: `完整笔记 - ${input.video.title}`,
-    webPreferences: { contextIsolation: true, nodeIntegration: false, preload: path.join(__dirname, 'preload.cjs') },
-  })
+  const noteWindow = await completeNoteWindowHost.open(input)
+  if (completeNoteWindows.has(noteWindow)) return
   completeNoteWindows.add(noteWindow)
   noteWindow.on('closed', () => completeNoteWindows.delete(noteWindow))
-  await noteWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(completeNoteWindowHtml(input))}`)
+})
+
+ipcMain.handle('easy-note:complete-note:read', async (event) => completeNoteWindowHost.read(event.sender))
+
+ipcMain.handle('easy-note:complete-note:open-link', async (_event, { url }) => {
+  if (typeof url !== 'string') throw new Error('链接无法打开')
+  await completeNoteWindowHost.openLink(url)
 })
 
 ipcMain.handle('easy-note:complete-note:copy', async (_event, { content }) => {
@@ -607,13 +644,17 @@ ipcMain.handle('easy-note:complete-note:export', async (event, { filename, conte
   await fs.promises.writeFile(result.filePath, content, 'utf8')
 })
 
+const applicationIcon = path.join(__dirname, '../build/icon.png')
+
 function createWindow() {
   const window = new BrowserWindow({
     minWidth: 1280,
     minHeight: 800,
     width: 1440,
     height: 900,
-    backgroundColor: '#f4f7fa',
+    icon: applicationIcon,
+    backgroundColor: '#141414',
+    autoHideMenuBar: true,
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
@@ -623,13 +664,23 @@ function createWindow() {
     },
   })
 
+  stripWindowMenu(window)
   mainApplicationWindow = window
   const windowWebContents = window.webContents
+  attachWorkspaceGuestNavigation(windowWebContents)
   if (typeof window.webContents.setWindowOpenHandler === 'function') {
     window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   }
-  window.on('closed', () => {
+  const cleanupWindowMedia = () => {
     void closeWindowMediaHandles(mediaHandleOwners, windowWebContents, mediaBridge)
+    void mediaBridge.closeAll?.()
+  }
+  window.webContents.on('render-process-gone', cleanupWindowMedia)
+  window.webContents.on('did-start-navigation', (_event, _url, _isInPlace, _isMainFrame) => {
+    if (_isMainFrame) cleanupWindowMedia()
+  })
+  window.on('closed', () => {
+    cleanupWindowMedia()
     if (mainApplicationWindow === window) mainApplicationWindow = null
   })
 
@@ -642,7 +693,16 @@ function createWindow() {
 }
 
 app.whenReady().then(async () => {
+  Menu.setApplicationMenu(null)
   loadExternalEnvironment({ app, cwd: process.cwd(), dirname: __dirname, execPath: process.execPath })
+  aiConfigController = createAiConfigController({ app })
+  youtubeProxyController = createYouTubeProxyController({
+    app,
+    session,
+    appRendererPartition,
+    platformPartition,
+  })
+  await youtubeProxyController.applyToYouTubeSessions()
   registerMediaProtocol()
   createWindow()
   app.on('activate', () => {

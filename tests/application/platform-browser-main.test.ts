@@ -9,30 +9,16 @@ afterEach(() => {
 })
 
 describe('主进程平台绑定边界', () => {
-  it('通过公开 platformBrowser bridge 打开平台页面并选择视频', async () => {
+  it('open 为渲染层工作区网页保留，主进程不打开独立窗口', async () => {
     fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-selection' })
-
     await expect(fixture.bridge.platformBrowser.open('Bilibili')).resolves.toBeUndefined()
-    const selection = fixture.bridge.platformBrowser.selectVideo('Bilibili')
-    fixture.simulatePlatformBrowserPage('https://www.bilibili.com/video/BV1selected', '浏览页面标题')
-    fixture.closePlatformBrowser()
-
-    await expect(selection).resolves.toMatchObject({
-      url: 'https://www.bilibili.com/video/BV1selected',
-      title: '浏览页面标题',
-      platform: 'Bilibili',
-      platformVideoId: 'BV1selected',
-    })
   })
 
-  it('选择非视频页面时通过公开 bridge 返回明确错误', async () => {
+  it('selectVideo 引导在工作区主区域加载视频', async () => {
     fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-selection-error' })
-
-    const selection = fixture.bridge.platformBrowser.selectVideo('Bilibili')
-    fixture.simulatePlatformBrowserPage('https://www.bilibili.com/', 'Bilibili 首页')
-    fixture.closePlatformBrowser()
-
-    await expect(selection).rejects.toThrow('当前页面不是可选择的 Bilibili 视频，请打开视频详情页后关闭浏览窗口确认')
+    await expect(fixture.bridge.platformBrowser.selectVideo('Bilibili')).rejects.toThrow(
+      '请在工作区主区域打开 Bilibili 视频详情页后加载视频',
+    )
   })
 
   it('平台响应中的明确认证失效信号标记会话过期并保留本地工作区数据', async () => {
@@ -99,14 +85,11 @@ describe('主进程平台绑定边界', () => {
     const platformSession = { cookies: { get: async () => [{ name: cookieName }] } }
     fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-platform-binding', platformSession })
 
-    const loginResult = fixture.bridge.platformBrowser.login(platform)
-    fixture.closePlatformBrowser()
-
-    await expect(loginResult).resolves.toMatchObject({
+    await expect(fixture.bridge.platformBrowser.login(platform)).resolves.toMatchObject({
       platform,
       sessionContext: { platform, partition },
     })
-    const session = await loginResult
+    const session = await fixture.bridge.platformBrowser.login(platform)
     expect(session).toMatchObject({ session: expect.stringMatching(new RegExp(`^electron-platform-cookie:${platform}:[0-9a-f-]{36}$`)) })
   })
 })

@@ -7,9 +7,10 @@
   "description": "Easy Note 桌面视频笔记工作区",
   "main": "electron/main.cjs",
   "scripts": {
-    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
+    "dev": "node scripts/bundle-note-run.mjs && concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
+    "bundle:note-run": "node scripts/bundle-note-run.mjs",
     "test": "vitest",
-    "build": "prisma generate && tsc --noEmit && vite build",
+    "build": "prisma generate && tsc --noEmit && vite build && npm run bundle:note-run",
     "build:electron": "npm run build && electron-builder --win --x64 --dir && npm run check:packaged-prisma",
     "package:win": "npm run build && electron-builder --win --x64 && npm run check:packaged-prisma",
     "check:packaged-prisma": "node scripts/check-packaged-prisma.cjs",
@@ -17,14 +18,38 @@
     "check:native-media": "node scripts/check-native-media.cjs"
   },
   "dependencies": {
+    "@earendil-works/chord": "^1.5.2",
+    "@earendil-works/pi-ai": "^1.5.2",
+    "@earendil-works/pi-durable": "^1.5.2",
+    "@earendil-works/pi-schema": "^1.5.2",
     "@prisma/client": "^6.16.2",
+    "@radix-ui/react-checkbox": "^1.4.1",
+    "@radix-ui/react-dialog": "^1.3.1",
+    "@radix-ui/react-label": "^2.1.17",
+    "@radix-ui/react-scroll-area": "^1.4.0",
+    "@radix-ui/react-select": "^2.4.1",
+    "@radix-ui/react-slot": "^1.5.0",
+    "@radix-ui/react-tabs": "^1.2.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@testing-library/dom": "^10.4.2",
     "@videojs/html": "^10.3.0",
+    "class-variance-authority": "^0.7.1",
+    "clsx": "^2.1.1",
+    "lucide-react": "^1.73.0",
+    "md5": "^2.3.0",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
+    "tailwind-merge": "^3.7.0",
+    "tailwindcss": "^4.3.5",
+    "tailwindcss-animate": "^1.0.7",
+    "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "latest",
     "@testing-library/react": "latest",
+    "@types/md5": "^2.3.6",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
@@ -33,6 +58,7 @@
     "cross-env": "latest",
     "electron": "latest",
     "electron-builder": "latest",
+    "esbuild": "^0.28.2",
     "jsdom": "latest",
     "prisma": "^6.16.2",
     "typescript": "latest",
@@ -43,7 +69,9 @@
   "build": {
     "appId": "com.easynote.app",
     "productName": "Easy Note",
-    "asarUnpack": ["node_modules/.prisma/**/*"],
+    "asarUnpack": [
+      "node_modules/.prisma/**/*"
+    ],
     "extraResources": [
       {
         "from": "node_modules/.prisma/client/query_engine-windows.dll.node",

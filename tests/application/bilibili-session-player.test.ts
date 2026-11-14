@@ -13,6 +13,66 @@ const sessionContext = {
   partition: 'persist:easy-note-platform-bilibili',
 }
 
+function stuckSeekElement() {
+  const listeners = new Map<string, Set<() => void>>()
+  const element = document.createElement('video') as unknown as NativeVideoElement & { dispatch(type: string): void }
+  let currentTime = 0
+  let paused = true
+  let seeking = false
+  const playWaiters: Array<() => void> = []
+  const releasePlay = () => {
+    playWaiters.splice(0).forEach((resolve) => resolve())
+  }
+  Object.assign(element, {
+    src: '',
+    load: vi.fn(),
+    muted: false,
+    play: vi.fn(() => new Promise<void>((resolve) => {
+      if (!seeking) {
+        paused = false
+        resolve()
+        return
+      }
+      playWaiters.push(() => {
+        paused = false
+        resolve()
+      })
+    })),
+    pause: vi.fn(() => { paused = true }),
+    addEventListener: (type: string, listener: () => void) => {
+      const callbacks = listeners.get(type) ?? new Set<() => void>()
+      callbacks.add(listener)
+      listeners.set(type, callbacks)
+    },
+    removeEventListener: (type: string, listener: () => void) => listeners.get(type)?.delete(listener),
+    dispatch(type: string) { listeners.get(type)?.forEach((listener) => listener()) },
+  })
+  Object.defineProperties(element, {
+    currentTime: {
+      configurable: true,
+      get: () => currentTime,
+      set: (value: number) => {
+        currentTime = value
+        if (value >= 0 && value < 40) {
+          seeking = true
+          queueMicrotask(() => {
+            seeking = false
+            element.dispatch('seeked')
+            releasePlay()
+          })
+          return
+        }
+        seeking = true
+      },
+    },
+    duration: { configurable: true, value: 600 },
+    paused: { configurable: true, get: () => paused },
+    seeking: { configurable: true, get: () => seeking },
+    buffered: { configurable: true, value: { length: 1, start: () => 0, end: () => 40 } },
+  })
+  return element
+}
+
 function mediaElementFixture() {
   const listeners = new Map<string, Set<() => void>>()
   const element = document.createElement('video') as unknown as NativeVideoElement & { dispatch(type: string): void }
@@ -70,6 +130,63 @@ describe('Bilibili 绑定态原生视频播放器', () => {
     await player.seek(42)
     reject(new DOMException('seek interrupted playback', 'AbortError'))
     await expect(pending).resolves.toBeUndefined()
+  })
+
+  it('跳转没有完成时，不把已缓冲位置冒充成目标并拒绝播放', async () => {
+    const element = stuckSeekElement()
+    const player = new BilibiliSessionPlayer({ bridge: {
+      open: async () => ({ handle: 'fixture', source: 'easy-note-media://fixture', sourceKind: 'muxed' }),
+      close: async () => {},
+    }, document: { createElement: () => element } })
+    await player.load(video, sessionContext)
+    const pendingSeek = player.seek(180)
+    await Promise.resolve()
+    expect(element.seeking).toBe(true)
+    await expect(player.play()).rejects.toThrow('播放器仍在跳转')
+    await expect(pendingSeek).rejects.toThrow('播放器跳转超时')
+    expect(element.paused).toBe(true)
+    expect(element.seeking).toBe(true)
+    expect(element.currentTime).toBe(180)
+  })
+
+  it('缓冲耗尽时播放状态改为 buffering，并从已缓冲位置继续', async () => {
+    const listeners = new Map<string, Set<() => void>>()
+    const element = document.createElement('video') as unknown as NativeVideoElement & { dispatch(type: string): void }
+    let currentTime = 40
+    Object.assign(element, {
+      src: '',
+      load: vi.fn(),
+      muted: false,
+      play: vi.fn(async () => undefined),
+      pause: vi.fn(),
+      addEventListener: (type: string, listener: () => void) => {
+        const callbacks = listeners.get(type) ?? new Set<() => void>()
+        callbacks.add(listener)
+        listeners.set(type, callbacks)
+      },
+      removeEventListener: (type: string, listener: () => void) => listeners.get(type)?.delete(listener),
+      dispatch(type: string) { listeners.get(type)?.forEach((listener) => listener()) },
+    })
+    Object.defineProperties(element, {
+      currentTime: { configurable: true, get: () => currentTime, set: (value: number) => { currentTime = value } },
+      duration: { configurable: true, value: 600 },
+      paused: { configurable: true, get: () => false },
+      seeking: { configurable: true, get: () => false },
+      readyState: { configurable: true, value: 2 },
+      buffered: { configurable: true, value: { length: 1, start: () => 0, end: () => 40 } },
+    })
+    const player = new BilibiliSessionPlayer({ bridge: {
+      open: async () => ({ handle: 'fixture', source: 'easy-note-media://fixture', sourceKind: 'muxed' }),
+      close: async () => {},
+    }, document: { createElement: () => element } })
+    const states: string[] = []
+    player.onStateChange?.((state) => states.push(state))
+    await player.load(video, sessionContext)
+    await player.play()
+    element.dispatch('stalled')
+    expect(states).toContain('buffering')
+    expect(element.currentTime).toBeLessThan(40)
+    expect(element.paused).toBe(false)
   })
 
   it('暂停后旧 play 的真实格式失败不冒充成功', async () => {

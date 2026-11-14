@@ -8,6 +8,7 @@ const platformRequestPolicies = Object.freeze({
       paths: Object.freeze([
         { exact: '/x/web-interface/view' },
         { exact: '/x/player/v2' },
+        { exact: '/x/player/wbi/v2' },
         { exact: '/x/player/playurl' },
         { exact: '/x/web-interface/nav' },
         { prefix: '/x/passport-login/' },

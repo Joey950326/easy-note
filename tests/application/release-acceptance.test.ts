@@ -103,7 +103,7 @@ describe('Windows 发布边界', () => {
     await expect(fixture.bridge.mediaBridge.open({ platform: 'Bilibili', platformVideoId: 'BV1fixture', platformContentId: '123' }, { platform: 'Bilibili', partition: 'persist:easy-note-platform-bilibili' })).rejects.toMatchObject({ kind: 'login-required' })
   })
 
-  it('渲染层可见的 preload bridge 不暴露 API Key', () => {
+  it('渲染层可见的 preload bridge 不暴露 API Key', async () => {
     fixture = loadMainWithElectronFixture({ appPath: '/tmp/easy-note-release-bridge' })
 
     expect(fixture.bridge.ai.analyze).toEqual(expect.any(Function))
@@ -112,5 +112,9 @@ describe('Windows 发布边界', () => {
     expect(fixture.bridge).not.toHaveProperty('DEEPSEEK_API_KEY')
     expect(fixture.bridge.ai).not.toHaveProperty('apiKey')
     expect(fixture.bridge.ai).not.toHaveProperty('DEEPSEEK_API_KEY')
+    expect(fixture.bridge.aiConfig.get).toEqual(expect.any(Function))
+    expect(fixture.bridge.aiConfig.save).toEqual(expect.any(Function))
+    const view = await fixture.bridge.aiConfig.get()
+    expect(view).not.toHaveProperty('apiKey')
   })
 })

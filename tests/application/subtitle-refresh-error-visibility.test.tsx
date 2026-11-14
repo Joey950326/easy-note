@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import type { ApplicationServices } from '../../src/application/ports'
 import { BilibiliPublicPlatform } from '../../src/platform/bilibili'
 import { EasyNoteApp } from '../../src/renderer/App'
+import { loadWorkspaceVideo, waitForVideoLoadIdle } from './workspace-load-helpers'
 
 const videoUrl = 'https://www.bilibili.com/video/BVfixtureA'
 type SubtitleResponse = 'success' | 'unavailable' | 'network' | 'login-required' | 'permission-denied' | 'empty'
@@ -18,9 +19,10 @@ async function workspace(includeMultiple = false) {
     const url = new URL(input)
     if (url.pathname === '/x/web-interface/view') {
       const bvid = url.searchParams.get('bvid')!
-      return json({ code: 0, data: { bvid, cid: bvid === 'BVfixtureA' ? 1 : 2, title: bvid, duration: 60 } })
+      return json({ code: 0, data: { bvid, aid: 100, cid: bvid === 'BVfixtureA' ? 1 : 2, title: bvid, duration: 60 } })
     }
-    if (url.pathname === '/x/player/v2') {
+    if (url.pathname === '/x/web-interface/nav') return json({ code: 0, data: { wbi_img: { img_url: 'https://i0.hdslb.com/bfs/wbi/7cd08494.png', sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff.png' } } })
+    if (url.pathname === '/x/player/wbi/v2') {
       if (response === 'network') throw new Error('离线网络失败 fixture')
       if (response === 'permission-denied') return json({}, 403)
       if (response === 'login-required') return json({ code: 0, data: { need_login_subtitle: true, subtitle: { subtitles: [] } } })
@@ -56,12 +58,11 @@ async function workspace(includeMultiple = false) {
 }
 
 function load(url = videoUrl) {
-  fireEvent.change(screen.getByRole('textbox', { name: '视频 URL' }), { target: { value: url } })
-  fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+  loadWorkspaceVideo(url)
 }
 
 async function loaded() {
-  await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+  await waitForVideoLoadIdle()
 }
 
 afterEach(() => { cleanup(); localStorage.clear(); vi.unstubAllGlobals() })
@@ -123,7 +124,7 @@ it('再次刷新 pending 时清空旧字幕，不把加载状态报告成失败'
   fixture.services.platform.getTranscript = async (...args) => { await pending; return getTranscript(...args) }
   load()
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument())
-  expect(screen.getByRole('button', { name: '加载中…' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '加载中…' })).toHaveAttribute('aria-busy', 'true')
   expect(screen.queryByRole('button', { name: /00:10上次加载的 A 字幕/ })).not.toBeInTheDocument()
   release()
   await screen.findByRole('button', { name: /00:10本次成功的新字幕/ })

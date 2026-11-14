@@ -1,11 +1,50 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type FormEvent, type KeyboardEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitleOption, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '../application/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '../application/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '../application/persistence'
 import { loadSubtitlePreference } from '../application/subtitle-preferences'
+import { defaultYouTubeProxySettings, type YouTubeProxySettings, type YouTubeProxyProtocol } from '../application/youtube-proxy-settings'
+import { canLoadVideoFromBrowseAddress, platformHomepage } from '../application/browse-address'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '../platform/bilibili'
 import { isYouTubeVideoUrl } from '../platform/youtube'
-import './app.css'
+import { AiConfigSettingsPage } from './ai-config-settings'
+import {
+  WorkspaceWebBrowse,
+  type WorkspaceBrowseControls,
+  type WorkspaceBrowseHistory,
+} from './workspace-web-browse'
+import './globals.css'
+import './player-chrome.css'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Textarea } from '@/components/ui/textarea'
+import { Card, CardContent, CardFooter, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
+import { Dialog, DialogContent } from '@/components/ui/dialog'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { cn } from '@/lib/utils'
+import {
+  AccountNavIcon,
+  AppLogoIcon,
+  AssistantEmptyIcon,
+  BrowseBackIcon,
+  BrowseForwardIcon,
+  BrowseHomeIcon,
+  BrowseReloadIcon,
+  PlayerFullscreenEnterIcon,
+  PlayerFullscreenExitIcon,
+  PlayerMutedIcon,
+  PlayerPauseIcon,
+  PlayerPlaybackRateIcon,
+  PlayerPlayIcon,
+  PlayerSkipBackIcon,
+  PlayerSkipForwardIcon,
+  PlayerVolumeIcon,
+  SettingsNavIcon,
+  VideoEmptyIcon,
+  WorkspaceNavIcon,
+} from './icons'
 
 const rememberedSessionKey = 'easy-note.local-session'
 const defaultUsername = 'user'
@@ -23,7 +62,19 @@ interface LocalSession {
   readonly username: string
 }
 
-type AppPage = 'workspace' | 'browse' | 'account' | 'data' | 'subtitles'
+type SettingsSection = 'platform' | 'youtube-proxy' | 'subtitles' | 'ai-config' | 'account' | 'data'
+type WorkspaceMainView = 'cards' | 'browse' | 'player'
+
+export type WorkspaceBrowseRequest = { readonly platform?: SupportedPlatform; readonly url?: string }
+
+const settingsSections: readonly { readonly id: SettingsSection; readonly label: string }[] = [
+  { id: 'platform', label: '平台管理' },
+  { id: 'youtube-proxy', label: 'YouTube 代理' },
+  { id: 'subtitles', label: '字幕偏好' },
+  { id: 'ai-config', label: 'AI 配置' },
+  { id: 'account', label: '账户' },
+  { id: 'data', label: '本地数据' },
+]
 
 const supportedPlatforms: readonly SupportedPlatform[] = ['Bilibili', 'YouTube']
 type PlatformStatus = 'unbound' | 'bound' | 'expired'
@@ -63,42 +114,45 @@ function LoginPage({ onLogin }: { readonly onLogin: (username: string, password:
   }
 
   return (
-    <main className="app-shell auth-shell">
-      <section className="login-panel" aria-label="本地用户登录">
-        <p className="eyebrow">本地视频笔记工作区</p>
-        <h1>登录 Easy Note</h1>
-        <p className="login-intro">使用本地账号进入视频工作区。</p>
-        <form className="login-form" onSubmit={submit}>
-          <label>
-            用户名
-            <input
+    <main className="grid h-dvh min-h-0 place-items-center overflow-hidden bg-background p-8">
+      <section className="w-full max-w-[400px] rounded-lg border border-border bg-card px-7 pb-7 pt-8" aria-label="本地用户登录">
+        <AppLogoIcon />
+        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">本地视频笔记工作区</p>
+        <h1 className="mb-1.5 text-[22px] font-semibold tracking-tight text-foreground">登录 Easy Note</h1>
+        <p className="mb-6 text-base leading-relaxed text-muted-foreground">使用本地账号进入视频工作区。</p>
+        <form className="grid gap-4" onSubmit={submit}>
+          <div className="grid gap-1.5">
+            <Label htmlFor="login-username" className="text-xs text-muted-foreground">用户名</Label>
+            <Input
+              id="login-username"
               name="username"
               type="text"
               autoComplete="username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
             />
-          </label>
-          <label>
-            密码
-            <input
+          </div>
+          <div className="grid gap-1.5">
+            <Label htmlFor="login-password" className="text-xs text-muted-foreground">密码</Label>
+            <Input
+              id="login-password"
               name="password"
               type="password"
               autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
-          </label>
-          <label className="remember-option">
-            <input
-              type="checkbox"
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Checkbox
+              id="login-remember"
               checked={remember}
-              onChange={(event) => setRemember(event.target.checked)}
+              onCheckedChange={(checked) => setRemember(checked === true)}
             />
-            记住登录状态
-          </label>
-          {error && <p className="login-error" role="alert">{error}</p>}
-          <button type="submit" className="primary-button">登录</button>
+            <Label htmlFor="login-remember" className="cursor-pointer text-xs font-normal text-muted-foreground">记住登录状态</Label>
+          </div>
+          {error && <p className="-mt-1 text-xs text-destructive" role="alert">{error}</p>}
+          <Button type="submit">登录</Button>
         </form>
       </section>
     </main>
@@ -114,6 +168,8 @@ function formatTime(seconds: number) {
 
 type AnalysisPhase = 'idle' | 'analyzing' | 'complete' | 'failed'
 
+const PLAYBACK_RATE_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const
+
 const playbackStateLabels: Record<PlayerPlaybackState, string> = {
   idle: 'idle', loading: 'loading', ready: 'ready', playing: 'playing', paused: 'paused', seeking: 'seeking', ended: 'ended', error: 'error', limited: 'limited', buffering: 'buffering',
 }
@@ -121,9 +177,42 @@ const playbackStateLabels: Record<PlayerPlaybackState, string> = {
 type AnalysisTab = 'subtitle' | 'highlights' | 'note'
 const analysisTabs: readonly { id: AnalysisTab; label: string }[] = [{ id: 'subtitle', label: '字幕' }, { id: 'highlights', label: '视频看点' }, { id: 'note', label: '视频笔记' }]
 
+const confirmRegenerateMessage = '重新生成将替换当前视频看点和视频笔记，并清空笔记对话。正在进行的回答也会取消。是否继续？'
+const confirmSubtitleRefreshMessage = '继续将清除当前视频笔记和笔记对话，并重新加载字幕。是否继续？'
+const confirmLoadVideoMessage = '继续加载将清除当前字幕、视频看点、视频笔记和笔记对话。正在进行的回答也会取消。是否继续？'
+
 function noteSections(note: AnalysisResult['note']): VideoNote {
   if (typeof note !== 'string') return note
   return { overview: note, keyPoints: [], actionItems: [], summary: note }
+}
+
+const tidyNoteSkillCommand = '/整理笔记'
+
+const builtInNoteSkills = [{ id: 'tidy', label: '整理笔记', command: tidyNoteSkillCommand }] as const
+
+type ConversationBusyMode = 'ask' | 'tidy' | null
+
+type TidyNoteHandler = (input: { readonly video: VideoReference; readonly note: VideoNote }) => Promise<VideoNote>
+
+function resolveTidyNote(ai: ApplicationServices['ai']): TidyNoteHandler | undefined {
+  if (!('tidyNote' in ai)) return undefined
+  const candidate = (ai as ApplicationServices['ai'] & { readonly tidyNote?: unknown }).tidyNote
+  return typeof candidate === 'function' ? candidate as TidyNoteHandler : undefined
+}
+
+function formatTidyNoteReply(video: VideoReference, note: VideoNote): string {
+  const markdown = formatVideoNoteMarkdown(video, note)
+  const marker = '## 内容概览'
+  const index = markdown.indexOf(marker)
+  return index >= 0 ? markdown.slice(index).trimEnd() : markdown.trim()
+}
+
+function isTidyNoteSkillInput(value: string): boolean {
+  return value.trim() === tidyNoteSkillCommand
+}
+
+function showNoteSkillMenu(value: string): boolean {
+  return value.trim() === '/'
 }
 
 function formatSubtitleError(cause: unknown): string {
@@ -137,8 +226,19 @@ function formatSubtitleError(cause: unknown): string {
   }
 }
 
-function WorkspacePage({ services, selectedVideo, selectedSessionContext, initialVideo, onVideoLoaded, settingsContent }: { readonly settingsContent?: (invalidate: () => void) => ReactNode; readonly services: ApplicationServices; readonly selectedVideo: VideoReference | null; readonly selectedSessionContext?: PlatformSession['sessionContext']; readonly initialVideo: VideoReference | null; readonly onVideoLoaded: (video: VideoReference) => void }) {
-  const [videoUrl, setVideoUrl] = useState(initialVideo?.url ?? '')
+function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, onConsumeBrowseRequest, onRegisterInvalidate }: {
+  readonly services: ApplicationServices
+  readonly initialVideo: VideoReference | null
+  readonly onVideoLoaded: (video: VideoReference) => void
+  readonly browseRequest: WorkspaceBrowseRequest | null
+  readonly onConsumeBrowseRequest: () => void
+  readonly onRegisterInvalidate: (invalidate: () => void) => void
+}) {
+  const [mainView, setMainView] = useState<WorkspaceMainView>(initialVideo ? 'player' : 'cards')
+  const [browseAddress, setBrowseAddress] = useState(initialVideo?.url ?? '')
+  const [committedBrowseAddress, setCommittedBrowseAddress] = useState('')
+  const [browseHistory, setBrowseHistory] = useState<WorkspaceBrowseHistory>({ canGoBack: false, canGoForward: false })
+  const browseControlsRef = useRef<WorkspaceBrowseControls | null>(null)
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
   const [transcript, setTranscript] = useState<TranscriptText | null>(null)
   const [subtitleOptions, setSubtitleOptions] = useState<readonly SubtitleOption[]>([])
@@ -147,6 +247,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [duration, setDuration] = useState(0)
   const [durationReliable, setDurationReliable] = useState(false)
   const durationReliableRef = useRef(false)
+  const currentTimeRef = useRef(0)
   const [currentTime, setCurrentTime] = useState(0)
   const [isPlaying, setIsPlaying] = useState(false)
   const [playbackState, setPlaybackState] = useState<PlayerPlaybackState>('idle')
@@ -166,10 +267,37 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   const [lastQuestion, setLastQuestion] = useState('')
   const [conversationError, setConversationError] = useState('')
   const [conversationLoading, setConversationLoading] = useState(false)
+  const [conversationBusyMode, setConversationBusyMode] = useState<ConversationBusyMode>(null)
+  const [noteEntryExpanded, setNoteEntryExpanded] = useState(false)
+  const [pendingUserMessage, setPendingUserMessage] = useState('')
+  const conversationThreadRef = useRef<HTMLOListElement | null>(null)
+  const conversationQuestionRef = useRef<HTMLTextAreaElement | null>(null)
+  const scrollConversationEndRef = useRef<HTMLLIElement | null>(null)
   const generation = useRef(0)
   const analysisGeneration = useRef(0)
   const conversationGeneration = useRef(0)
   const playerAction = useRef(0)
+  const playerSeekTail = useRef<Promise<void> | null>(null)
+  const pendingSeekTargetRef = useRef<number | null>(null)
+  const pendingSeekPlayAfterRef = useRef(false)
+  const drainingSeekRef = useRef(false)
+  const seekDrainGeneration = useRef(0)
+  const seekGateRef = useRef(false)
+  const resumeAfterSkipRef = useRef(false)
+  const [playerSeekBusy, setPlayerSeekBusy] = useState(false)
+  const SEEK_STEP_TIMEOUT_MS = 12_000
+
+  async function withPlaybackTimeout<T>(label: string, work: Promise<T>): Promise<T> {
+    let timeoutHandle: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timeoutHandle = setTimeout(() => reject(new Error(`播放器${label}超时`)), SEEK_STEP_TIMEOUT_MS)
+    })
+    try {
+      return await Promise.race([work, timeout])
+    } finally {
+      if (timeoutHandle !== undefined) clearTimeout(timeoutHandle)
+    }
+  }
   const playingRef = useRef(false)
   const mediaReplacementGeneration = useRef<number | null>(null)
   const recoveryAttempt = useRef(0)
@@ -205,6 +333,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     setLastQuestion('')
     setConversationError('')
     setConversationLoading(false)
+    setConversationBusyMode(null)
+    setNoteEntryExpanded(false)
+    setPendingUserMessage('')
   }
 
   function resetLoadedVideoContent() {
@@ -215,13 +346,37 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     clearAnalysisContent()
   }
 
-  function confirmContentReset(message = '当前视频已有笔记，继续加载或刷新将清除当前字幕、视频看点和视频笔记。是否继续？'): boolean {
-    if (!analysisResult) return true
+  function hasNoteWorkspaceContent() {
+    return Boolean(analysisResult) || conversation.length > 0 || pendingUserMessage.length > 0 || conversationLoading
+  }
+
+  function confirmContentReset(message: string): boolean {
+    if (!hasNoteWorkspaceContent()) return true
     return window.confirm(message)
+  }
+
+  function clearStuckSeekingState() {
+    setPlaybackState((state) => {
+      if (state !== 'seeking') return state
+      return playingRef.current ? 'playing' : 'paused'
+    })
+  }
+
+  function isPlayerSeekLocked() {
+    return seekGateRef.current || drainingSeekRef.current || playerSeekTail.current !== null
+  }
+
+  function syncPlayerSeekBusy() {
+    setPlayerSeekBusy(isPlayerSeekLocked())
   }
 
   function invalidateAnalysis() {
     playerAction.current += 1
+    playerSeekTail.current = null
+    pendingSeekTargetRef.current = null
+    pendingSeekPlayAfterRef.current = false
+    seekGateRef.current = false
+    resumeAfterSkipRef.current = false
     analysisGeneration.current += 1
     conversationGeneration.current += 1
     finishMediaReplacement(generation.current)
@@ -232,8 +387,25 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     setAnalysisError('')
     setAnalysisTab('subtitle')
     setConversationLoading(false)
+    setConversationBusyMode(null)
     setLoading(false)
   }
+
+  useEffect(() => {
+    onRegisterInvalidate(invalidateAnalysis)
+  })
+
+  useLayoutEffect(() => {
+    if (analysisTab !== 'note') return
+    const thread = conversationThreadRef.current
+    const anchor = scrollConversationEndRef.current
+    if (anchor && typeof anchor.scrollIntoView === 'function') {
+      anchor.scrollIntoView({ block: 'nearest' })
+      return
+    }
+    if (thread) thread.scrollTop = thread.scrollHeight
+  }, [analysisTab, conversation.length, pendingUserMessage, conversationLoading, conversationBusyMode, analysisResult])
+
   const playerOwner = useRef(Symbol('Workspace player owner'))
   const ownsPlayer = () => playerOwners.get(services.player) === playerOwner.current
   const playerMountRef = useRef<HTMLDivElement>(null)
@@ -264,9 +436,17 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   useEffect(() => {
     if (!services.player.onTimeUpdate) return
     return services.player.onTimeUpdate((seconds) => {
-      if (durationReliableRef.current) setCurrentTime(Math.max(0, seconds))
+      if (durationReliableRef.current) {
+        const next = Math.max(0, seconds)
+        currentTimeRef.current = next
+        setCurrentTime(next)
+      }
     })
   }, [services.player])
+
+  useEffect(() => {
+    currentTimeRef.current = currentTime
+  }, [currentTime])
 
   useEffect(() => {
     let active = true
@@ -336,7 +516,11 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     if (automatic) recoveryAttempt.current += 1
     recoveryInFlight.current = true
     const requestGeneration = generation.current
+    const requestAction = playerAction.current
     const currentPlayback = playback.current
+    const wasPlaying = playingRef.current
+    const recoveryTarget = Math.max(0, currentTimeRef.current)
+    const isCurrentRecovery = () => requestGeneration === generation.current && requestAction === playerAction.current && mediaReplacementGeneration.current === null
     setPlaybackState('loading')
     if (!automatic) setError('')
     try {
@@ -344,18 +528,26 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       if (ownsPlayer()) playerUnmount.current?.()
       playerUnmount.current = undefined
       await services.player.load(currentPlayback.video, currentPlayback.sessionContext)
-      const [playerDuration, nextCurrentTime] = await Promise.all([services.player.duration(), services.player.currentTime()])
-      if (requestGeneration !== generation.current) return
+      if (!isCurrentRecovery()) return
+      const [playerDuration] = await Promise.all([services.player.duration(), services.player.currentTime()])
+      if (!isCurrentRecovery()) return
       const hasReliableDuration = (Number.isFinite(playerDuration) && playerDuration > 0) || (Number.isFinite(currentPlayback.video.duration) && (currentPlayback.video.duration ?? 0) > 0)
+      const target = hasReliableDuration ? Math.min(recoveryTarget, playerDuration || currentPlayback.video.duration || recoveryTarget) : recoveryTarget
+      if (target > 0) await withPlaybackTimeout('恢复跳转', services.player.seek(target))
+      if (!isCurrentRecovery()) return
+      if (wasPlaying) await withPlaybackTimeout('恢复播放', services.player.play())
+      if (!isCurrentRecovery()) return
       setDuration(Math.max(0, hasReliableDuration ? playerDuration || currentPlayback.video.duration || 0 : 0))
       durationReliableRef.current = hasReliableDuration
       setDurationReliable(hasReliableDuration)
-      setCurrentTime(hasReliableDuration ? Math.max(0, nextCurrentTime) : 0)
+      currentTimeRef.current = hasReliableDuration ? target : 0
+      setCurrentTime(hasReliableDuration ? target : 0)
       if (wasMounted) setPlayerRevision((revision) => revision + 1)
-      setPlaybackState(hasReliableDuration ? 'paused' : 'limited')
+      setIsPlaying(wasPlaying)
+      setPlaybackState(hasReliableDuration ? (wasPlaying ? 'playing' : 'paused') : 'limited')
       setError('')
     } catch (cause) {
-      if (requestGeneration !== generation.current) return
+      if (!isCurrentRecovery()) return
       const message = cause instanceof Error && cause.message ? cause.message : failureMessage
       setPlaybackState('error')
       setError(`${message}；自动恢复失败，请重试播放`)
@@ -381,7 +573,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   async function refreshSubtitle(languagePreference = subtitleSelection || transcript?.language || 'zh-CN') {
-    if (!video || !services.platform.getTranscript || subtitleRefreshing || replacingMedia || !confirmContentReset()) return
+    if (!video || !services.platform.getTranscript || subtitleRefreshing || replacingMedia || !confirmContentReset(confirmSubtitleRefreshMessage)) return
     const requestGeneration = generation.current
     analysisGeneration.current += 1
     const sessionContext = playback.current?.sessionContext
@@ -409,7 +601,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   async function loadVideoReference(nextVideo: VideoReference, providedSessionContext?: PlatformSession['sessionContext'], loadGeneration?: number, preferenceRequest?: Promise<SubtitlePreference>, skipResetConfirmation = false) {
     // URL metadata resolution continues the same selection and its explicit tab intent.
     if (loadGeneration === undefined) {
-      if (!skipResetConfirmation && !confirmContentReset()) return
+      if (!skipResetConfirmation && !confirmContentReset(confirmLoadVideoMessage)) return
       invalidateAnalysis()
     }
     beginMediaReplacement()
@@ -470,12 +662,22 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                   if (requestGeneration !== generation.current) return null
                   setCurrentTime(Math.max(0, previousTime))
                   setPlayerRevision((revision) => revision + 1)
+                  return {
+                    kind: 'player-load-failed' as const,
+                    message: firstFailure instanceof Error ? firstFailure.message : '视频加载失败',
+                  }
                 } catch (recoveryCause) {
                   const message = recoveryCause instanceof Error ? recoveryCause.message : '播放器恢复失败'
-                  throw new Error(`${firstFailure instanceof Error ? firstFailure.message : '视频加载失败'}；恢复原视频失败：${message}，请重新加载`)
+                  return {
+                    kind: 'player-load-failed' as const,
+                    message: `${firstFailure instanceof Error ? firstFailure.message : '视频加载失败'}；恢复原视频失败：${message}，请重新加载`,
+                  }
                 }
               }
-              throw new Error(`${firstFailure instanceof Error ? firstFailure.message : '视频加载失败'}；自动恢复失败，请重试播放`)
+              return {
+                kind: 'player-load-failed' as const,
+                message: firstFailure instanceof Error ? firstFailure.message : '视频加载失败',
+              }
             }
           }
           return loadedPlayer!
@@ -485,7 +687,14 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       })
       mediaOperation.current = operation.then(() => undefined, () => undefined)
       const loadedPlayback = await operation
-      if (!loadedPlayback || requestGeneration !== generation.current) return
+      if (loadedPlayback && typeof loadedPlayback === 'object' && 'kind' in loadedPlayback && loadedPlayback.kind === 'player-load-failed') {
+        failedVideoLoad.current = { video: nextVideo, sessionContext: providedSessionContext }
+        setPlaybackState('error')
+        setError(loadedPlayback.message)
+        return
+      }
+      if (requestGeneration !== generation.current) return
+      if (!loadedPlayback || !('playerDuration' in loadedPlayback)) return
       const { playerDuration, nextCurrentTime } = loadedPlayback
       const hasReliableDuration = (Number.isFinite(playerDuration) && playerDuration > 0) || (Number.isFinite(nextVideo.duration) && (nextVideo.duration ?? 0) > 0)
       finishMediaReplacement(requestGeneration)
@@ -506,7 +715,9 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       setPlayerRevision((revision) => revision + 1)
       setVideo(nextVideo)
       onVideoLoaded(nextVideo)
-      setVideoUrl(nextVideo.url)
+      setBrowseAddress(nextVideo.url)
+      setCommittedBrowseAddress(nextVideo.url)
+      setMainView('player')
       setDuration(Math.max(0, nextDuration))
       durationReliableRef.current = hasReliableDuration
       setDurationReliable(hasReliableDuration)
@@ -554,17 +765,25 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   useEffect(() => {
-    if (selectedVideo) void loadVideoReference(selectedVideo, selectedSessionContext)
-  }, [selectedSessionContext, selectedVideo])
+    if (!browseRequest) return
+    const nextUrl = browseRequest.url ?? (browseRequest.platform ? platformHomepage(browseRequest.platform) : '')
+    if (nextUrl) {
+      setBrowseAddress(nextUrl)
+      setCommittedBrowseAddress(nextUrl)
+      setMainView('browse')
+    }
+    onConsumeBrowseRequest()
+  }, [browseRequest, onConsumeBrowseRequest])
 
   useEffect(() => {
-    if (selectedVideo || initialVideo || !services.persistence?.loadWorkspace) return
+    if (initialVideo || !services.persistence?.loadWorkspace) return
     let active = true
     const snapshotGeneration = generation.current
     void services.persistence.loadWorkspace().then(async (snapshot) => {
       if (!active || !snapshot || snapshotGeneration !== generation.current) return
       setVideo(snapshot.video)
-      setVideoUrl(snapshot.video.url)
+      setBrowseAddress(snapshot.video.url)
+      setMainView('player')
       setTranscript(snapshot.transcript)
       setAnalysisResult(snapshot.analysisResult ?? null)
       setConversation(snapshot.conversation ?? [])
@@ -632,29 +851,69 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       }
     }).catch(() => undefined)
     return () => { active = false }
-  }, [initialVideo, onVideoLoaded, selectedVideo, services.persistence, services.player])
+  }, [initialVideo, onVideoLoaded, services.persistence, services.player])
 
-  async function loadVideo(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const url = videoUrl.trim()
-    if (!url) {
-      setError('请输入视频 URL')
+  function openBrowseUrl(url: string) {
+    const next = url.trim()
+    if (!next) {
+      setError('请输入浏览地址')
       return
     }
-    if (!confirmContentReset()) return
+    setError('')
+    setBrowseAddress(next)
+    setCommittedBrowseAddress(next)
+    setMainView('browse')
+  }
+
+  function navigateBrowse(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const next = browseAddress.trim()
+    if (!next) {
+      setError('请输入浏览地址')
+      return
+    }
+    if (mainView === 'browse' && next === committedBrowseAddress.trim()) return
+    setError('')
+    setBrowseAddress(next)
+    setCommittedBrowseAddress(next)
+    setMainView('browse')
+  }
+
+  function reloadCommittedBrowse() {
+    setBrowseAddress(committedBrowseAddress)
+    browseControlsRef.current?.reload()
+  }
+
+  async function loadFromBrowseAddress(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const url = committedBrowseAddress.trim()
+    if (!url) {
+      setError('请先打开网页')
+      return
+    }
+    setBrowseAddress(url)
+    if (!canLoadVideoFromBrowseAddress(url)) {
+      setError('当前页面不是可加载的内置平台视频')
+      return
+    }
+    if (!confirmContentReset(confirmLoadVideoMessage)) return
     invalidateAnalysis()
     beginMediaReplacement()
     const preferenceRequest = loadSubtitlePreference(services.subtitlePreferences)
     const requestGeneration = generation.current
+    if (video) setMainView('player')
     setLoading(true)
     try {
       const sessionContext = await sessionContextForUrl(services, url)
       const nextVideo = await services.platform.openVideo(url, sessionContext)
       if (requestGeneration !== generation.current) return
       await loadVideoReference(nextVideo, sessionContext, requestGeneration, preferenceRequest, true)
+      if (requestGeneration !== generation.current) return
+      setMainView('player')
     } catch (cause) {
       if (requestGeneration !== generation.current) return
-      setError(cause instanceof Error && cause.message ? cause.message : '视频 URL 无效或平台不支持')
+      setError(cause instanceof Error && cause.message ? cause.message : '浏览地址无效或平台不支持')
+      if (!video) setMainView('cards')
     } finally {
       if (requestGeneration === generation.current) {
         waitingForTranscript.current = null
@@ -664,8 +923,15 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     }
   }
 
-  async function runPlayerAction(action: (isCurrent: () => boolean) => Promise<void>) {
+  async function runPlayerAction(
+    action: (isCurrent: () => boolean) => Promise<void>,
+    options?: { allowConcurrentSeek?: boolean },
+  ) {
     if (mediaReplacementGeneration.current !== null) return
+    if (!options?.allowConcurrentSeek) {
+      const tail = playerSeekTail.current
+      if (tail) await tail.catch(() => undefined)
+    }
     const token = ++playerAction.current
     const isCurrent = () => token === playerAction.current && mediaReplacementGeneration.current === null
     try {
@@ -673,7 +939,11 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       await action(isCurrent)
       if (!isCurrent()) return
       const seconds = await services.player.currentTime()
-      if (isCurrent()) setCurrentTime(Math.max(0, seconds))
+      if (isCurrent()) {
+        const next = Math.max(0, seconds)
+        currentTimeRef.current = next
+        setCurrentTime(next)
+      }
     } catch (cause) {
       // A retired action cannot write into another action/media's workspace.
       if (!isCurrent()) return
@@ -684,35 +954,106 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     }
   }
 
+  /** New seek requests supersede in-flight work; the adapter cancels the old media operation. */
+  async function runSeekAction(action: (isCurrent: () => boolean) => Promise<void>) {
+    if (mediaReplacementGeneration.current !== null) return
+    const run = async () => {
+      await runPlayerAction(action, { allowConcurrentSeek: true })
+      if (mediaReplacementGeneration.current !== null) return
+      clearStuckSeekingState()
+    }
+    let tracked!: Promise<void>
+    tracked = run().catch(() => undefined).finally(() => {
+      if (playerSeekTail.current === tracked) playerSeekTail.current = null
+      syncPlayerSeekBusy()
+    })
+    playerSeekTail.current = tracked
+    syncPlayerSeekBusy()
+    await tracked
+  }
+
   function clampTime(seconds: number) {
     const safe = Number.isFinite(seconds) ? Math.max(0, seconds) : 0
     return duration > 0 ? Math.min(safe, duration) : safe
   }
 
-  async function seekTo(seconds: number) {
+  function queueSeek(seconds: number, playAfter = false) {
+    if (mediaReplacementGeneration.current !== null) return
     const target = clampTime(seconds)
-    await runPlayerAction(async (isCurrent) => {
-      await services.player.seek(target)
-    })
+    pendingSeekTargetRef.current = target
+    if (playAfter) pendingSeekPlayAfterRef.current = true
+    currentTimeRef.current = target
+    setCurrentTime(target)
+    if (drainingSeekRef.current) {
+      void drainSeekQueue()
+      return
+    }
+    void drainSeekQueue()
   }
 
-  async function seekAndPlay(seconds: number) {
-    const target = clampTime(seconds)
-    await runPlayerAction(async (isCurrent) => {
-      await services.player.seek(target)
-      if (!isCurrent()) return
-      await services.player.play()
-      if (isCurrent()) {
+  async function drainSeekQueue() {
+    if (drainingSeekRef.current && pendingSeekTargetRef.current === null) return
+    drainingSeekRef.current = true
+    const drainGeneration = ++seekDrainGeneration.current
+    syncPlayerSeekBusy()
+    const target = pendingSeekTargetRef.current
+    const playAfter = pendingSeekPlayAfterRef.current
+    const resume = playAfter || resumeAfterSkipRef.current
+    pendingSeekTargetRef.current = null
+    pendingSeekPlayAfterRef.current = false
+    resumeAfterSkipRef.current = false
+    try {
+      if (target === null) return
+      await runSeekAction(async (isCurrent) => {
+        await withPlaybackTimeout('跳转', services.player.seek(target))
+        if (!isCurrent()) return
+        clearStuckSeekingState()
+        if (playAfter) {
+          await withPlaybackTimeout('恢复播放', services.player.play())
+          if (!isCurrent()) return
+          playingRef.current = true
+          setIsPlaying(true)
+          setPlaybackState('playing')
+          clearStuckSeekingState()
+          return
+        }
+        if (!resume) return
         playingRef.current = true
         setIsPlaying(true)
-        setControlsVisible(true)
-        scheduleControlsHide()
+        setPlaybackState('playing')
+        clearStuckSeekingState()
+      })
+    } finally {
+      if (drainGeneration === seekDrainGeneration.current) {
+        drainingSeekRef.current = false
+        if (pendingSeekTargetRef.current === null) {
+          seekGateRef.current = false
+          resumeAfterSkipRef.current = false
+        }
       }
-    })
+      if (pendingSeekTargetRef.current !== null && drainGeneration === seekDrainGeneration.current) void drainSeekQueue()
+      syncPlayerSeekBusy()
+    }
+  }
+
+  function seekTo(seconds: number) {
+    queueSeek(seconds)
+  }
+
+  function seekAndPlay(seconds: number) {
+    queueSeek(seconds, true)
+  }
+
+  function skipPlayback(seconds: number) {
+    if (mediaReplacementGeneration.current !== null || seekGateRef.current) return
+    seekGateRef.current = true
+    resumeAfterSkipRef.current = playingRef.current
+    syncPlayerSeekBusy()
+    queueSeek(currentTimeRef.current + seconds)
   }
 
   function togglePlayback() {
-    if (mediaReplacementGeneration.current !== null) return
+    if (mediaReplacementGeneration.current !== null || playerSeekBusy) return
     const nextPlaying = !playingRef.current
     playingRef.current = nextPlaying
     void runPlayerAction(async (isCurrent) => {
@@ -727,23 +1068,24 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       }
       if (isCurrent()) {
         setIsPlaying(nextPlaying)
-        if (nextPlaying) {
-          setControlsVisible(true)
-          scheduleControlsHide()
-        } else {
-          clearControlsHideTimer()
-          setControlsVisible(true)
-        }
+        setPlaybackState(nextPlaying ? 'playing' : 'paused')
+        clearStuckSeekingState()
       }
     })
   }
 
-  function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript) {
+  function retryAnalysis() {
+    setAnalysisError('')
+    analysisRequest.current = null
+    return analyzeVideo(false, video, transcript, true)
+  }
+
+  function analyzeVideo(regenerate = false, inputVideo = video, inputTranscript = transcript, retryAfterFailure = false) {
     if (analysisRequest.current) return analysisRequest.current
     if (!inputVideo || !inputTranscript) return
     const currentInput = inputVideo === video && inputTranscript === transcript
-    if (!regenerate && currentInput && (analysisResult || analysisPhase === 'failed')) return
-    if (regenerate && analysisResult && !confirmContentReset('当前视频已有笔记，重新生成将覆盖当前笔记。是否继续？')) return
+    if (!regenerate && !retryAfterFailure && currentInput && (analysisResult || analysisPhase === 'failed')) return
+    if (regenerate && analysisResult && !confirmContentReset(confirmRegenerateMessage)) return
     if (regenerate) {
       analysisGeneration.current += 1
       clearAnalysisContent()
@@ -772,20 +1114,92 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   function activateTab(tab: AnalysisTab) {
+    if (analysisTab === 'note' && tab !== 'note') setNoteEntryExpanded(false)
     setAnalysisTab(tab)
     // Visible A subtitles are not the pending replacement's transcript.
     waitingForTranscript.current = tab !== 'subtitle' && loading ? generation.current : null
     if (tab !== 'subtitle' && !loading) void analyzeVideo()
   }
 
-  async function askQuestion(questionToAsk: string) {
+  function isConversationInputLocked() {
+    return conversationLoading || analysisPhase === 'analyzing'
+  }
+
+  function cancelTidyConversation() {
+    if (!conversationLoading || conversationBusyMode !== 'tidy') return
+    conversationGeneration.current += 1
+    setConversationLoading(false)
+    setConversationBusyMode(null)
+    setPendingUserMessage('')
+    setConversationError('')
+  }
+
+  async function runTidyNote() {
+    if (conversationLoading) return
+    if (!analysisResult) {
+      setConversationError('请先做视频分析')
+      return
+    }
+    if (!video) return
+    const tidyNote = resolveTidyNote(services.ai)
+    if (!tidyNote) {
+      setConversationError('暂不能整理笔记')
+      return
+    }
+    const requestGeneration = conversationGeneration.current
+    const currentNote = noteSections(analysisResult.note)
+    setPendingUserMessage(tidyNoteSkillCommand)
+    setQuestion('')
+    setConversationError('')
+    setConversationLoading(true)
+    setConversationBusyMode('tidy')
+    setLastQuestion('')
+    conversationQuestionRef.current?.focus()
+    try {
+      const tidiedNote = await tidyNote({ video, note: currentNote })
+      if (requestGeneration !== conversationGeneration.current) return
+      const nextResult: AnalysisResult = { highlights: analysisResult.highlights, note: tidiedNote }
+      setAnalysisResult(nextResult)
+      if (services.persistence?.saveAnalysis && transcript) await services.persistence.saveAnalysis(video, transcript, nextResult)
+      const reply = formatTidyNoteReply(video, tidiedNote)
+      const nextConversation: readonly NoteConversationMessage[] = [
+        ...conversation,
+        { role: 'user', content: tidyNoteSkillCommand },
+        { role: 'assistant', content: reply },
+      ]
+      setConversation(nextConversation)
+      if (services.persistence?.saveConversation) await services.persistence.saveConversation(video, nextConversation)
+      setPendingUserMessage('')
+    } catch (cause) {
+      if (requestGeneration !== conversationGeneration.current) return
+      const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
+      setConversationError(`整理失败：${message}`)
+      setPendingUserMessage('')
+    } finally {
+      if (requestGeneration === conversationGeneration.current) {
+        setConversationLoading(false)
+        setConversationBusyMode(null)
+      }
+    }
+  }
+
+  async function askQuestion(questionToAsk: string, options?: { readonly retry?: boolean }) {
     const trimmedQuestion = questionToAsk.trim()
     if (!trimmedQuestion) {
       setConversationError('请输入问题')
       return
     }
+    if (conversationLoading) return
+    if (isTidyNoteSkillInput(trimmedQuestion)) {
+      await runTidyNote()
+      return
+    }
     if (!video || !transcript) {
       setConversationError('请先加载带字幕的视频')
+      return
+    }
+    if (!analysisResult) {
+      setConversationError('请先生成视频笔记')
       return
     }
     if (!services.ai.ask) {
@@ -793,29 +1207,82 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
       return
     }
     const requestGeneration = conversationGeneration.current
+    const isRetry = options?.retry === true
+    if (!isRetry) {
+      setPendingUserMessage(trimmedQuestion)
+      setQuestion('')
+      conversationQuestionRef.current?.focus()
+    }
     setConversationError('')
     setConversationLoading(true)
+    setConversationBusyMode('ask')
+    setLastQuestion(trimmedQuestion)
     try {
-      const answer = await services.ai.ask({ video, transcript: transcript.text, question: trimmedQuestion, history: conversation })
+      const answer = await services.ai.ask({
+        video,
+        transcript: transcript.text,
+        question: trimmedQuestion,
+        history: conversation,
+        note: noteSections(analysisResult.note),
+      })
       if (requestGeneration !== conversationGeneration.current) return
       const nextConversation = [...conversation, { role: 'user' as const, content: trimmedQuestion }, { role: 'assistant' as const, content: answer }]
       setConversation(nextConversation)
       if (services.persistence?.saveConversation) await services.persistence.saveConversation(video, nextConversation)
-      setQuestion('')
+      setPendingUserMessage('')
       setLastQuestion('')
     } catch (cause) {
       if (requestGeneration !== conversationGeneration.current) return
       const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
-      setLastQuestion(trimmedQuestion)
       setConversationError(`对话失败：${message}`)
     } finally {
-      if (requestGeneration === conversationGeneration.current) setConversationLoading(false)
+      if (requestGeneration === conversationGeneration.current) {
+        setConversationLoading(false)
+        setConversationBusyMode(null)
+      }
     }
   }
 
   function submitQuestion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const trimmed = question.trim()
+    if (isConversationInputLocked() || !trimmed || trimmed === '/') return
+    if (isTidyNoteSkillInput(question)) {
+      void runTidyNote()
+      return
+    }
     void askQuestion(question)
+  }
+
+  function handleConversationQuestionKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key !== 'Enter' || event.shiftKey) return
+    const nativeEvent = event.nativeEvent
+    if ('isComposing' in nativeEvent && nativeEvent.isComposing) return
+    if ('keyCode' in nativeEvent && nativeEvent.keyCode === 229) return
+    event.preventDefault()
+    const trimmed = question.trim()
+    if (isConversationInputLocked() || !trimmed || trimmed === '/') return
+    if (isTidyNoteSkillInput(question)) {
+      void runTidyNote()
+      return
+    }
+    void askQuestion(question)
+  }
+
+  function selectNoteSkill(command: string) {
+    setQuestion(command)
+    setConversationError('')
+    conversationQuestionRef.current?.focus()
+  }
+
+  function toggleNoteEntryExpanded() {
+    setNoteEntryExpanded((expanded) => !expanded)
+  }
+
+  function handleNoteEntrySummaryKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== 'Enter' && event.key !== ' ') return
+    event.preventDefault()
+    toggleNoteEntryExpanded()
   }
 
   async function openCompleteNote() {
@@ -835,23 +1302,23 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   function renderTranscript() {
-    return <section className="transcript-panel" aria-label="字幕文本">
+    return <section className="grid gap-2.5" aria-label="字幕文本">
       {transcript ? <>
         {subtitleError && <p role="alert">本次字幕刷新失败：{subtitleError}。以下为上次加载字幕。</p>}
-        <div className="transcript-heading">
-          <h4>字幕文本</h4>
-          <div className="transcript-actions">
-            <span>字幕语言：{transcript.language}</span>
-            {subtitleOptions.length > 1 && <label className="subtitle-selector">
-              <span className="visually-hidden">切换字幕</span>
-              <select aria-label="字幕语言" value={subtitleSelection} disabled={replacingMedia || subtitleRefreshing} onChange={(event) => { setSubtitleSelection(event.target.value); void refreshSubtitle(event.target.value) }}>
+        <div className="flex items-center justify-between gap-2.5">
+          <h4 className="m-0 text-base font-semibold">字幕文本</h4>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted-foreground">字幕语言：{transcript.language}</span>
+            {subtitleOptions.length > 1 && <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="sr-only">切换字幕</span>
+              <select className="rounded-md border border-border bg-input px-1.5 py-1 text-xs text-foreground" aria-label="字幕语言" value={subtitleSelection} disabled={replacingMedia || subtitleRefreshing} onChange={(event) => { setSubtitleSelection(event.target.value); void refreshSubtitle(event.target.value) }}>
                 {subtitleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>}
-            <button type="button" className="player-button" disabled={replacingMedia || subtitleRefreshing} onClick={() => { void refreshSubtitle() }}>刷新字幕</button>
+            <Button type="button" variant="secondary" size="sm" disabled={replacingMedia || subtitleRefreshing} onClick={() => { void refreshSubtitle() }}>刷新字幕</Button>
           </div>
         </div>
-        <ol className="transcript-cues">
+        <ol className="transcript-cues m-0 grid list-none gap-0.5 p-0">
           {transcript.cues.map((cue) => <li key={`${cue.startTime}-${cue.endTime}-${cue.text}`}>
             <button type="button" className="transcript-cue" disabled={replacingMedia} onClick={() => { void seekTo(cue.startTime) }}>
               <span>{formatTime(cue.startTime)}</span>
@@ -863,40 +1330,102 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     </section>
   }
 
+  function renderNoteConversationDock() {
+    const trimmedQuestion = question.trim()
+    const skillMenuVisible = showNoteSkillMenu(question)
+    const submitDisabled = isConversationInputLocked() || !trimmedQuestion || trimmedQuestion === '/'
+    return <section className="note-conversation note-conversation-docked grid shrink-0 gap-2 border-t border-border bg-card pt-3" aria-label="笔记对话">
+      <form className="conversation-form grid gap-2" onSubmit={submitQuestion}>
+        {skillMenuVisible ? <ul className="note-skill-menu m-0 grid list-none gap-1 p-0" aria-label="笔记技能">
+          {builtInNoteSkills.map((skill) => <li key={skill.id} className="list-none">
+            <button type="button" className="note-skill-option" onClick={() => selectNoteSkill(skill.command)}>{skill.label}</button>
+          </li>)}
+        </ul> : null}
+        <Textarea
+          id="conversation-question"
+          ref={conversationQuestionRef}
+          className="note-conversation-input min-h-[2.25rem] max-h-[9rem] resize-none overflow-y-auto"
+          aria-label="向 AI 提问"
+          rows={1}
+          value={question}
+          onChange={(event) => setQuestion(event.target.value)}
+          onKeyDown={handleConversationQuestionKeyDown}
+          placeholder="围绕当前视频继续提问"
+          disabled={isConversationInputLocked()}
+        />
+        <Button type="submit" variant="secondary" size="sm" className="justify-self-end" disabled={submitDisabled} aria-label="发送">发送</Button>
+      </form>
+      {conversationError ? <div className="flex items-center justify-between gap-2.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">
+        {conversationError}
+        {lastQuestion && conversationBusyMode !== 'tidy' ? <Button type="button" variant="secondary" size="sm" onClick={() => { void askQuestion(lastQuestion, { retry: true }) }}>重试提问</Button> : null}
+      </div> : null}
+    </section>
+  }
+
+  function renderNoteEntry(note: VideoNote) {
+    const summaryText = note.summary.trim()
+    return <li className="note-entry list-none">
+      <article aria-label="笔记条目" className="rounded-md border border-border bg-card p-3">
+        <button type="button" className="note-entry-summary grid w-full cursor-pointer gap-0.5 border-0 bg-transparent p-0 text-left" aria-expanded={noteEntryExpanded} onClick={toggleNoteEntryExpanded} onKeyDown={handleNoteEntrySummaryKeyDown}>
+          <span className="text-sm font-semibold text-foreground">{video?.title ?? '视频笔记'}</span>
+          {summaryText ? <span className="text-xs leading-relaxed text-muted-foreground">{note.summary}</span> : null}
+        </button>
+        {noteEntryExpanded ? <div className="note-entry-body mt-3 grid gap-2 border-t border-border pt-3">
+          <div>
+            <h4 className="my-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">概览</h4>
+            <p className="my-1.5 text-xs leading-relaxed text-muted-foreground">{note.overview.trim() ? note.overview : '暂无概览'}</p>
+          </div>
+          <div>
+            <h4 className="my-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">核心观点</h4>
+            {note.keyPoints.length ? <ul className="my-1.5 grid list-disc gap-1 pl-[18px] text-xs leading-relaxed text-muted-foreground">{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={(event) => { event.stopPropagation(); void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p className="my-1.5 text-xs text-muted-foreground">暂无核心观点</p>}
+          </div>
+          <div>
+            <h4 className="my-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">行动清单</h4>
+            {note.actionItems.length ? <ul className="my-1.5 grid list-disc gap-1 pl-[18px] text-xs leading-relaxed text-muted-foreground">{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="my-1.5 text-xs text-muted-foreground">暂无行动项</p>}
+          </div>
+        </div> : null}
+        <div className="note-entry-actions mt-3 flex flex-wrap gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={() => { void openCompleteNote() }}>查看完整内容</Button>
+          <Button type="button" variant="secondary" size="sm" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>重新生成视频笔记</Button>
+        </div>
+      </article>
+    </li>
+  }
+
   function renderAnalysis() {
     if (!transcript) return video
-      ? <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>{loading ? '等待字幕' : '无法分析此视频'}</h3><p>{loading ? '正在加载字幕…' : subtitleError || '视频没有可用字幕'}</p><button type="button" className="primary-button analysis-button" disabled>需要字幕才能分析</button></div>
-      : <div className="assistant-empty-state"><span className="assistant-icon" aria-hidden="true">✦</span><h3>等待视频</h3><p>选择带字幕的视频后，可以生成视频看点和视频笔记。</p></div>
+      ? <div className="grid flex-1 place-content-center justify-items-center p-6 text-center"><span className="mb-3.5 grid h-12 w-12 place-items-center rounded-md border border-accent/25 bg-accent/10 text-accent"><AssistantEmptyIcon /></span><h3 className="mb-1.5 text-[15px] font-semibold">{loading ? '等待字幕' : '无法分析此视频'}</h3><p className="m-0 max-w-80 text-xs leading-relaxed text-muted-foreground">{loading ? '正在加载字幕…' : subtitleError || '视频没有可用字幕'}</p><Button type="button" className="mt-3 w-full" disabled>需要字幕才能分析</Button></div>
+      : <div className="grid flex-1 place-content-center justify-items-center p-6 text-center"><span className="mb-3.5 grid h-12 w-12 place-items-center rounded-md border border-accent/25 bg-accent/10 text-accent"><AssistantEmptyIcon /></span><h3 className="mb-1.5 text-[15px] font-semibold">等待视频</h3><p className="m-0 max-w-80 text-xs leading-relaxed text-muted-foreground">选择带字幕的视频后，可以生成视频看点和视频笔记。</p></div>
     const note = analysisResult ? noteSections(analysisResult.note) : null
-    return <div className={`analysis-panel ${analysisTab === 'note' ? 'note-analysis-panel' : ''}`} inert={analysisPhase === 'analyzing' ? true : undefined}>
-      {analysisTab === 'note' && <div className="subtitle-language">实际使用字幕：{transcript.language}</div>}
-      {analysisTab === 'note' && analysisResult && <button type="button" className="primary-button analysis-button" onClick={() => { void analyzeVideo(true) }}>重新生成视频笔记</button>}
-      {analysisError && <div className="analysis-error" role="alert">{analysisError}<button type="button" className="player-button" onClick={() => { void analyzeVideo(true) }}>重试分析</button></div>}
-      {analysisResult && note && <>
-        {analysisTab === 'highlights' ? <section aria-label="视频看点结果" className="analysis-result">
-          <div className="analysis-result-heading"><h3>视频看点</h3><button type="button" className="player-button" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>刷新</button></div>
-          {analysisResult.highlights.length === 0 ? <p>AI 没有生成可用看点。</p> : <ol className="highlight-list">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`}><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
-        </section> : <section aria-label="视频笔记结果" className="analysis-result note-result">
-          <h3>原始视频笔记</h3><h4>视频概览</h4><p>{note.overview}</p><h4>核心观点</h4>{note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={() => { void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>暂无核心观点。</p>}<h4>行动清单</h4>{note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>暂无行动项。</p>}<h4>一句话总结</h4><p>{note.summary}</p>
-        </section>}
-        {analysisTab === 'note' && <button type="button" className="primary-button complete-note-button" onClick={() => { void openCompleteNote() }}>查看完整内容</button>}
-      </>}
-      {analysisTab === 'note' && analysisResult && <section className="note-conversation note-conversation-docked" aria-label="笔记对话">
-        <div className="conversation-heading">
-          <div><h3>笔记对话</h3><p>追问只会生成独立回答，不会修改原始视频笔记。</p></div>
-        </div>
-        {conversation.length > 0 && <ol className="conversation-messages">
-          {conversation.map((message, index) => <li key={`${message.role}-${index}`} className={`conversation-message ${message.role}`}><strong>{message.role === 'user' ? '你的问题' : 'AI 回答'}</strong><p>{message.content}</p></li>)}
-        </ol>}
-        <form className="conversation-form" onSubmit={submitQuestion}>
-          <label>
-            向 AI 提问
-            <textarea aria-label="向 AI 提问" rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="围绕当前视频继续提问" />
-          </label>
-          <button type="submit" className="primary-button" disabled={conversationLoading}>{conversationLoading ? '回答中…' : '发送问题'}</button>
-        </form>
-        {conversationError && <div className="conversation-error" role="alert">{conversationError}{lastQuestion && <button type="button" className="player-button" onClick={() => { void askQuestion(lastQuestion) }}>重试提问</button>}</div>}
-      </section>}
+    if (analysisTab === 'highlights') {
+      return <div className="grid h-full min-h-0 gap-3" inert={analysisPhase === 'analyzing' ? true : undefined}>
+        {analysisError && <div className="flex items-center justify-between gap-2.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">{analysisError}<Button type="button" variant="secondary" size="sm" onClick={() => { void retryAnalysis() }}>重试分析</Button></div>}
+        {analysisResult && note ? <section aria-label="视频看点结果" className="rounded-md border border-border bg-card p-3">
+          <div className="flex items-center justify-between gap-2.5"><h3 className="mb-2.5 text-sm font-semibold">视频看点</h3><Button type="button" variant="secondary" size="sm" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>刷新</Button></div>
+          {analysisResult.highlights.length === 0 ? <p className="m-1.5 text-xs leading-relaxed text-muted-foreground">AI 没有生成可用看点。</p> : <ol className="m-0 list-none p-0 pl-2.5">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`} className="relative border-l border-border pb-3.5 pl-[18px] last:border-l-transparent last:pb-0 before:absolute before:left-[-4px] before:top-3 before:h-[7px] before:w-[7px] before:rounded-full before:border before:border-accent before:bg-card"><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong className="text-foreground">{highlight.title}</strong><small className="mt-0.5 block leading-snug text-muted-foreground">{highlight.description}</small></span></button></li>)}</ol>}
+        </section> : null}
+      </div>
+    }
+    return <div className={cn('note-analysis-panel h-full min-h-0')} inert={analysisPhase === 'analyzing' ? true : undefined}>
+      <div className="mb-2 shrink-0 text-xs text-muted-foreground">实际使用字幕：{transcript.language}</div>
+      {!analysisResult && analysisPhase === 'failed' && analysisError ? <div className="flex shrink-0 items-center justify-between gap-2.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">{analysisError}<Button type="button" variant="secondary" size="sm" onClick={() => { void retryAnalysis() }}>重试分析</Button></div> : null}
+      {analysisResult && analysisError ? <div className="mb-2 shrink-0 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">{analysisError}</div> : null}
+      <ol ref={conversationThreadRef} className="note-thread conversation-messages m-0 grid list-none gap-3 p-0" aria-label="视频笔记线程">
+        {analysisResult && note ? renderNoteEntry(note) : null}
+        {conversation.map((message, index) => <li key={`${message.role}-${index}`} className={cn('list-none', message.role === 'user' ? 'flex items-start justify-end' : 'flex items-start justify-start')} ref={index === conversation.length - 1 && !pendingUserMessage && !conversationLoading ? scrollConversationEndRef : undefined}>
+          {message.role === 'user'
+            ? <p className="note-thread-user m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-foreground">{message.content}</p>
+            : <p className="note-thread-assistant m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-foreground">{message.content}</p>}
+        </li>)}
+        {pendingUserMessage ? <li className="flex list-none items-start justify-end" ref={conversationLoading ? scrollConversationEndRef : undefined}><p className="note-thread-user m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-foreground">{pendingUserMessage}</p></li> : null}
+        {conversationLoading && conversationBusyMode === 'tidy' ? <li className="flex list-none flex-wrap items-start gap-2" ref={scrollConversationEndRef}>
+          <p className="note-thread-assistant m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-muted-foreground" role="status">整理中…</p>
+          <Button type="button" variant="secondary" size="sm" onClick={cancelTidyConversation} aria-label="取消整理">取消</Button>
+        </li> : null}
+        {conversationLoading && conversationBusyMode !== 'tidy' ? <li className="flex list-none items-start justify-start" ref={scrollConversationEndRef}><p className="note-thread-assistant m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-muted-foreground" role="status">回答中…</p></li> : null}
+        {!conversationLoading && conversation.length > 0 && !pendingUserMessage ? <li ref={scrollConversationEndRef} className="list-none" aria-hidden="true" /> : null}
+      </ol>
+      {renderNoteConversationDock()}
     </div>
   }
 
@@ -905,37 +1434,46 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     ? [...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10)
     : []
   const [hoveredHighlight, setHoveredHighlight] = useState<string | null>(null)
-  const [controlsVisible, setControlsVisible] = useState(true)
-  const controlsHideTimer = useRef<number | null>(null)
+  const [progressScrub, setProgressScrub] = useState<number | null>(null)
+  const [volumeSliderVisible, setVolumeSliderVisible] = useState(false)
+  const progressScrubbing = useRef(false)
+  const progressSliderValue = progressScrub ?? currentTime
 
-  function clearControlsHideTimer() {
-    if (controlsHideTimer.current === null) return
-    window.clearTimeout(controlsHideTimer.current)
-    controlsHideTimer.current = null
+  function beginProgressScrub() {
+    if (playerSeekBusy) return
+    progressScrubbing.current = true
   }
 
-  function scheduleControlsHide() {
-    clearControlsHideTimer()
-    if (!playingRef.current) return
-    controlsHideTimer.current = window.setTimeout(() => {
-      controlsHideTimer.current = null
-      setControlsVisible(false)
-    }, 2500)
+  function commitProgressScrub(nextTime?: number) {
+    if (!progressScrubbing.current) return
+    progressScrubbing.current = false
+    const target = clampTime(nextTime ?? progressScrub ?? currentTime)
+    setProgressScrub(null)
+    if (playerSeekBusy) return
+    seekGateRef.current = true
+    resumeAfterSkipRef.current = playingRef.current
+    syncPlayerSeekBusy()
+    seekTo(target)
   }
 
-  function revealControls() {
-    setControlsVisible(true)
-    scheduleControlsHide()
+  function handleProgressInput(nextValue: number) {
+    const clamped = clampTime(nextValue)
+    if (progressScrubbing.current) {
+      setProgressScrub(clamped)
+      return
+    }
+    if (playerSeekBusy) return
+    seekTo(clamped)
   }
 
   useEffect(() => {
-    clearControlsHideTimer()
-    if (playbackState === 'playing') scheduleControlsHide()
-    else setControlsVisible(true)
-    return clearControlsHideTimer
-  }, [playbackState])
-
-  useEffect(() => clearControlsHideTimer, [])
+    if (!volumeSliderVisible) return
+    function handleKeyDown(event: Event) {
+      if (event instanceof globalThis.KeyboardEvent && event.key === 'Escape') setVolumeSliderVisible(false)
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [volumeSliderVisible])
 
   function isPlayerControlTarget(target: EventTarget | null): boolean {
     return target instanceof HTMLElement && target.closest('button, input, textarea, select, video, iframe, webview, [contenteditable="true"]') !== null
@@ -943,6 +1481,7 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   function handlePlayerKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (isPlayerControlTarget(event.target)) return
+    if (playerSeekBusy) return
     const isSpace = event.key === ' ' || event.code === 'Space'
     if (isSpace || event.key === 'Enter') {
       event.preventDefault()
@@ -956,6 +1495,21 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
 
   function supportsVolume() { return services.player.capabilities?.volume === true && typeof services.player.setVolume === 'function' }
   function supportsMuted() { return services.player.capabilities?.muted === true && typeof services.player.setMuted === 'function' }
+  function supportsVolumeControl() { return supportsVolume() || supportsMuted() }
+
+  function showVolumeSlider() {
+    if (!supportsVolume()) return
+    setVolumeSliderVisible(true)
+  }
+
+  function hideVolumeSlider() {
+    setVolumeSliderVisible(false)
+  }
+
+  function volumeControlLabel() {
+    if (supportsMuted()) return muted ? '取消静音' : '静音'
+    return '音量'
+  }
   function supportsPlaybackRate() { return services.player.capabilities?.playbackRate === true && typeof services.player.setPlaybackRate === 'function' }
   function supportsFullscreen() { return services.player.capabilities?.fullscreen === true && typeof services.player.enterFullscreen === 'function' && typeof services.player.exitFullscreen === 'function' }
 
@@ -988,6 +1542,17 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
     })
   }
 
+  function cyclePlaybackRate() {
+    if (!supportsPlaybackRate()) return
+    const index = PLAYBACK_RATE_STEPS.findIndex((rate) => rate === playbackRate)
+    const nextIndex = index >= 0 ? (index + 1) % PLAYBACK_RATE_STEPS.length : PLAYBACK_RATE_STEPS.indexOf(1)
+    changePlaybackRate(PLAYBACK_RATE_STEPS[nextIndex >= 0 ? nextIndex : 0])
+  }
+
+  function formatPlaybackRateCaption(rate: number) {
+    return `${Number.isInteger(rate) ? rate : rate.toString()}x`
+  }
+
   async function toggleFullscreen() {
     if (!supportsFullscreen()) {
       // Legacy boundaries may expose a real browser surface without declaring
@@ -1013,24 +1578,97 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
   }
 
   return (
-    <section className="workspace" aria-label="视频工作区">
-      <div className="workspace-grid">
-        <section className="video-area" aria-label="视频区域">
-          <form className="video-load-form" onSubmit={loadVideo}>
-            <label className="video-url-field">
-              视频 URL
-              <input
-                type="url"
-                placeholder="粘贴 Bilibili 或 YouTube 视频链接"
-                value={videoUrl}
-                onChange={(event) => setVideoUrl(event.target.value)}
-              />
-            </label>
-            <button type="submit" className="primary-button" disabled={loading}>
-              {loading ? '加载中…' : '加载视频'}
-            </button>
-          </form>
-          {error && <p className="video-error" role="alert">{error}{playbackState === 'error' && (playback.current || failedVideoLoad.current) && <button type="button" className="player-button" onClick={() => {
+    <section className="flex h-full min-h-0 flex-col gap-0 overflow-hidden" aria-label="视频工作区">
+      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(360px,30vw,480px)] gap-0 overflow-hidden">
+        <section className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden border-r border-border p-3" aria-label="视频区域">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex shrink-0 items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label="卡片首页"
+                  onClick={() => { setError(''); setMainView('cards') }}
+                >
+                  <BrowseHomeIcon />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label="网页后退"
+                  disabled={
+                    mainView === 'browse'
+                      ? !browseHistory.canGoBack
+                      : mainView === 'cards'
+                        ? !video
+                        : true
+                  }
+                  onClick={() => {
+                    if (mainView === 'cards' && video) {
+                      setError('')
+                      setMainView('player')
+                      return
+                    }
+                    browseControlsRef.current?.goBack()
+                  }}
+                >
+                  <BrowseBackIcon />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label="网页前进"
+                  disabled={mainView !== 'browse' || !browseHistory.canGoForward}
+                  onClick={() => browseControlsRef.current?.goForward()}
+                >
+                  <BrowseForwardIcon />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0"
+                  aria-label="刷新网页"
+                  disabled={mainView !== 'browse'}
+                  onClick={reloadCommittedBrowse}
+                >
+                  <BrowseReloadIcon />
+                </Button>
+              </div>
+              <form className="m-0 flex min-w-0 flex-[1_1_240px] items-center" onSubmit={navigateBrowse}>
+                <Input
+                  id="browse-address"
+                  className="min-w-0"
+                  type="url"
+                  aria-label="浏览地址"
+                  placeholder="输入网址后按 Enter 浏览"
+                  value={browseAddress}
+                  onChange={(event) => setBrowseAddress(event.target.value)}
+                />
+              </form>
+              <form className="workspace-load-form m-0 shrink-0" onSubmit={(event) => { void loadFromBrowseAddress(event) }}>
+                <Button
+                  type="submit"
+                  disabled={!canLoadVideoFromBrowseAddress(committedBrowseAddress)}
+                  aria-busy={loading}
+                >
+                  {loading ? '加载中…' : '加载视频'}
+                </Button>
+              </form>
+            </div>
+            {video && mainView === 'browse' && (
+              <div>
+                <Button type="button" variant="secondary" size="sm" onClick={() => { setError(''); setMainView('player') }}>返回播放</Button>
+              </div>
+            )}
+          </div>
+          {error && <p className="mt-2.5 text-xs text-destructive" role="alert">{error}{playbackState === 'error' && mainView === 'player' && (playback.current || failedVideoLoad.current) && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={() => {
             const failedLoad = failedVideoLoad.current
             if (failedLoad) {
               failedVideoLoad.current = null
@@ -1039,37 +1677,79 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
             }
             recoveryAttempt.current = 0
             void recoverPlayback(false)
-          }}>重试播放</button>}</p>}
+          }}>重试播放</Button>}</p>}
+          {mainView === 'cards' && (
+            <div className="grid flex-1 place-content-center justify-items-center p-6 text-center" aria-label="开始浏览">
+              <span className="mb-3.5 grid h-12 w-12 place-items-center rounded-md border border-border bg-muted text-muted-foreground"><VideoEmptyIcon /></span>
+              <h3 className="mb-1.5 text-[15px] font-semibold">网页浏览</h3>
+              <p className="m-0 mb-3 max-w-80 text-xs leading-relaxed text-muted-foreground">在工作区主区域打开网页，在视频详情页加载视频。</p>
+              <div className="mt-3 grid w-full max-w-md gap-2">
+                {supportedPlatforms.map((platform) => (
+                  <Card key={platform} className="text-left transition-colors hover:border-accent">
+                    <button type="button" className="w-full cursor-pointer border-0 bg-transparent p-0 text-left font-[inherit] text-inherit" onClick={() => { openBrowseUrl(platformHomepage(platform)) }}>
+                      <CardHeader className="p-3 pb-1">
+                        <CardTitle className="text-base">{platform}</CardTitle>
+                        <CardDescription>打开 {platform} 首页</CardDescription>
+                      </CardHeader>
+                    </button>
+                  </Card>
+                ))}
+              </div>
+            </div>
+          )}
+          {mainView === 'browse' && committedBrowseAddress && (
+            <WorkspaceWebBrowse
+              url={committedBrowseAddress}
+              onNavigate={(nextUrl) => {
+                setBrowseAddress(nextUrl)
+                setCommittedBrowseAddress(nextUrl)
+              }}
+              onHistoryChange={setBrowseHistory}
+              controlsRef={browseControlsRef}
+            />
+          )}
           {video ? (
-            <section className="current-video" aria-label="当前视频">
-              <div className="video-metadata">
-                <h3>{video.title}</h3>
-                <p>来源：{video.platform}</p>
-                <p>作者：{video.author ?? '未知'}</p>
-                <p>时长：{durationReliable ? formatTime(duration) : '不可用'}</p>
+            <section className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-2.5 p-0" aria-label="当前视频" hidden={mainView !== 'player'}>
+              <div className="flex flex-wrap gap-x-3 gap-y-1">
+                <h3 className="mb-0 line-clamp-2 w-full basis-full text-[15px] font-semibold">{video.title}</h3>
+                <p className="my-1 text-xs text-muted-foreground">来源：{video.platform}</p>
+                <p className="my-1 text-xs text-muted-foreground">作者：{video.author ?? '未知'}</p>
+                <p className="my-1 text-xs text-muted-foreground">时长：{durationReliable ? formatTime(duration) : '不可用'}</p>
               </div>
 
               <div
                 className="controlled-player"
                 aria-label="受控播放器"
-                onMouseEnter={revealControls}
-                onMouseMove={revealControls}
+                aria-busy={playerSeekBusy}
                 onKeyDown={handlePlayerKeyDown}
               >
-                <div
-                  ref={playerMountRef}
-                  className="player-video-surface"
-                  aria-label="视频播放画面"
-                  aria-pressed={isPlaying}
-                  role="button"
-                  tabIndex={0}
-                  onClick={togglePlayback}
-                  onDoubleClick={() => { void toggleFullscreen() }}
-                />
-                <div className="player-controls" aria-label="播放器控制层" aria-hidden={!controlsVisible} data-visible={controlsVisible ? 'true' : 'false'}>
+                <div className="player-stage">
+                  <div
+                    ref={playerMountRef}
+                    className="player-video-surface"
+                    aria-label="视频播放画面"
+                    aria-pressed={isPlaying}
+                    role="button"
+                    tabIndex={playerSeekBusy ? -1 : 0}
+                    onClick={() => { if (!playerSeekBusy) togglePlayback() }}
+                    onDoubleClick={() => { void toggleFullscreen() }}
+                  />
+                </div>
+                {playerSeekBusy && (
+                  <div
+                    className="player-seek-overlay player-seek-overlay--workspace"
+                    role="status"
+                    aria-live="polite"
+                    onPointerDown={(event) => { event.preventDefault(); event.stopPropagation() }}
+                    onClick={(event) => { event.preventDefault(); event.stopPropagation() }}
+                  >
+                    <span className="player-seek-overlay-label">正在跳转…</span>
+                  </div>
+                )}
+                <div className="player-controls player-controls-primary" aria-label="播放器主控制">
                   <div className="player-time">
                     <span>播放状态：{playbackStateLabels[playbackState]}</span>
-                    <span>当前时间：{formatTime(currentTime)}</span>
+                    <span>当前时间：{formatTime(progressScrub ?? currentTime)}</span>
                     <span>总时长：{durationReliable ? formatTime(duration) : '不可用'}</span>
                   </div>
                   <label className="progress-field">
@@ -1080,10 +1760,18 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                       min="0"
                       max={durationReliable ? duration : 0}
                       step="1"
-                      value={Math.min(currentTime, duration)}
+                      value={Math.min(progressSliderValue, duration)}
                       aria-label="播放进度"
-                      disabled={replacingMedia || !durationReliable || playbackState === 'limited'}
-                      onChange={(event) => { void seekTo(Number(event.target.value)) }}
+                      disabled={replacingMedia || playerSeekBusy || !durationReliable || playbackState === 'limited'}
+                      onPointerDown={beginProgressScrub}
+                      onPointerUp={() => commitProgressScrub()}
+                      onPointerCancel={() => { progressScrubbing.current = false; setProgressScrub(null) }}
+                      onChange={(event) => { handleProgressInput(Number(event.target.value)) }}
+                      onKeyUp={(event) => {
+                        if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                          void seekTo(Number((event.target as HTMLInputElement).value))
+                        }
+                      }}
                     />
                     {durationReliable && timelineHighlights.map((highlight, index) => {
                       const markerTime = clampTime(highlight.startTime)
@@ -1112,65 +1800,145 @@ function WorkspacePage({ services, selectedVideo, selectedSessionContext, initia
                     })}
                     </div>
                   </label>
-                  {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
-                  <div className="player-extra-controls" onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
-                    <label className="volume-control">
-                      音量
-                      <input
-                        type="range"
-                        min="0"
-                        max="1"
-                        step="0.05"
-                        value={volume}
-                        aria-label="音量"
-                        disabled={replacingMedia || !supportsVolume()}
-                        onChange={(event) => changeVolume(Number(event.target.value))}
-                      />
-                    </label>
-                    <button type="button" className="player-button" aria-label={muted ? '取消静音' : '静音'} disabled={replacingMedia || !supportsMuted()} onClick={toggleMuted}>{muted ? '取消静音' : '静音'}</button>
-                    <label className="rate-control">
-                      倍速
-                      <select aria-label="播放速度" value={String(playbackRate)} disabled={replacingMedia || !supportsPlaybackRate()} onChange={(event) => changePlaybackRate(Number(event.target.value))}>
-                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((rate) => <option key={rate} value={rate}>{rate}x</option>)}
-                      </select>
-                    </label>
-                    <button type="button" className="player-button" aria-label={isFullscreen ? '退出全屏' : '进入全屏'} disabled={replacingMedia || !supportsFullscreen()} onClick={() => { void toggleFullscreen() }}>{isFullscreen ? '退出全屏' : '全屏'}</button>
+                  <div
+                    className="player-transport"
+                    role="group"
+                    aria-label="播放控制"
+                    aria-busy={playerSeekBusy}
+                    onClick={(event) => event.stopPropagation()}
+                    onDoubleClick={(event) => event.stopPropagation()}
+                  >
+                    <div className="player-transport-bar">
+                      {supportsVolumeControl() ? (
+                        <div
+                          className="player-transport-volume"
+                          data-slider-visible={supportsVolume() && volumeSliderVisible ? 'true' : 'false'}
+                          onMouseEnter={showVolumeSlider}
+                          onMouseLeave={(event) => {
+                            const next = event.relatedTarget as Node | null
+                            if (next && event.currentTarget.contains(next)) return
+                            hideVolumeSlider()
+                          }}
+                          onFocusCapture={showVolumeSlider}
+                          onBlurCapture={(event) => {
+                            if (event.currentTarget.contains(event.relatedTarget as Node)) return
+                            hideVolumeSlider()
+                          }}
+                        >
+                          <button
+                            type="button"
+                            className="player-transport-btn"
+                            title={volumeControlLabel()}
+                            disabled={replacingMedia}
+                            aria-label={volumeControlLabel()}
+                            aria-expanded={supportsVolume() && volumeSliderVisible}
+                            aria-pressed={supportsMuted() ? muted : undefined}
+                            onClick={(event) => {
+                              event.stopPropagation()
+                              if (supportsMuted()) toggleMuted()
+                            }}
+                          >
+                            {muted ? <PlayerMutedIcon /> : <PlayerVolumeIcon />}
+                          </button>
+                          {supportsVolume() && volumeSliderVisible ? (
+                            <div className="player-volume-popover" role="group" aria-label="音量调节" onClick={(event) => event.stopPropagation()}>
+                              <input
+                                type="range"
+                                className="player-volume-popover-slider"
+                                min="0"
+                                max="1"
+                                step="0.05"
+                                value={volume}
+                                aria-label="音量滑块"
+                                onChange={(event) => changeVolume(Number(event.target.value))}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      <button type="button" className="player-transport-btn" title="倒退 1 分钟" disabled={replacingMedia || playerSeekBusy || !durationReliable} aria-label="倒退 1 分钟" onClick={() => { skipPlayback(-60) }}>
+                        <PlayerSkipBackIcon steps={2} />
+                        <span className="player-transport-caption">1m</span>
+                      </button>
+                      <button type="button" className="player-transport-btn" title="倒退 10 秒" disabled={replacingMedia || playerSeekBusy || !durationReliable} aria-label="倒退 10 秒" onClick={() => { skipPlayback(-10) }}>
+                        <PlayerSkipBackIcon />
+                        <span className="player-transport-caption">10s</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="player-transport-btn player-transport-toggle"
+                        title={isPlaying ? '暂停播放' : '开始播放'}
+                        disabled={replacingMedia || playerSeekBusy}
+                        aria-label={isPlaying ? '暂停播放' : '开始播放'}
+                        aria-pressed={isPlaying}
+                        onClick={(event) => { event.stopPropagation(); togglePlayback() }}
+                      >
+                        {isPlaying ? <PlayerPauseIcon /> : <PlayerPlayIcon />}
+                      </button>
+                      <button type="button" className="player-transport-btn" title="前进 10 秒" disabled={replacingMedia || playerSeekBusy || !durationReliable} aria-label="前进 10 秒" onClick={() => { skipPlayback(10) }}>
+                        <PlayerSkipForwardIcon />
+                        <span className="player-transport-caption">10s</span>
+                      </button>
+                      <button type="button" className="player-transport-btn" title="前进 1 分钟" disabled={replacingMedia || playerSeekBusy || !durationReliable} aria-label="前进 1 分钟" onClick={() => { skipPlayback(60) }}>
+                        <PlayerSkipForwardIcon steps={2} />
+                        <span className="player-transport-caption">1m</span>
+                      </button>
+                      {supportsPlaybackRate() ? (
+                        <button
+                          type="button"
+                          className="player-transport-btn"
+                          title="播放速度"
+                          disabled={replacingMedia}
+                          aria-label="播放速度"
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            cyclePlaybackRate()
+                          }}
+                        >
+                          <PlayerPlaybackRateIcon />
+                          <span className="player-transport-caption">{formatPlaybackRateCaption(playbackRate)}</span>
+                        </button>
+                      ) : null}
+                      {supportsFullscreen() ? (
+                        <button
+                          type="button"
+                          className="player-transport-btn"
+                          title={isFullscreen ? '退出全屏' : '进入全屏'}
+                          disabled={replacingMedia}
+                          aria-label={isFullscreen ? '退出全屏' : '进入全屏'}
+                          onClick={(event) => {
+                            event.stopPropagation()
+                            void toggleFullscreen()
+                          }}
+                        >
+                          {isFullscreen ? <PlayerFullscreenExitIcon /> : <PlayerFullscreenEnterIcon />}
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
+                  {!durationReliable && <span className="player-limited">视频时长不可用，进度跳转受限</span>}
                 </div>
               </div>
             </section>
-          ) : (
-            <div className="video-empty-state">
-              <span className="placeholder-icon" aria-hidden="true">▶</span>
-              <h3>准备开始</h3>
-              <p>粘贴视频链接，开始创建你的学习工作区。</p>
-            </div>
-          )}
+          ) : null}
         </section>
 
-        <section className="assistant-area" aria-label="AI 助手区域">
-          {settingsContent ? <div className="tab-body"><div className="tab-viewport" tabIndex={0}>{settingsContent(invalidateAnalysis)}</div></div> : <>
-          <div className="analysis-tabs" role="tablist" aria-label="视频内容">
-            {analysisTabs.map((tab, index) => <button key={tab.id} id={`tab-${tab.id}`} type="button" role="tab" aria-controls={`panel-${tab.id}`} aria-selected={analysisTab === tab.id} tabIndex={analysisTab === tab.id ? 0 : -1} className={`analysis-tab ${analysisTab === tab.id ? 'active' : ''}`} onClick={() => activateTab(tab.id)} onKeyDown={(event) => {
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-card p-0" aria-label="AI 助手区域">
+          <div className="flex shrink-0 gap-0 border-b border-border bg-card px-2" role="tablist" aria-label="视频内容">
+            {analysisTabs.map((tab, index) => <button key={tab.id} id={`tab-${tab.id}`} type="button" role="tab" aria-controls={`panel-${tab.id}`} aria-selected={analysisTab === tab.id} tabIndex={analysisTab === tab.id ? 0 : -1} className={cn('mb-[-1px] cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-3 py-2.5 text-xs text-muted-foreground hover:text-foreground/80', analysisTab === tab.id && 'border-accent font-medium text-foreground')} onClick={() => activateTab(tab.id)} onKeyDown={(event) => {
               const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null
               if (next === null) return
               event.preventDefault()
               document.getElementById(`tab-${analysisTabs[next].id}`)?.focus()
             }}>{tab.label}</button>)}
           </div>
-          <div className="tab-body">
-            {analysisTabs.map((tab) => <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} aria-busy={tab.id !== 'subtitle' && analysisPhase === 'analyzing'} tabIndex={0} hidden={analysisTab !== tab.id} className={`tab-viewport ${tab.id === 'note' ? 'note-tab-viewport' : ''}`}>
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            {analysisTabs.map((tab) => <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} aria-busy={tab.id !== 'subtitle' && analysisPhase === 'analyzing'} tabIndex={0} hidden={analysisTab !== tab.id} className={cn('tab-viewport min-h-0 flex-1 overflow-x-hidden overscroll-y-contain p-3 [scrollbar-gutter:stable]', tab.id === 'note' ? 'note-tab-viewport flex flex-col overflow-hidden' : 'overflow-y-auto')}>
               {analysisTab === tab.id && (tab.id === 'subtitle' ? renderTranscript() : renderAnalysis())}
             </div>)}
-            {analysisTab !== 'subtitle' && analysisPhase === 'analyzing' && <div className="tab-loading" role="status">正在分析视频…</div>}
+            {analysisTab !== 'subtitle' && analysisPhase === 'analyzing' && <div className="absolute inset-0 z-[1] grid place-items-center bg-[rgb(24_24_24/88%)] text-xs text-muted-foreground" role="status">正在分析视频…</div>}
           </div>
-          </>}
         </section>
-      </div>
-      <div className="boundary-list" aria-label="可替换服务边界">
-        <span>平台：{services.platform.name}</span>
-        <span>播放器：{services.player.name}</span>
-        <span>AI：{services.ai.name}</span>
       </div>
     </section>
   )
@@ -1204,13 +1972,14 @@ function statusLabel(status: PlatformStatus) {
   return status === 'bound' ? '已绑定' : status === 'expired' ? '会话已过期' : '未绑定'
 }
 
-function PlatformBrowsePage({ services, onSelectedVideo }: {
+function PlatformManagementPage({ services, onOpenPlatformBrowse }: {
   readonly services: ApplicationServices
-  readonly onSelectedVideo: (video: VideoReference, sessionContext?: PlatformSession['sessionContext']) => void
+  readonly onOpenPlatformBrowse: (platform: SupportedPlatform) => void
 }) {
   const browser = services.platformBrowser
   const [statuses, setStatuses] = useState<Record<SupportedPlatform, PlatformStatus>>({ Bilibili: 'unbound', YouTube: 'unbound' })
   const [error, setError] = useState('')
+  const [feedback, setFeedback] = useState('')
 
   async function refreshStatuses() {
     const next = await Promise.all(supportedPlatforms.map(async (platform) => [platform, platformStatus(await readPlatformSession(services, platform))] as const))
@@ -1219,64 +1988,150 @@ function PlatformBrowsePage({ services, onSelectedVideo }: {
 
   useEffect(() => { void refreshStatuses() }, [services.platformBrowser, services.platformSessionStore])
 
-  async function open(platform: SupportedPlatform) {
-    if (!browser) return setError('平台浏览适配器尚未配置')
-    try { setError(''); await browser.open(platform) } catch (cause) { setError(cause instanceof Error ? cause.message : '平台页面打开失败') }
-  }
-
-  async function login(platform: SupportedPlatform) {
+  async function confirmBinding(platform: SupportedPlatform) {
     if (!browser) return setError('平台浏览适配器尚未配置')
     try {
       setError('')
+      setFeedback('')
       const session = await browser.login(platform)
       await sessionStoreFor(services).save(session)
       await refreshStatuses()
-    } catch (cause) { setError(cause instanceof Error ? cause.message : '平台登录失败') }
+      setFeedback(`${platform} 绑定已确认`)
+    } catch (cause) { setError(cause instanceof Error ? cause.message : '平台绑定确认失败') }
   }
 
   async function unbind(platform: SupportedPlatform) {
     try {
       setError('')
+      setFeedback('')
       if (browser) await browser.unbind(platform)
       await sessionStoreFor(services).remove(platform)
       await refreshStatuses()
     } catch (cause) { setError(cause instanceof Error ? cause.message : '解除平台绑定失败') }
   }
 
-  async function select(platform: SupportedPlatform) {
-    if (!browser) return setError('平台浏览适配器尚未配置')
+  return <section className="p-0 px-5 py-4" aria-label="平台管理">
+    <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">应用设置</p>
+    <h2 className="m-0 text-lg font-semibold">平台管理</h2>
+    <p className="text-xs text-muted-foreground">在工作区网页中登录与这里确认绑定共用同一份平台会话。登录后点「确认绑定」，或在工作区网页登录后返回此处查看状态。</p>
+    {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
+    {feedback && <p role="status">{feedback}</p>}
+    <div className="mt-3 grid gap-2">
+      {supportedPlatforms.map((platform) => <Card key={platform}>
+        <CardHeader className="p-3 pb-2">
+          <CardTitle className="text-base">{platform}</CardTitle>
+          <CardDescription>绑定状态：{statusLabel(statuses[platform])}</CardDescription>
+        </CardHeader>
+        <CardFooter className="flex flex-wrap justify-end gap-2 p-3 pt-0">
+          <Button type="button" variant="secondary" size="sm" onClick={() => { onOpenPlatformBrowse(platform) }}>在工作区打开 {platform}</Button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => { void confirmBinding(platform) }}>确认 {platform} 绑定</Button>
+          {statuses[platform] !== 'unbound' && <Button type="button" variant="secondary" size="sm" onClick={() => { void unbind(platform) }}>解除 {platform} 绑定</Button>}
+        </CardFooter>
+      </Card>)}
+    </div>
+  </section>
+}
+
+function YouTubeProxySettingsPage() {
+  const bridge = window.easyNote?.youtubeProxy
+  const [settings, setSettings] = useState<YouTubeProxySettings>(defaultYouTubeProxySettings)
+  const [ready, setReady] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    if (!bridge) {
+      setReady(true)
+      setError('仅桌面应用可配置 YouTube 代理')
+      return () => { active = false }
+    }
+    void bridge.get().then((loaded) => {
+      if (!active) return
+      setSettings(loaded)
+      setReady(true)
+    }).catch(() => {
+      if (!active) return
+      setError('加载 YouTube 代理设置失败')
+      setReady(true)
+    })
+    return () => { active = false }
+  }, [bridge])
+
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!bridge) return
+    setSaving(true)
+    setFeedback('')
+    setError('')
     try {
-      setError('')
-      const session = await readPlatformSession(services, platform)
-      if (session?.expired || (session?.expiresAt !== undefined && session.expiresAt <= Date.now())) {
-        setStatuses((current) => ({ ...current, [platform]: 'expired' }))
-      }
-      const selectedVideo = await browser.selectVideo(platform)
-      // 平台浏览只保证返回页面身份；再通过平台边界解析元数据，补齐 Bilibili cid 等字幕所需字段。
-      const video = await services.platform.openVideo(selectedVideo.url, session?.sessionContext)
-      onSelectedVideo({ ...selectedVideo, ...video }, session?.sessionContext)
+      const saved = await bridge.save(settings)
+      setSettings(saved)
+      setFeedback('YouTube 代理已保存。请重新加载当前 YouTube 视频后生效。')
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '平台视频选择失败')
-      await refreshStatuses()
+      setError(cause instanceof Error ? cause.message : 'YouTube 代理保存失败')
+    } finally {
+      setSaving(false)
     }
   }
 
-  return <section className="settings-page platform-browser-page" aria-label="平台浏览页面">
-    <p className="section-kicker">应用内视频浏览</p>
-    <h2>平台浏览</h2>
-    <p className="browser-intro">平台浏览窗口会复用本机登录会话。在窗口内完成网页登录或打开视频详情页后，关闭窗口即确认；关闭非视频页面会显示明确提示。</p>
-    {error && <p className="video-error" role="alert">{error}</p>}
-    <div className="platform-card-list">
-      {supportedPlatforms.map((platform) => <article className="platform-card" key={platform}>
-        <div><h3>{platform}</h3><p>绑定状态：{statusLabel(statuses[platform])}</p></div>
-        <div className="platform-actions">
-          <button type="button" className="player-button" onClick={() => { void open(platform) }}>打开 {platform}</button>
-          <button type="button" className="player-button" onClick={() => { void login(platform) }}>登录 {platform}</button>
-          <button type="button" className="primary-button" onClick={() => { void select(platform) }}>选择 {platform} 视频</button>
-          {statuses[platform] !== 'unbound' && <button type="button" className="player-button" onClick={() => { void unbind(platform) }}>解除 {platform} 绑定</button>}
-        </div>
-      </article>)}
-    </div>
+  return <section className="px-5 py-4" aria-label="YouTube 网络代理设置">
+    <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">应用设置</p>
+    <h2 className="m-0 text-lg font-semibold">YouTube 网络代理</h2>
+    <p className="text-xs text-muted-foreground">访问 YouTube 公共视频、嵌入播放器与工作区 YouTube 网页时使用本机代理（例如 v2rayN 的 HTTP 端口 10808）。Bilibili 请求不走此代理。</p>
+    <form className="mt-4 grid gap-4" onSubmit={(event) => { void save(event) }}>
+      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+        <Checkbox
+          id="proxy-enabled"
+          checked={settings.enabled}
+          disabled={!ready || saving || !bridge}
+          onCheckedChange={(checked) => { setSettings((current) => ({ ...current, enabled: checked === true })); setFeedback('') }}
+        />
+        <Label htmlFor="proxy-enabled" className="cursor-pointer text-xs font-normal">为 YouTube 启用代理</Label>
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="proxy-host" className="text-xs text-muted-foreground">代理地址</Label>
+        <Input
+          id="proxy-host"
+          type="text"
+          name="proxy-host"
+          autoComplete="off"
+          value={settings.host}
+          disabled={!ready || saving || !bridge}
+          onChange={(event) => { setSettings((current) => ({ ...current, host: event.target.value })); setFeedback('') }}
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="proxy-port" className="text-xs text-muted-foreground">端口</Label>
+        <Input
+          id="proxy-port"
+          type="number"
+          name="proxy-port"
+          min={1}
+          max={65535}
+          value={settings.port}
+          disabled={!ready || saving || !bridge}
+          onChange={(event) => { setSettings((current) => ({ ...current, port: Number(event.target.value) })); setFeedback('') }}
+        />
+      </div>
+      <div className="grid gap-1.5">
+        <Label htmlFor="proxy-protocol" className="text-xs text-muted-foreground">协议</Label>
+        <select
+          id="proxy-protocol"
+          className="rounded-md border border-border bg-input px-2.5 py-2 text-sm text-foreground"
+          value={settings.protocol}
+          disabled={!ready || saving || !bridge}
+          onChange={(event) => { setSettings((current) => ({ ...current, protocol: event.target.value as YouTubeProxyProtocol })); setFeedback('') }}
+        >
+          <option value="http">HTTP（v2rayN 混合端口常用）</option>
+          <option value="socks5">SOCKS5</option>
+        </select>
+      </div>
+      <Button type="submit" disabled={!ready || saving || !bridge}>保存代理设置</Button>
+    </form>
+    {feedback && <p role="status">{feedback}</p>}
+    {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
   </section>
 }
 
@@ -1310,20 +2165,20 @@ function SubtitlePreferencesPage({ preferences }: { readonly preferences: Applic
     }
   }
 
-  return <section className="settings-page" aria-label="字幕偏好设置">
-    <p className="section-kicker">应用设置</p>
-    <h2>字幕偏好</h2>
-    <p>下次加载视频生效，不会重新加载当前字幕或重新分析。</p>
-    <p>偏好保存在本机，退出账户或清除工作区时保留。</p>
-    <form className="login-form" onSubmit={(event) => { void save(event) }}>
-      <label>字幕偏好
-        <select value={preference} disabled={!ready || saving} onChange={(event) => { setPreference(event.target.value as SubtitlePreference); setFeedback('') }}>
+  return <section className="px-5 py-4" aria-label="字幕偏好设置">
+    <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">应用设置</p>
+    <h2 className="m-0 text-lg font-semibold">字幕偏好</h2>
+    <p className="text-xs text-muted-foreground">下次加载视频生效，不会重新加载当前字幕或重新分析。</p>
+    <p className="text-xs text-muted-foreground">偏好保存在本机，退出账户或清除工作区时保留。</p>
+    <form className="mt-4 grid gap-4" onSubmit={(event) => { void save(event) }}>
+      <label className="grid gap-1.5 text-xs text-muted-foreground">字幕偏好
+        <select className="rounded-md border border-border bg-input px-2.5 py-2 text-sm text-foreground" value={preference} disabled={!ready || saving} onChange={(event) => { setPreference(event.target.value as SubtitlePreference); setFeedback('') }}>
           <option value="zh-CN">中文</option>
           <option value="en">English</option>
           <option value="platform-default">跟随平台默认（首个可用字幕）</option>
         </select>
       </label>
-      <button type="submit" className="primary-button" disabled={!ready || saving}>保存字幕偏好</button>
+      <Button type="submit" disabled={!ready || saving}>保存字幕偏好</Button>
     </form>
     {feedback && <p role="status">{feedback}</p>}
     {error && <p role="alert">{error}</p>}
@@ -1348,52 +2203,117 @@ function SettingsPage({ username, services, onLogout, section, onBeforeClearData
     } catch (cause) { setError(cause instanceof Error ? cause.message : '清除本地数据失败') }
   }
 
-  return <section className="settings-page" aria-label="设置页面">
-    <p className="section-kicker">应用设置</p>
-    <h2>{section === 'account' ? '账户' : '本地数据'}</h2>
-    {error && <p className="video-error" role="alert">{error}</p>}
-    <div className="settings-placeholder">
-      {section === 'account' && <><h3>账户信息</h3>
-      <p>当前本地用户：{username}</p>
-      <button type="button" className="logout-button settings-logout" onClick={onLogout}>退出当前账户</button></>}
-      {section === 'data' && <div className="settings-danger-zone">
-        <h3>本地数据</h3>
-        <p>清除后，旧工作区、视频分析结果、笔记对话和平台会话都不会恢复。字幕偏好保留。</p>
-        <button type="button" className="danger-button" onClick={() => { void clearLocalData() }}>清除本地数据</button>
+  return <section className="px-5 py-4" aria-label="设置页面">
+    <p className="mb-1 text-[11px] font-medium uppercase tracking-widest text-muted-foreground">应用设置</p>
+    <h2 className="m-0 text-lg font-semibold">{section === 'account' ? '账户' : '本地数据'}</h2>
+    {error && <p className="text-xs text-destructive" role="alert">{error}</p>}
+    <div className="mt-3">
+      {section === 'account' && <><h3 className="m-0 mb-2 text-sm font-semibold">账户信息</h3>
+      <p className="text-xs text-muted-foreground">当前本地用户：{username}</p>
+      <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onLogout}>退出当前账户</Button></>}
+      {section === 'data' && <div className="mt-5 border-t border-border pt-4">
+        <h3 className="m-0 mb-1.5 text-sm font-semibold">本地数据</h3>
+        <p className="max-w-[520px] text-xs text-muted-foreground">清除后，旧工作区、视频分析结果、笔记对话和平台会话都不会恢复。字幕偏好保留。</p>
+        <Button type="button" variant="destructive" className="mt-2" onClick={() => { void clearLocalData() }}>清除本地数据</Button>
       </div>}
     </div>
   </section>
 }
 
-function Sidebar({ page, onPageChange, username }: {
-  readonly page: AppPage
-  readonly onPageChange: (nextPage: AppPage) => void
+function SettingsDialog({ section, onSectionChange, onClose, username, services, preferences, onBeforeClearData, onLogout, onOpenPlatformBrowse }: {
+  readonly section: SettingsSection
+  readonly onSectionChange: (section: SettingsSection) => void
+  readonly onClose: () => void
+  readonly username: string
+  readonly services: ApplicationServices
+  readonly preferences: ApplicationServices['subtitlePreferences']
+  readonly onBeforeClearData: () => void
+  readonly onLogout: () => void
+  readonly onOpenPlatformBrowse: (platform: SupportedPlatform) => void
+}) {
+  const closeButtonRef = useRef<HTMLButtonElement>(null)
+
+  useEffect(() => {
+    closeButtonRef.current?.focus()
+  }, [onClose])
+
+  return (
+    <Dialog open modal={false} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent
+        className="grid max-h-[min(80vh,640px)] w-full max-w-[560px] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden border-border bg-popover p-0 sm:max-w-[560px]"
+        aria-label="设置对话框"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+          <h2 className="m-0 text-base font-semibold">设置</h2>
+          <Button ref={closeButtonRef} type="button" variant="ghost" size="icon" className="h-8 w-8 text-lg" aria-label="关闭设置" onClick={onClose}>×</Button>
+        </header>
+        <Tabs value={section} onValueChange={(value) => onSectionChange(value as SettingsSection)} className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
+          <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent px-3 py-2" aria-label="设置分区">
+            {settingsSections.map((item) => (
+              <TabsTrigger key={item.id} value={item.id} className="text-xs">
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+          <TabsContent value="platform" id="settings-panel-platform" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <PlatformManagementPage services={services} onOpenPlatformBrowse={onOpenPlatformBrowse} />
+          </TabsContent>
+          <TabsContent value="youtube-proxy" id="settings-panel-youtube-proxy" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <YouTubeProxySettingsPage />
+          </TabsContent>
+          <TabsContent value="subtitles" id="settings-panel-subtitles" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <SubtitlePreferencesPage preferences={preferences} />
+          </TabsContent>
+          <TabsContent value="ai-config" id="settings-panel-ai-config" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <AiConfigSettingsPage />
+          </TabsContent>
+          <TabsContent value="account" id="settings-panel-account" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <SettingsPage onBeforeClearData={onBeforeClearData} section="account" username={username} services={services} onLogout={onLogout} />
+          </TabsContent>
+          <TabsContent value="data" id="settings-panel-data" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <SettingsPage onBeforeClearData={onBeforeClearData} section="data" username={username} services={services} onLogout={onLogout} />
+          </TabsContent>
+        </Tabs>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings, onOpenAccount, username }: {
+  readonly workspaceActive: boolean
+  readonly settingsActive: boolean
+  readonly onWorkspace: () => void
+  readonly onOpenSettings: (section: SettingsSection) => void
+  readonly onOpenAccount: () => void
   readonly username: string
 }) {
   const [expanded, setExpanded] = useState(false)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const disclosure = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    function closeOutside(event: PointerEvent) {
+    function closeOutside(event: MouseEvent) {
       if (disclosure.current && !disclosure.current.contains(event.target as Node)) setExpanded(false)
     }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
+    document.addEventListener('click', closeOutside)
+    return () => document.removeEventListener('click', closeOutside)
   }, [])
-  return <aside className="sidebar" aria-label="应用导航">
-    <span className="brand-mark" aria-hidden="true">E</span>
-    <nav aria-label="应用导航">
-      <button type="button" className={`nav-item ${page === 'workspace' ? 'active' : ''}`} aria-label="视频助手" title="视频助手" onClick={() => { onPageChange('workspace'); setExpanded(false) }}><span aria-hidden="true">▶</span></button>
-      <div ref={disclosure} className="settings-disclosure" onKeyDown={(event) => {
+  return <aside className="relative z-[2] flex flex-col items-center border-r border-border bg-card px-0 py-2" aria-label="应用导航">
+    <AppLogoIcon />
+    <nav className="mt-2 flex w-full flex-col items-center" aria-label="应用导航">
+      <Button type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', workspaceActive && 'bg-muted text-foreground')} aria-label="笔记工作区" title="笔记工作区" onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
+      <div ref={disclosure} className="relative flex w-full justify-center" onKeyDown={(event) => {
         if (event.key === 'Escape') { setExpanded(false); settingsButton.current?.focus() }
       }}>
-        <button ref={settingsButton} type="button" className={`nav-item ${page !== 'workspace' ? 'active' : ''}`} aria-label="设置" title="设置" aria-expanded={expanded} aria-controls="settings-submenu" onClick={() => setExpanded(!expanded)}><span aria-hidden="true">⚙</span></button>
-        {expanded && <div id="settings-submenu" className="settings-submenu" aria-label="设置子菜单">
-          {([{ page: 'browse', label: '平台浏览' }, { page: 'account', label: '账户' }, { page: 'data', label: '本地数据' }, { page: 'subtitles', label: '字幕偏好' }] as const).map((item) => <button type="button" key={item.page} onClick={() => { onPageChange(item.page); setExpanded(false); settingsButton.current?.focus() }}>{item.label}</button>)}
+        <Button ref={settingsButton} type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', settingsActive && 'bg-muted text-foreground')} aria-label="设置" title="设置" aria-expanded={expanded} aria-controls="settings-submenu" onClick={(event) => { event.stopPropagation(); setExpanded((open) => !open) }}><SettingsNavIcon /></Button>
+        {expanded && <div id="settings-submenu" className="absolute left-11 top-0 z-10 grid w-[148px] gap-0.5 rounded-md border border-border bg-popover p-1 shadow-xl" aria-label="设置子菜单">
+          {settingsSections.map((item) => (
+            <Button type="button" variant="ghost" key={item.id} className="h-auto w-full justify-start px-2.5 py-2 text-xs" onClick={() => { onOpenSettings(item.id); setExpanded(false); settingsButton.current?.focus() }}>{item.label}</Button>
+          ))}
         </div>}
       </div>
     </nav>
-    <button type="button" className="nav-item sidebar-user" aria-label={`账户：${username}`} title={`账户：${username}`} onClick={() => onPageChange('account')}><span aria-hidden="true">◎</span></button>
+    <Button type="button" variant="ghost" size="icon" className="mt-auto h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground" aria-label={`账户：${username}`} title={`账户：${username}`} onClick={() => { onOpenAccount(); setExpanded(false) }}><AccountNavIcon /></Button>
   </aside>
 }
 
@@ -1403,10 +2323,28 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
     return { ...services, persistence: new ElectronWorkspacePersistence(window.easyNote.workspacePersistence) }
   }, [services])
   const [session, setSession] = useState<LocalSession | null>(() => loadRememberedSession())
-  const [page, setPage] = useState<AppPage>('workspace')
-  const [selectedVideo, setSelectedVideo] = useState<VideoReference | null>(null)
-  const [selectedSessionContext, setSelectedSessionContext] = useState<PlatformSession['sessionContext']>()
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [settingsSection, setSettingsSection] = useState<SettingsSection>('account')
+  const [browseRequest, setBrowseRequest] = useState<WorkspaceBrowseRequest | null>(null)
+  const invalidateWorkspaceRef = useRef<() => void>(() => {})
   const [workspaceVideo, setWorkspaceVideo] = useState<VideoReference | null>(null)
+
+  const workspaceActive = !settingsOpen
+  const settingsActive = settingsOpen
+
+  function openWorkspace() {
+    setSettingsOpen(false)
+  }
+
+  function openSettings(section: SettingsSection) {
+    setSettingsSection(section)
+    setSettingsOpen(true)
+  }
+
+  function openPlatformBrowse(platform: SupportedPlatform) {
+    setSettingsOpen(false)
+    setBrowseRequest({ platform })
+  }
 
   function login(username: string, password: string, remember: boolean) {
     if (username !== defaultUsername || password !== defaultPassword) return false
@@ -1418,45 +2356,53 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
       window.localStorage.removeItem(rememberedSessionKey)
     }
     setSession(nextSession)
-    setPage('workspace')
+    openWorkspace()
     return true
   }
 
   function logout() {
     window.localStorage.removeItem(rememberedSessionKey)
     setWorkspaceVideo(null)
-    setSelectedVideo(null)
-    setSelectedSessionContext(undefined)
     setSession(null)
-    setPage('workspace')
+    setSettingsOpen(false)
+    setBrowseRequest(null)
   }
 
   if (!session) return <LoginPage onLogin={login} />
 
   return (
-    <main className="app-shell">
-      <header className="app-header">
-        <div>
-          <h1>Easy Note</h1>
-        </div>
-        <div className="session-actions">
-          <span className="user-badge">本地用户：{session.username}</span>
-          <button type="button" className="logout-button" onClick={logout}>退出登录</button>
-        </div>
-      </header>
-
-      <div className="workspace-layout">
-        <Sidebar page={page} onPageChange={setPage} username={session.username} />
-        <div className="page-content">
-          <WorkspacePage services={resolvedServices} selectedVideo={selectedVideo} selectedSessionContext={selectedSessionContext} initialVideo={workspaceVideo} onVideoLoaded={setWorkspaceVideo} settingsContent={page === 'workspace' ? undefined : (invalidate) => <>
-            {page === 'browse' && <PlatformBrowsePage services={resolvedServices} onSelectedVideo={(video, sessionContext) => {
-              // Acceptance abandons the old load before React can defer the new selection's effect.
-              invalidate()
-              setSelectedVideo(video); setSelectedSessionContext(sessionContext); setPage('workspace')
-            }} />}
-            {page === 'subtitles' && <SubtitlePreferencesPage preferences={resolvedServices.subtitlePreferences} />}
-            {(page === 'account' || page === 'data') && <SettingsPage onBeforeClearData={invalidate} key={page} section={page} username={session.username} services={resolvedServices} onLogout={logout} />}
-          </>} />
+    <main className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background p-0">
+      <div className="grid min-h-0 flex-1 grid-cols-[48px_minmax(0,1fr)] gap-0">
+        <Sidebar
+          workspaceActive={workspaceActive}
+          settingsActive={settingsActive}
+          onWorkspace={openWorkspace}
+          onOpenSettings={openSettings}
+          onOpenAccount={() => openSettings('account')}
+          username={session.username}
+        />
+        <div className="relative min-h-0 min-w-0 overflow-hidden bg-background">
+          <WorkspacePage
+            services={resolvedServices}
+            initialVideo={workspaceVideo}
+            onVideoLoaded={setWorkspaceVideo}
+            browseRequest={browseRequest}
+            onConsumeBrowseRequest={() => setBrowseRequest(null)}
+            onRegisterInvalidate={(invalidate) => { invalidateWorkspaceRef.current = invalidate }}
+          />
+          {settingsOpen && (
+            <SettingsDialog
+              section={settingsSection}
+              onSectionChange={setSettingsSection}
+              onClose={() => setSettingsOpen(false)}
+              username={session.username}
+              services={resolvedServices}
+              preferences={resolvedServices.subtitlePreferences}
+              onBeforeClearData={() => invalidateWorkspaceRef.current()}
+              onLogout={logout}
+              onOpenPlatformBrowse={openPlatformBrowse}
+            />
+          )}
         </div>
       </div>
     </main>

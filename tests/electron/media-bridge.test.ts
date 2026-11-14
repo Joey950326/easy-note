@@ -17,14 +17,14 @@ const video = {
   platformContentId: '9876',
 }
 
-function response(status: number, body: unknown, headers: Record<string, string> = {}) {
+function response(status: number, body: unknown, headers: Record<string, string> = {}, responseBody: unknown = { fixture: true }) {
   return {
     status,
     ok: status >= 200 && status < 300,
     url: 'https://api.bilibili.com/x/player/playurl',
     headers: new Map(Object.entries(headers)),
     json: async () => body,
-    body: { fixture: true },
+    body: responseBody,
   }
 }
 
@@ -240,6 +240,109 @@ describe('Bilibili 主进程媒体桥', () => {
   ])('不把非成功 Bilibili API 响应当作合法媒体来源：$status', async ({ status, payload }) => {
     const bridge = createMediaBridge({ sessionForPartition: () => ({ fetch: async () => response(status, payload) }) })
     await expect(bridge.open(video, sessionContext)).rejects.toMatchObject({ kind: 'unavailable' })
+  })
+
+  it('透传播放器的开放 Range，不把响应改写成固定大小的首段', async () => {
+    const requests: Array<{ url: string; init: any }> = []
+    const bridge = createMediaBridge({ sessionForPartition: () => ({
+      fetch: async (url: string, init: any) => {
+        requests.push({ url, init })
+        if (!init.headers?.Range) return response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } })
+        return response(206, {}, { 'content-type': 'video/mp4', 'content-range': 'bytes 1000-4195303/9000000' })
+      },
+    }) })
+    const opened = await bridge.open(video, sessionContext)
+    await bridge.request(opened.handle, 'bytes=1000-')
+    expect(requests.at(-1)?.init.headers.Range).toBe('bytes=1000-')
+  })
+
+  it('下游取消响应流时中止上游 HTTP，并释放媒体请求记录', async () => {
+    let mediaFetch: { signal?: AbortSignal } | undefined
+    let upstreamCancelled = false
+    const bridge = createMediaBridge({ sessionForPartition: () => ({
+      fetch: async (_url: string, init: any) => {
+        if (!init.headers?.Range) return response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } })
+        mediaFetch = init
+        const body = new ReadableStream({
+          pull: () => new Promise<void>(() => {}),
+          cancel: () => { upstreamCancelled = true },
+        })
+        return response(206, {}, { 'content-type': 'video/mp4', 'content-range': 'bytes 0-9/100', 'content-length': '10' }, body)
+      },
+    }) })
+    const opened = await bridge.open(video, sessionContext)
+    const served = await bridge.request(opened.handle, 'bytes=0-')
+    const reader = served.body.getReader()
+    await reader.cancel('superseded')
+    expect(mediaFetch?.signal?.aborted).toBe(true)
+    expect(upstreamCancelled).toBe(true)
+    await bridge.close(opened.handle)
+  })
+
+  it('关闭媒体桥时中止仍在解析的 open，且不登记迟到句柄', async () => {
+    let playUrlFetch: { signal?: AbortSignal } | undefined
+    const bridge = createMediaBridge({ sessionForPartition: () => ({
+      fetch: async (_url: string, init: any) => {
+        playUrlFetch = init
+        return new Promise((_resolve, reject) => {
+          const abort = () => {
+            const error = new Error('The operation was aborted')
+            error.name = 'AbortError'
+            reject(error)
+          }
+          init.signal?.addEventListener('abort', abort, { once: true })
+        })
+      },
+    }) })
+    const opening = bridge.open(video, sessionContext)
+    await bridge.closeAll()
+    await expect(opening).rejects.toMatchObject({ name: 'AbortError' })
+    expect(playUrlFetch?.signal?.aborted).toBe(true)
+  })
+
+  it('关闭媒体句柄时中止仍在读取的响应流', async () => {
+    let mediaFetch: { signal?: AbortSignal } | undefined
+    const bridge = createMediaBridge({ sessionForPartition: () => ({
+      fetch: async (_url: string, init: any) => {
+        if (!init.headers?.Range) return response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } })
+        mediaFetch = init
+        return response(206, {}, { 'content-type': 'video/mp4' }, new ReadableStream({ pull: () => new Promise<void>(() => {}) }))
+      },
+    }) })
+    const opened = await bridge.open(video, sessionContext)
+    const served = await bridge.request(opened.handle, 'bytes=0-')
+    served.body.getReader()
+    await bridge.close(opened.handle)
+    expect(mediaFetch?.signal?.aborted).toBe(true)
+  })
+
+  it('播放器取消 Range 时中止上游请求，且不把它记成媒体失败', async () => {
+    const controller = new AbortController()
+    let mediaFetch: { signal?: AbortSignal } | undefined
+    const bridge = createMediaBridge({ sessionForPartition: () => ({
+      fetch: async (_url: string, init: any) => {
+        if (!init.headers?.Range) return response(200, { code: 0, data: { durl: [{ url: 'https://xy123.hdslb.com/video.mp4' }] } })
+        mediaFetch = init
+        return new Promise((_resolve, reject) => {
+          const abort = () => {
+            const error = new Error('The operation was aborted')
+            error.name = 'AbortError'
+            reject(error)
+          }
+          if (init.signal?.aborted) abort()
+          else init.signal?.addEventListener('abort', abort)
+        })
+      },
+    }) })
+    const opened = await bridge.open(video, sessionContext)
+    const pending = bridge.request(opened.handle, 'bytes=1000-', controller.signal)
+    controller.abort()
+    const outcome = await Promise.race([
+      pending.then(() => 'resolved', (error: unknown) => error),
+      new Promise((resolve) => setTimeout(() => resolve('hung'), 50)),
+    ])
+    expect(outcome).toMatchObject({ name: 'AbortError' })
+    expect(mediaFetch?.signal?.aborted).toBe(true)
   })
 
   it('校验平台、分区、视频身份和 Range 输入', async () => {

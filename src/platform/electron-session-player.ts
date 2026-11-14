@@ -43,6 +43,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   private sessionContext: PlatformSessionContext | null = null
   private pollingHandle: SessionTimerHandle | null = null
   private domReady = false
+  private playbackIntent: 'playing' | 'paused' = 'paused'
 
   private static readonly pollingIntervalMs = 250
 
@@ -74,11 +75,13 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   async play(): Promise<void> {
+    this.playbackIntent = 'playing'
     await this.evaluate("document.querySelector('video')?.play()")
     this.emitState('playing')
   }
 
   async pause(): Promise<void> {
+    this.playbackIntent = 'paused'
     await this.evaluate("document.querySelector('video')?.pause()")
     this.emitState('paused')
   }
@@ -86,7 +89,9 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   async seek(seconds: number): Promise<void> {
     this.emitState('seeking')
     const target = Math.max(0, seconds)
-    await this.evaluate(`(() => { const video = document.querySelector('video'); if (video) video.currentTime = ${JSON.stringify(target)} })()`)
+    const resume = this.playbackIntent === 'playing'
+    await this.evaluate(`(() => { const video = document.querySelector('video'); if (!video) return; video.currentTime = ${JSON.stringify(target)}; if (${resume}) { const pending = video.play(); if (pending && typeof pending.catch === 'function') pending.catch(() => undefined) } })()`)
+    this.emitState(this.playbackIntent)
   }
 
   async currentTime(): Promise<number> {

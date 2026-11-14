@@ -1,0 +1,14 @@
+---
+description: 所有 subagent 只能使用 composer-2.5，禁止 fast 模式
+alwaysApply: true
+---
+
+# Subagent 模型
+
+在本项目中，每一次 subagent 调用都只能使用 `composer-2.5`。开发、修复、重构、测试、类型检查、验收、探索、审查，以及其他任何 Task 或自定义 agent，都遵守同一条约束。
+
+- 调用 Task 时，`model` 必须写成 `composer-2.5`。
+- 自定义 agent 的 frontmatter 必须写 `model: composer-2.5`。
+- 禁止 `composer-2.5-fast`，以及其他名称里带 `fast` 的模型。
+- 不要省略 `model`，以免运行环境自己选到 fast 模式或其他模型。
+- 用户在当次消息里明确指定了其他模型时，以该次指定为准，并仍禁止任何 fast 变体。

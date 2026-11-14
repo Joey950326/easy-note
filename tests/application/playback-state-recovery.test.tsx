@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
+import { loadWorkspaceVideo } from './workspace-load-helpers'
 import type { ApplicationServices, PlayerPlaybackState } from '../../src/application/ports'
 
 function fixturePlayer() {
@@ -60,8 +61,7 @@ describe('统一播放状态与失败恢复 seam', () => {
 
     render(<EasyNoteApp services={services} />)
     login()
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/recovery' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://fixture.test/recovery')
 
     await waitFor(() => expect(player.loads()).toBe(2))
     expect(await screen.findByRole('heading', { name: '自动恢复视频' })).toBeVisible()
@@ -84,8 +84,7 @@ describe('统一播放状态与失败恢复 seam', () => {
 
     render(<EasyNoteApp services={services} />)
     login()
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/state' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://fixture.test/state')
     await screen.findByRole('heading', { name: '状态测试视频' })
     expect(screen.getByText('播放状态：ready')).toBeVisible()
 
@@ -93,7 +92,7 @@ describe('统一播放状态与失败恢复 seam', () => {
     await waitFor(() => expect(screen.getByText('播放状态：playing')).toBeVisible())
     player.emitError(new Error('短暂媒体错误'))
     await waitFor(() => expect(player.loads()).toBe(2))
-    expect(screen.getByText('播放状态：paused')).toBeVisible()
+    expect(screen.getByText('播放状态：playing')).toBeVisible()
     expect(screen.queryByText('短暂媒体错误')).not.toBeInTheDocument()
 
     player.setFailRecovery(true)
@@ -139,20 +138,18 @@ describe('统一播放状态与失败恢复 seam', () => {
 
     render(<EasyNoteApp services={services} />)
     login()
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/old' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://fixture.test/old')
     await screen.findByRole('heading', { name: '旧视频' })
     fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     await screen.findByText('旧看点')
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
-    await screen.findByText('旧笔记')
+    expect(screen.getByText('旧总结')).toBeVisible()
     fireEvent.change(screen.getByRole('textbox', { name: '向 AI 提问' }), { target: { value: '旧问题' } })
-    fireEvent.click(screen.getByRole('button', { name: '发送问题' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
     await screen.findByText('旧对话回答')
 
     failNewVideo = true
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/new' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://fixture.test/new')
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('新视频播放器失败'))
     expect(loadedTitles.filter((title) => title === '新视频')).toHaveLength(2)
     expect(screen.getByRole('heading', { name: '旧视频' })).toBeVisible()
@@ -160,7 +157,7 @@ describe('统一播放状态与失败恢复 seam', () => {
     fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     expect(screen.getByText('旧看点')).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
-    expect(screen.getByText('旧笔记')).toBeVisible()
+    expect(screen.getByText('旧总结')).toBeVisible()
     expect(screen.getByText('旧对话回答')).toBeVisible()
   })
 
@@ -176,8 +173,7 @@ describe('统一播放状态与失败恢复 seam', () => {
     }
     render(<EasyNoteApp services={services} />)
     login()
-    fireEvent.change(screen.getByLabelText('视频 URL'), { target: { value: 'https://fixture.test/limited' } })
-    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    loadWorkspaceVideo('https://fixture.test/limited')
     await screen.findByRole('heading', { name: '受限视频' })
     expect(screen.getByText('播放状态：limited')).toBeVisible()
     expect(screen.getByRole('slider', { name: '播放进度' })).toBeDisabled()

@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
 
 export interface NativeVideoElement {
   src: string
@@ -9,6 +9,9 @@ export interface NativeVideoElement {
   playbackRate?: number
   requestFullscreen?(): Promise<void>
   readonly paused: boolean
+  readonly seeking?: boolean
+  readonly readyState?: number
+  readonly buffered?: { readonly length: number; start(index: number): number; end(index: number): number }
   load(): void
   play(): Promise<void> | void
   pause(): void
@@ -41,8 +44,11 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
   readonly element: NativeVideoElement
   private readonly bridge: BilibiliMediaBridge
   private readonly timeUpdateListeners = new Set<(seconds: number) => void>()
+  private readonly stateListeners = new Set<(state: PlayerPlaybackState) => void>()
+  private starvedRestartAt = 0
   private generation = 0
   private playbackCancellation = 0
+  private playbackIntent: 'playing' | 'paused' = 'paused'
   private handle: string | null = null
   private mountedContainer: HTMLElement | null = null
 
@@ -51,6 +57,14 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
     const documentRef = options.document ?? (typeof document === 'undefined' ? undefined : document as unknown as { createElement(tagName: 'video'): NativeVideoElement })
     if (!documentRef) throw new Error('Bilibili 原生视频播放器需要文档环境')
     this.element = documentRef.createElement('video') as unknown as NativeVideoElement
+    this.element.addEventListener('waiting', () => this.onMediaStarved())
+    this.element.addEventListener('stalled', () => this.onMediaStarved())
+    this.element.addEventListener('playing', () => {
+      if (this.playbackIntent === 'playing') this.emitState('playing')
+    })
+    this.element.addEventListener('pause', () => {
+      if (this.playbackIntent === 'paused') this.emitState('paused')
+    })
     this.element.addEventListener('timeupdate', () => {
       if (!this.handle) return
       const seconds = this.element.currentTime
@@ -61,6 +75,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
     this.assertVideo(video, sessionContext)
+    this.playbackIntent = 'paused'
     ++this.playbackCancellation
     const generation = ++this.generation
     const opened = await this.bridge.open(video, sessionContext)
@@ -84,6 +99,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
   }
 
   async close(): Promise<void> {
+    this.playbackIntent = 'paused'
     ++this.playbackCancellation
     ++this.generation
     await this.releaseCurrentHandle()
@@ -102,9 +118,14 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async play(): Promise<void> {
     if (!this.handle) throw new Error('请先加载 Bilibili 视频')
+    this.playbackIntent = 'playing'
+    const element = this.element
+    // element.play() stays pending for the whole seek. A seek that never fires
+    // seeked would leave the play button waiting forever.
+    if (element.seeking) throw new Error('播放器仍在跳转，无法开始播放')
     const cancellation = this.playbackCancellation
     try {
-      await this.element.play()
+      await element.play()
     } catch (cause) {
       // Only a superseded native play may be cancelled by our pause/replacement.
       if (cancellation !== this.playbackCancellation && cause && typeof cause === 'object' && 'name' in cause && cause.name === 'AbortError') return
@@ -114,6 +135,7 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
 
   async pause(): Promise<void> {
     if (!this.handle) throw new Error('请先加载 Bilibili 视频')
+    this.playbackIntent = 'paused'
     ++this.playbackCancellation
     this.element.pause()
   }
@@ -124,7 +146,79 @@ export class BilibiliSessionPlayer implements PlayerBoundary {
     // Changing currentTime can abort a pending native play request. Mark that
     // request as superseded so its AbortError cannot poison the next play.
     ++this.playbackCancellation
-    this.element.currentTime = Math.max(0, seconds)
+    const cancellation = this.playbackCancellation
+    const element = this.element
+    element.currentTime = Math.max(0, seconds)
+    // play() before seeked is aborted by the browser, and a paused video then stays paused.
+    if (element.seeking) {
+      const landed = await this.waitForSeeked(element, 4_000)
+      if (!landed && cancellation === this.playbackCancellation && element.seeking) throw new Error('播放器跳转超时')
+    }
+    if (cancellation !== this.playbackCancellation) return
+    if (element.seeking) throw new Error('播放器跳转未到达目标')
+    if (Math.abs(this.safeTime(element.currentTime) - Math.max(0, seconds)) > 1) throw new Error('播放器跳转未到达目标')
+    if (this.playbackIntent === 'playing' && element.paused) await this.play()
+  }
+
+  private emitState(state: PlayerPlaybackState) {
+    this.stateListeners.forEach((listener) => listener(state))
+  }
+
+  onStateChange(listener: (state: PlayerPlaybackState) => void): () => void {
+    this.stateListeners.add(listener)
+    return () => { this.stateListeners.delete(listener) }
+  }
+
+  private onMediaStarved() {
+    if (!this.handle || this.playbackIntent !== 'playing' || this.element.seeking) return
+    const readyState = this.element.readyState
+    if (typeof readyState === 'number' && readyState >= 3) return
+    this.emitState('buffering')
+    const now = Date.now()
+    if (now - this.starvedRestartAt < 2_000) return
+    const landing = this.playableTime(this.element)
+    if (landing === null) return
+    this.starvedRestartAt = now
+    this.element.currentTime = landing
+  }
+
+  private playableTime(element: NativeVideoElement): number | null {
+    const ranges = element.buffered
+    if (!ranges || ranges.length === 0) return null
+    const target = Number.isFinite(element.currentTime) ? Math.max(0, element.currentTime) : 0
+    let closest: number | null = null
+    let closestDistance = Infinity
+    for (let index = 0; index < ranges.length; index += 1) {
+      const start = ranges.start(index)
+      const end = ranges.end(index)
+      if (!(end > start)) continue
+      const inside = target > start && target < end
+      const candidate = inside ? Math.max(start, target - 0.05) : Math.max(start, end - 0.05)
+      if (candidate === target) continue
+      const distance = Math.abs(target - candidate)
+      if (distance < closestDistance) {
+        closest = candidate
+        closestDistance = distance
+      }
+    }
+    return closest
+  }
+
+  private waitForSeeked(element: NativeVideoElement, timeoutMs: number): Promise<boolean> {
+    if (!element.seeking) return Promise.resolve(true)
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = (landed: boolean) => {
+        if (settled) return
+        settled = true
+        element.removeEventListener('seeked', onSeeked)
+        clearTimeout(timer)
+        resolve(landed)
+      }
+      const onSeeked = () => finish(!element.seeking)
+      const timer = setTimeout(() => finish(false), timeoutMs)
+      element.addEventListener('seeked', onSeeked)
+    })
   }
 
   async currentTime(): Promise<number> {

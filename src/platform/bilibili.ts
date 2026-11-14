@@ -1,4 +1,5 @@
 import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, SubtitleOption, TranscriptText, VideoReference } from '../application/ports'
+import { buildWbiPlayerV2Query, wbiKeysFromNavPayload } from './bilibili-wbi'
 import { resolveBilibiliSubtitleUrl } from './bilibili-subtitle-url'
 
 type BilibiliFetch = (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext) => Promise<Response>
@@ -155,6 +156,7 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
     if (!response.ok) throw new Error('Bilibili 视频信息加载失败')
     const view = apiData<BilibiliViewData>(asApiResponse(await response.json()), 'Bilibili 视频不存在或已失效')
     if (!view.title || !Number.isFinite(view.duration) || !view.cid) throw new Error('Bilibili 视频信息不完整')
+    if (!Number.isFinite(view.aid) || (view.aid ?? 0) <= 0) throw new Error('Bilibili 视频信息不完整')
 
     return {
       url: input,
@@ -164,6 +166,7 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
       duration: view.duration,
       platformVideoId: view.bvid ?? videoId,
       platformContentId: String(view.cid),
+      platformArchiveId: String(view.aid),
     }
   }
 
@@ -210,17 +213,50 @@ export class BilibiliPublicPlatform implements PlatformBoundary {
     }
   }
 
-  private async loadSubtitleItems(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<readonly BilibiliSubtitleItem[]> {
+  private async resolveArchiveId(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<string> {
+    if (video.platformArchiveId) return video.platformArchiveId
     const videoId = video.platformVideoId
-    const cid = video.platformContentId
-    if (!videoId || !cid) throw new BilibiliSubtitleError('unavailable', 'Bilibili 视频信息不完整，无法获取字幕')
-    const idQuery = videoId.startsWith('av') ? `aid=${videoId.slice(2)}` : `bvid=${encodeURIComponent(videoId)}`
-    let subtitleResponse: Response
+    if (!videoId) throw new BilibiliSubtitleError('unavailable', 'Bilibili 视频信息不完整，无法获取字幕')
+    if (videoId.startsWith('av')) return videoId.slice(2)
+    const response = await this.fetcher(`${this.apiBaseUrl}/x/web-interface/view?bvid=${encodeURIComponent(videoId)}`, undefined, sessionContext)
+    if (!response.ok) throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    const view = apiData<BilibiliViewData>(asApiResponse(await response.json()), 'Bilibili 视频不存在或已失效')
+    if (!Number.isFinite(view.aid) || (view.aid ?? 0) <= 0) throw new BilibiliSubtitleError('unavailable', 'Bilibili 视频信息不完整，无法获取字幕')
+    return String(view.aid)
+  }
+
+  private async loadWbiKeys(sessionContext?: PlatformSessionContext): Promise<{ readonly imgKey: string; readonly subKey: string }> {
+    let navResponse: Response
     try {
-      subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/v2?${idQuery}&cid=${encodeURIComponent(cid)}`, undefined, sessionContext)
+      navResponse = await this.fetcher(`${this.apiBaseUrl}/x/web-interface/nav`, undefined, sessionContext)
     } catch {
       throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
     }
+    if (!navResponse.ok) throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    let navPayload: unknown
+    try {
+      navPayload = await navResponse.json()
+    } catch {
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    const keys = wbiKeysFromNavPayload(asApiResponse(navPayload).data)
+    if (!keys) throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    return keys
+  }
+
+  private async loadSubtitleItems(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<readonly BilibiliSubtitleItem[]> {
+    const cid = video.platformContentId
+    if (!video.platformVideoId || !cid) throw new BilibiliSubtitleError('unavailable', 'Bilibili 视频信息不完整，无法获取字幕')
+    const aid = await this.resolveArchiveId(video, sessionContext)
+    const { imgKey, subKey } = await this.loadWbiKeys(sessionContext)
+    const query = buildWbiPlayerV2Query(aid, cid, imgKey, subKey)
+    let subtitleResponse: Response
+    try {
+      subtitleResponse = await this.fetcher(`${this.apiBaseUrl}/x/player/wbi/v2?${query}`, undefined, sessionContext)
+    } catch {
+      throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
+    }
+    if (subtitleResponse.status === 412) throw new BilibiliSubtitleError('network', 'Bilibili 字幕网络请求失败')
     if (!subtitleResponse.ok) {
       if (subtitleResponse.status === 401) throw new BilibiliSubtitleError('login-required', 'Bilibili 字幕需要登录或当前会话无权访问')
       if (subtitleResponse.status === 403) throw new BilibiliSubtitleError('permission-denied', 'Bilibili 字幕访问被拒绝')

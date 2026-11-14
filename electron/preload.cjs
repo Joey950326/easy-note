@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('easyNote', {
   ai: {
     analyze: (input) => ipcRenderer.invoke('easy-note:deepseek-analyze', input),
     ask: (input) => ipcRenderer.invoke('easy-note:deepseek-ask', input),
+    tidyNote: (input) => ipcRenderer.invoke('easy-note:note-tidy', input),
   },
   platformSession: {
     get: (platform) => ipcRenderer.invoke('easy-note:platform-session:get', platform),
@@ -55,8 +56,18 @@ contextBridge.exposeInMainWorld('easyNote', {
     open: (input) => ipcRenderer.invoke('easy-note:complete-note:open', input),
   },
   completeNote: {
+    read: () => ipcRenderer.invoke('easy-note:complete-note:read'),
     copy: (content) => ipcRenderer.invoke('easy-note:complete-note:copy', { content }),
     exportMarkdown: (filename, content) => ipcRenderer.invoke('easy-note:complete-note:export', { filename, content }),
+    openLink: (url) => ipcRenderer.invoke('easy-note:complete-note:open-link', { url }),
+  },
+  youtubeProxy: {
+    get: () => ipcRenderer.invoke('easy-note:youtube-proxy:get'),
+    save: (settings) => ipcRenderer.invoke('easy-note:youtube-proxy:save', settings),
+  },
+  aiConfig: {
+    get: () => ipcRenderer.invoke('easy-note:ai-config:get'),
+    save: (settings) => ipcRenderer.invoke('easy-note:ai-config:save', settings),
   },
   workspacePersistence: {
     saveWorkspace: (video, transcript) => ipcRenderer.invoke('easy-note:workspace:save', { video, transcript }),

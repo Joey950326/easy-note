@@ -32,7 +32,12 @@ export type ElectronPreloadBridge = {
     unbind: (platform: string) => Promise<void>
   }
   completeNoteWindow: { open: (input: unknown) => Promise<void> }
-  completeNote: { copy: (content: string) => Promise<void>; exportMarkdown: (filename: string, content: string) => Promise<void> }
+  completeNote: {
+    read: () => Promise<unknown>
+    copy: (content: string) => Promise<void>
+    exportMarkdown: (filename: string, content: string) => Promise<void>
+    openLink: (url: string) => Promise<void>
+  }
   workspacePersistence: {
     saveWorkspace: (video: unknown, transcript: unknown) => Promise<void>
     loadWorkspace: () => Promise<unknown>
@@ -40,6 +45,10 @@ export type ElectronPreloadBridge = {
   mediaBridge: {
     open: (video: unknown, sessionContext: unknown) => Promise<unknown>
     close: (handle: string) => Promise<void>
+  }
+  aiConfig: {
+    get: () => Promise<{ saved: boolean; hasApiKey: boolean; baseUrl: string; model: string }>
+    save: (input: { apiKey?: string; baseUrl?: string; model?: string }) => Promise<{ saved: boolean; hasApiKey: boolean; baseUrl: string; model: string }>
   }
 }
 
@@ -55,6 +64,7 @@ export class FakeBrowserWindow extends EventEmitter {
   readonly webContents = new EventEmitter() as EventEmitter & { session?: PlatformSessionFixture }
   readonly options: Record<string, unknown>
   loadedUrl = ''
+  loadedFile = ''
   private destroyed = false
 
   constructor(options: Record<string, unknown> = {}) {
@@ -68,6 +78,7 @@ export class FakeBrowserWindow extends EventEmitter {
   focus() {}
   close() { this.destroyed = true; this.emit('closed') }
   loadURL(url: string) { this.loadedUrl = url; return Promise.resolve() }
+  loadFile(filePath: string) { this.loadedFile = filePath; return Promise.resolve() }
 }
 
 export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions): ElectronMainFixture {
@@ -121,10 +132,12 @@ export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions)
     clipboard: { writeText: () => undefined },
     contextBridge: { exposeInMainWorld: (name: string, value: unknown) => { exposed[name] = value } },
     dialog: { showSaveDialog: async () => ({ canceled: true }) },
+    Menu: { setApplicationMenu: () => undefined },
     ipcMain: { handle: (channel: string, handler: IpcHandler) => { handlers.set(channel, handler) } },
     ipcRenderer,
     safeStorage: { isEncryptionAvailable: () => false },
     session: { fromPartition: () => platformSession },
+    shell: { openExternal: async () => undefined },
   }
 
   const setModule = (modulePath: string, exports: unknown) => {

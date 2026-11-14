@@ -17,6 +17,7 @@ interface MediaElementLike {
   volume?: number
   muted?: boolean
   playbackRate?: number
+  readonly paused?: boolean
   requestFullscreen?(): Promise<void>
   load(): void
   play(): Promise<void>
@@ -105,6 +106,9 @@ export class BilibiliPublicPlayer implements PlayerBoundary {
   seek(seconds: number): Promise<void> {
     this.stateListeners.forEach((listener) => listener('seeking'))
     this.element.currentTime = Math.max(0, seconds)
+    const resume = !this.element.paused
+    if (resume) void this.element.play?.()
+    this.stateListeners.forEach((listener) => listener(resume ? 'playing' : 'paused'))
     return Promise.resolve()
   }
 
