@@ -1,6 +1,39 @@
+# 密钥与本地环境
 .env
-.pi/
+.env.*
+!.env.example
+*.pem
+
+# 依赖与包管理缓存
 node_modules/
+.npm/
+.pnp.*
+
+# 前端与 Electron 构建产物
 dist/
 out/
+release/
+*.tsbuildinfo
 electron/note-run-service.mjs
+
+# 测试与覆盖率
+coverage/
+.vitest/
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+.scratch/**/*.log
+.scratch/tmp-*
+.scratch/debug-*/
+.scratch/verify-easy-note/
+
+# 本机代理与工具状态
+.pi/
+
+# 操作系统
+.DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
+/nul
