@@ -1,0 +1,6 @@
+{
+  "svgSource": "build/icon.svg",
+  "png": "build/icon.png",
+  "ico": "build/icon.ico",
+  "publicSvg": "public/icon.svg"
+}

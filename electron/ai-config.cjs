@@ -1,8 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const DEFAULT_AI_BASE_URL = 'https://api.deepseek.com'
-const DEFAULT_AI_MODEL = 'deepseek-v4-flash'
+const { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } = require('../packages/en-envs/defaults.cjs')
 const AI_CONFIG_MISSING_MESSAGE = 'DeepSeek 连接未配置完整，请在「设置 → AI 配置」中填写 API Key 与服务根地址。'
 
 function trimOptional(value) {

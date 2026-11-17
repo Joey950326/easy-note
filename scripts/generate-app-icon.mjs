@@ -3,11 +3,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+import { createRequire } from 'node:module'
+
+const require = createRequire(import.meta.url)
+const { ICON_PATHS } = require('../packages/en-envs/icon-paths.cjs')
+
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const svg = path.join(root, 'build', 'icon.svg')
-const png = path.join(root, 'build', 'icon.png')
-const ico = path.join(root, 'build', 'icon.ico')
-const publicSvg = path.join(root, 'public', 'icon.svg')
+const svg = path.join(root, ICON_PATHS.svgSource)
+const png = path.join(root, ICON_PATHS.png)
+const ico = path.join(root, ICON_PATHS.ico)
+const publicSvg = path.join(root, ICON_PATHS.publicSvg)
 
 if (!fs.existsSync(svg)) throw new Error(`Missing ${svg}`)
 

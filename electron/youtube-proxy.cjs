@@ -1,12 +1,7 @@
 const fs = require('node:fs')
 const path = require('node:path')
 
-const defaultYouTubeProxySettings = Object.freeze({
-  enabled: true,
-  host: '127.0.0.1',
-  port: 10808,
-  protocol: 'http',
-})
+const { defaultYouTubeProxySettings } = require('../packages/en-envs/defaults.cjs')
 
 function normalizeYouTubeProxySettings(value) {
   const source = value && typeof value === 'object' ? value : {}

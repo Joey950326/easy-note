@@ -644,7 +644,8 @@ ipcMain.handle('easy-note:complete-note:export', async (event, { filename, conte
   await fs.promises.writeFile(result.filePath, content, 'utf8')
 })
 
-const applicationIcon = path.join(__dirname, '../build/icon.png')
+const { resolveApplicationIconPath } = require('../packages/en-envs/icon-paths.cjs')
+const applicationIcon = resolveApplicationIconPath(path.join(__dirname, '..'))
 
 function createWindow() {
   const window = new BrowserWindow({

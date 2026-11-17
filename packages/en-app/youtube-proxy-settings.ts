@@ -1,3 +1,5 @@
+import { defaultYouTubeProxySettings as factoryYouTubeProxySettings } from '@en-envs/defaults'
+
 export type YouTubeProxyProtocol = 'http' | 'socks5'
 
 export interface YouTubeProxySettings {
@@ -9,12 +11,7 @@ export interface YouTubeProxySettings {
 
 export const youtubePlatformPartition = 'persist:easy-note-platform-youtube'
 
-export const defaultYouTubeProxySettings: YouTubeProxySettings = {
-  enabled: true,
-  host: '127.0.0.1',
-  port: 10808,
-  protocol: 'http',
-}
+export const defaultYouTubeProxySettings: YouTubeProxySettings = { ...factoryYouTubeProxySettings }
 
 export function normalizeYouTubeProxySettings(value: unknown): YouTubeProxySettings {
   const source = value && typeof value === 'object' ? value as Record<string, unknown> : {}

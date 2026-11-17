@@ -1,0 +1,12 @@
+{
+  "ai": {
+    "baseUrl": "https://api.deepseek.com",
+    "model": "deepseek-v4-flash"
+  },
+  "youtubeProxy": {
+    "enabled": true,
+    "host": "127.0.0.1",
+    "port": 10808,
+    "protocol": "http"
+  }
+}

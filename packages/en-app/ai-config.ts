@@ -1,5 +1,6 @@
-export const DEFAULT_AI_BASE_URL = 'https://api.deepseek.com'
-export const DEFAULT_AI_MODEL = 'deepseek-v4-flash'
+import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from '@en-envs/defaults'
+
+export { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL }
 
 export type AiConfigSavedRecord = {
   readonly apiKey: string
