@@ -42,7 +42,7 @@ describe('工作区浏览的新窗口留在当前网页', () => {
   })
 
   it('主窗口在 webview 挂上后安装同一套跳转', () => {
-    const source = readFileSync(path.join(process.cwd(), 'electron/main.cjs'), 'utf8')
+    const source = readFileSync(path.join(process.cwd(), 'packages/en-windows/application-window.cjs'), 'utf8')
     expect(source).toContain('attachWorkspaceGuestNavigation(windowWebContents)')
   })
 })

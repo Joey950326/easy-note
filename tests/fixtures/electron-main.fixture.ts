@@ -81,6 +81,13 @@ export class FakeBrowserWindow extends EventEmitter {
   loadFile(filePath: string) { this.loadedFile = filePath; return Promise.resolve() }
 }
 
+function clearCachedPackageModules(require: NodeRequire, packageName: string) {
+  const marker = `${path.sep}packages${path.sep}${packageName}${path.sep}`
+  for (const modulePath of Object.keys(require.cache)) {
+    if (modulePath.includes(marker)) delete require.cache[modulePath]
+  }
+}
+
 export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions): ElectronMainFixture {
   const require = createRequire(import.meta.url)
   const handlers = new Map<string, IpcHandler>()
@@ -152,6 +159,7 @@ export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions)
   }
   delete require.cache[mainPath]
   delete require.cache[preloadPath]
+  clearCachedPackageModules(require, 'en-windows')
   require(mainPath)
   require(preloadPath)
 
@@ -172,6 +180,7 @@ export function loadMainWithElectronFixture(options: ElectronMainFixtureOptions)
     dispose: () => {
       delete require.cache[mainPath]
       delete require.cache[preloadPath]
+      clearCachedPackageModules(require, 'en-windows')
       FakeBrowserWindow.lastCreated = null
       Object.defineProperty(processWithResources, 'resourcesPath', { configurable: true, value: originalResourcesPath })
       for (const [modulePath, original] of originalModules) {
