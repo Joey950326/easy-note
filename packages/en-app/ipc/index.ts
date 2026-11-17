@@ -6,3 +6,4 @@ export {
   type IpcChannelRegistration,
   type IpcInvokeChannel,
 } from './channels'
+export { INVOKE_CHANNELS } from './invoke-channels'

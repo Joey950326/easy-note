@@ -1,6 +1,6 @@
 # packages 布局
 
-六包搬迁进行中。`en-app` 的 ports、用例与 `note-run` 已位于 `packages/en-app/`（`src/application/` 保留短期 re-export）。其余业务代码仍在 `src/` 与 `electron/`，后续 ticket 按 `.scratch/six-repository-packages/issues/` 迁入各目录。
+六包搬迁进行中。`en-app` 的 ports、用例与 `note-run` 已位于 `packages/en-app/`（`src/application/` 保留短期 re-export）。主进程服务（AI 配置、媒体桥、Prisma 工作区、note-run 桥、平台请求策略、YouTube 代理与 en-core IPC handlers）已位于 `packages/en-core/`（`electron/` 保留薄 re-export 与窗口装配）。其余 UI/平台代码仍按 ticket 迁入。
 
 | 目录 | 职责 |
 |------|------|
