@@ -9,7 +9,7 @@ const { build } = require('rolldown')
 ;(async () => {
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-note-webview-lifecycle-'))
 try {
-  const bundle = await build({ input: path.resolve(process.argv[2] || 'src/platform/electron-session-player.ts'), output: { format: 'cjs' }, write: false })
+  const bundle = await build({ input: path.resolve(process.argv[2] || 'packages/en-platform/common/electron-session-player.ts'), output: { format: 'cjs' }, write: false })
   const compiled = bundle.output.find(item => item.type === 'chunk').code
   const renderer = `
     const { ipcRenderer } = require('electron');

@@ -114,8 +114,12 @@ async function runCommand(command, args) {
 function rendererScript() {
   // Compile the real players, not a reimplementation of their cancellation policy.
   const { stripTypeScriptTypes } = require('node:module')
-  const players = ['bilibili-session-player', 'video-player'].map((name) => {
-    const source = fs.readFileSync(path.resolve(__dirname, '../src/platform/' + name + '.ts'), 'utf8')
+  const playerSources = {
+    'bilibili-session-player': '../packages/en-platform/bilibili/bilibili-session-player.ts',
+    'video-player': '../packages/en-platform/common/video-player.ts',
+  }
+  const players = Object.entries(playerSources).map(([, relPath]) => {
+    const source = fs.readFileSync(path.resolve(__dirname, relPath), 'utf8')
     return stripTypeScriptTypes(source, { mode: 'transform' })
       .replace(/^import .* from .*;$/gm, '')
       .replace(/export class /g, 'class ')
