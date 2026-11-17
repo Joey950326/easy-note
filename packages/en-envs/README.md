@@ -6,9 +6,11 @@
 
 | 文件 | 用途 |
 | --- | --- |
-| `defaults.json` | 单一数据源：AI `baseUrl` / `model`，YouTube 代理出厂模板 |
-| `defaults.ts` | TypeScript 侧导出（Vite / Vitest / `en-app`） |
+| `defaults.json` | **单一数据源**：AI `baseUrl` / `model`，YouTube 代理出厂模板 |
+| `defaults.ts` | TypeScript 侧导出（Vite / Vitest） |
 | `defaults.cjs` | Electron 主进程 CommonJS 读取同一 JSON |
+
+修改 `defaults.json` 后请执行 `npm run generate:factory-defaults`，会再生 `packages/en-app/factory-defaults.ts`（`en-app` 不直接 import 本包，见 ADR 0011）。
 
 AI 配置优先级与合并逻辑仍在 `packages/en-app/ai-config.ts`；此处仅提供缺省时的非敏感值。
 

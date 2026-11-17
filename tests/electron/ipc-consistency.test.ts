@@ -1,7 +1,11 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { IPC_EVENT_CHANNELS } from '@en-app/ipc/events'
+import { IPC_DOMAINS } from '@en-app/ipc/domains'
 import {
   assertRegistryInvokeChannelsMatch,
+  findRawEasyNoteChannelLiterals,
+  loadBundledEventChannels,
   loadBundledInvokeChannels,
   missingRegistryChannels,
   readMainInvokeChannels,
@@ -24,6 +28,20 @@ describe('IPC 契约一致性（electron 接缝）', () => {
     const mainChannels = readMainInvokeChannels(root, invokeChannels)
     assertRegistryInvokeChannelsMatch(mainChannels, 'ipcMain 注册')
     expect(mainChannels).toEqual(registryInvokeChannels())
+  })
+
+  it('事件通道在 bundle 中与 en-app 注册表一致', () => {
+    const bundled = loadBundledEventChannels(root)
+    const registry = IPC_EVENT_CHANNELS.map((entry) => entry.channel).sort()
+  const bundledValues = [...new Set(Object.values(bundled))].sort()
+    expect(bundledValues).toEqual(registry)
+    for (const entry of IPC_EVENT_CHANNELS) {
+      expect(IPC_DOMAINS).toContain(entry.domain)
+    }
+  })
+
+  it('preload 与主进程不出现 easy-note 通道字面量', () => {
+    expect(findRawEasyNoteChannelLiterals(root)).toEqual([])
   })
 
   it('漏登记任一注册表通道时一致性检查失败', () => {

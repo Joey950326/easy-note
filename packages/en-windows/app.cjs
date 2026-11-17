@@ -19,6 +19,7 @@ const { createPlatformRequestPolicy } = require('../en-core/platform-request-pol
 const { createYouTubeProxyController } = require('../en-core/youtube-proxy.cjs')
 const { createAiConfigController } = require('../en-core/ai-config.cjs')
 const { createNoteRunBridge } = require('../en-core/note-run-bridge.cjs')
+const { EVENT_CHANNELS } = require('../en-core/generated/invoke-channels.cjs')
 const { createPrismaDatabase } = require('../en-core/prisma/database.cjs')
 const { createPlatformSessionStore } = require('../en-core/platform-session-store.cjs')
 const { createPlatformSessionRuntime } = require('../en-core/platform-session-runtime.cjs')
@@ -75,7 +76,7 @@ const platformSessionStore = createPlatformSessionStore({
 function notifyPlatformSessionExpired(platform) {
   if (typeof BrowserWindow.getAllWindows === 'function') {
     BrowserWindow.getAllWindows().forEach((window) =>
-      window.webContents.send('easy-note:platform-session:expired', platform),
+      window.webContents.send(EVENT_CHANNELS.PLATFORM_SESSION_EXPIRED, platform),
     )
   }
 }

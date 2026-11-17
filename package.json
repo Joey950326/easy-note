@@ -9,9 +9,11 @@
   "scripts": {
     "dev": "node scripts/bundle-note-run.mjs && concurrently -k \"vite --host 127.0.0.1\" \"wait-on http://127.0.0.1:5173 && cross-env ELECTRON_RENDERER_URL=http://127.0.0.1:5173 electron .\"",
     "bundle:note-run": "node scripts/bundle-note-run.mjs",
+    "generate:factory-defaults": "node scripts/generate-factory-defaults.mjs",
+    "bundle:ai-config": "node scripts/bundle-ai-config.mjs",
     "bundle:ipc-channels": "node scripts/bundle-ipc-channels.mjs",
     "test": "vitest",
-    "build": "prisma generate && tsc --noEmit && vite build && npm run bundle:note-run && npm run bundle:ipc-channels",
+    "build": "prisma generate && npm run generate:factory-defaults && tsc --noEmit && vite build && npm run bundle:note-run && npm run bundle:ai-config && npm run bundle:ipc-channels",
     "build:electron": "npm run build && electron-builder --win --x64 --dir && npm run check:packaged-prisma",
     "package:win": "npm run build && electron-builder --win --x64 && npm run check:packaged-prisma",
     "check:packaged-prisma": "node scripts/check-packaged-prisma.cjs",

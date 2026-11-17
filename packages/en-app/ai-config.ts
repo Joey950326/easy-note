@@ -1,4 +1,4 @@
-import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from '@en-envs/defaults'
+import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from './factory-defaults'
 
 export { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL }
 

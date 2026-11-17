@@ -21,6 +21,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // packages/en-app/ipc/invoke-channels.ts
 var invoke_channels_exports = {};
 __export(invoke_channels_exports, {
+  EVENT_CHANNELS: () => EVENT_CHANNELS,
   INVOKE_CHANNELS: () => INVOKE_CHANNELS
 });
 module.exports = __toCommonJS(invoke_channels_exports);
@@ -30,6 +31,7 @@ var IPC_INVOKE_CHANNELS = [
   { channel: "easy-note:deepseek-analyze", domain: "ai" },
   { channel: "easy-note:deepseek-ask", domain: "ai" },
   { channel: "easy-note:note-tidy", domain: "ai" },
+  { channel: "easy-note:note-run-cancel", domain: "ai" },
   { channel: "easy-note:platform-session:get", domain: "platform" },
   { channel: "easy-note:platform-session:save", domain: "platform" },
   { channel: "easy-note:platform-session:remove", domain: "platform" },
@@ -59,14 +61,25 @@ var IPC_INVOKE_CHANNELS = [
 ];
 var channelSet = new Set(IPC_INVOKE_CHANNELS.map((entry) => entry.channel));
 
-// packages/en-app/ipc/invoke-channels.ts
-function toConstantKey(channel) {
+// packages/en-app/ipc/channel-keys.ts
+function toIpcConstantKey(channel) {
   return channel.slice("easy-note:".length).replace(/:/g, "_").replace(/-/g, "_").toUpperCase();
 }
+
+// packages/en-app/ipc/events.ts
+var IPC_EVENT_CHANNELS = [
+  { channel: "easy-note:platform-session:expired", domain: "platform" }
+];
+var EVENT_CHANNELS = Object.freeze(
+  Object.fromEntries(IPC_EVENT_CHANNELS.map((entry) => [toIpcConstantKey(entry.channel), entry.channel]))
+);
+
+// packages/en-app/ipc/invoke-channels.ts
 var INVOKE_CHANNELS = Object.freeze(
-  Object.fromEntries(IPC_INVOKE_CHANNELS.map((entry) => [toConstantKey(entry.channel), entry.channel]))
+  Object.fromEntries(IPC_INVOKE_CHANNELS.map((entry) => [toIpcConstantKey(entry.channel), entry.channel]))
 );
 // Annotate the CommonJS export names for ESM import in node:
 0 && (module.exports = {
+  EVENT_CHANNELS,
   INVOKE_CHANNELS
 });

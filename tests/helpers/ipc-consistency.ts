@@ -85,3 +85,34 @@ export function loadBundledInvokeChannels(root: string): Record<string, string> 
   }
   return INVOKE_CHANNELS
 }
+
+export function loadBundledEventChannels(root: string): Record<string, string> {
+  const { EVENT_CHANNELS } = require(path.join(root, 'packages/en-core/generated/invoke-channels.cjs')) as {
+    EVENT_CHANNELS: Record<string, string>
+  }
+  return EVENT_CHANNELS
+}
+
+const rawEasyNoteChannelPattern = /['"]easy-note:[^'"]+['"]/g
+
+/** 主进程 / preload 中不得手写 easy-note 通道字面量（须用 INVOKE_CHANNELS / EVENT_CHANNELS）。 */
+export function findRawEasyNoteChannelLiterals(root: string): Array<{ file: string; match: string }> {
+  const preloadDir = path.join(root, 'packages/en-windows/preload')
+  const files = [
+    ...fs.readdirSync(preloadDir).filter((n) => n.endsWith('.cjs')).map((n) => path.join(preloadDir, n)),
+    path.join(root, 'packages/en-core/ipc/register-core-handlers.cjs'),
+    path.join(root, 'packages/en-windows/ipc/register-window-handlers.cjs'),
+    path.join(root, 'packages/en-windows/app.cjs'),
+  ]
+
+  const hits: Array<{ file: string; match: string }> = []
+  for (const filePath of files) {
+    const source = fs.readFileSync(filePath, 'utf8')
+    const withoutComments = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')
+    const matches = withoutComments.match(rawEasyNoteChannelPattern) ?? []
+    for (const match of [...new Set(matches)]) {
+      hits.push({ file: path.relative(root, filePath), match })
+    }
+  }
+  return hits
+}

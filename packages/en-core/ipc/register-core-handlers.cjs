@@ -3,8 +3,6 @@ const { ipcErrorEnvelope } = require('../platform-session-runtime.cjs')
 const { saveWorkspace, loadWorkspace } = require('../prisma/workspace.cjs')
 const { MediaBridgeError } = require('../media-bridge.cjs')
 
-const NOTE_RUN_CANCEL_CHANNEL = 'easy-note:note-run-cancel'
-
 function registerCoreHandlers({
   ipcMain,
   session,
@@ -241,7 +239,7 @@ function registerCoreHandlers({
     if (!input || !input.video || !input.note) throw new Error('整理笔记输入无效')
     return getNoteRunBridge().tidyNote(input)
   })
-  ipcMain.handle(NOTE_RUN_CANCEL_CHANNEL, async (_event, { videoUrl }) => {
+  ipcMain.handle(INVOKE_CHANNELS.NOTE_RUN_CANCEL, async (_event, { videoUrl }) => {
     if (typeof videoUrl !== 'string' || !videoUrl.trim()) throw new Error('视频地址无效')
     await getNoteRunBridge().cancel(videoUrl)
   })

@@ -1,4 +1,4 @@
-import { defaultYouTubeProxySettings as factoryYouTubeProxySettings } from '@en-envs/defaults'
+import { FACTORY_YOUTUBE_PROXY_SETTINGS as factoryYouTubeProxySettings } from './factory-defaults'
 
 export type YouTubeProxyProtocol = 'http' | 'socks5'
 
