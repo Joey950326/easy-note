@@ -1104,8 +1104,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
         if (services.persistence?.saveAnalysis) await services.persistence.saveAnalysis(inputVideo, inputTranscript, result)
       } catch (cause) {
         if (requestGeneration !== analysisGeneration.current) return
-        const message = cause instanceof Error && cause.message ? cause.message : 'AI 服务暂时不可用'
-        setAnalysisError(`分析失败：${message}`)
+        setAnalysisError(`分析失败：${analysisFailureMessage(cause)}`)
         setAnalysisPhase('failed')
       } finally {
         if (requestGeneration === analysisGeneration.current) analysisRequest.current = null
@@ -1975,6 +1974,12 @@ function platformStatus(session: PlatformSession | null): PlatformStatus {
 
 function statusLabel(status: PlatformStatus) {
   return status === 'bound' ? '已绑定' : status === 'expired' ? '会话已过期' : '未绑定'
+}
+
+function analysisFailureMessage(cause: unknown): string {
+  if (!(cause instanceof Error) || !cause.message) return 'AI 服务暂时不可用'
+  const match = cause.message.match(/^Error invoking remote method '[^']+': (?:Error: )?(.+)$/s)
+  return match?.[1]?.trim() || cause.message
 }
 
 function PlatformManagementPage({ services, onOpenPlatformBrowse, active }: {

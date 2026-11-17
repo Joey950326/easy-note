@@ -80,6 +80,34 @@ describe('可恢复视频笔记运行', () => {
       .rejects.toThrow('视频分析工具调用不完整或顺序无效')
   })
 
+  it('看点格式无效后重试可再次分析', async () => {
+    let highlightAttempts = 0
+    const service = createFixtureService(async (_input, init) => {
+      const body = JSON.parse(String(init?.body)) as { messages: Array<{ role: string; content: string }> }
+      const user = body.messages.at(-1)?.content ?? ''
+      if (user.includes('视频看点')) {
+        highlightAttempts += 1
+        if (highlightAttempts === 1) {
+          return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+            highlights: [{ startTime: '不是数字', title: '关键点', description: '说明' }],
+          }) } }] }), { status: 200 })
+        }
+        return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+          highlights: [{ startTime: 12, title: '关键点', description: '说明' }],
+        }) } }] }), { status: 200 })
+      }
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+        note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' },
+      }) } }] }), { status: 200 })
+    })
+
+    const input = { video, transcript: '00:00 字幕内容' }
+    await expect(service.analyze(input)).rejects.toThrow('DeepSeek 视频看点格式无效')
+    const result = await service.analyze(input)
+    expect(result.highlights[0]).toEqual({ startTime: 12, title: '关键点', description: '说明' })
+    expect(highlightAttempts).toBe(2)
+  })
+
   it('空字幕终止且不调用生成工具', async () => {
     const faux = fauxProvider()
     faux.setResponses([fauxAssistantMessage([fauxToolCall('fetch_transcript', {})])])

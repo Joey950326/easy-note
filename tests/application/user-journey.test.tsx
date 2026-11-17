@@ -525,6 +525,17 @@ describe('本地用户登录用户旅程', () => {
     await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'), { timeout: 5000 })
     expect(screen.getByRole('button', { name: '重试分析' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
+
+    services.ai = new DeepSeekAiService({
+      apiKey: 'fixture-key',
+      fetch: async () => new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({
+        highlights: [{ startTime: 12, title: '恢复后的看点', description: '说明' }],
+        note: { overview: '概览', keyPoints: [], actionItems: [], summary: '总结' },
+      }) } }] }), { status: 200 }),
+    })
+    fireEvent.click(screen.getByRole('button', { name: '重试分析' }))
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
+    expect(await screen.findByText('恢复后的看点')).toBeVisible()
   })
 
   it('Bilibili 视频分析同时展示看点、视频笔记并支持时间戳跳转和失败重试', async () => {

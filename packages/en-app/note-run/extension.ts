@@ -114,7 +114,6 @@ export function createEasyNoteExtension(deps: EasyNoteExtensionDeps) {
         await api.commit(async (tx) => {
           const doc = await tx.doc(EasyNoteAnalysisDoc, api.conversationId)
           doc.status = 'failed'
-          doc.permanentFailure = message
         }, context)
         failAnalysis(message)
       }

@@ -49,11 +49,9 @@ export async function directAnalyzeSteps(
     const record = highlightsParsed && typeof highlightsParsed === 'object' ? highlightsParsed as Record<string, unknown> : null
     highlights = validateHighlights(record?.highlights)
   } catch (error) {
-    const message = error instanceof Error ? error.message : 'DeepSeek 视频看点格式无效'
     await harness.commit(async (tx) => {
       const current = await tx.doc(EasyNoteAnalysisDoc, conversationId)
       current.status = 'failed'
-      current.permanentFailure = message
     }, context)
     throw error
   }

@@ -17,6 +17,14 @@ import { validateAnalysisResult } from './validate'
 
 const context = BACKGROUND_CONTEXT
 
+const NON_RETRIABLE_ANALYSIS_FAILURES = new Set([
+  '字幕为空，视频分析已终止',
+])
+
+function isNonRetriableAnalysisFailure(message: string): boolean {
+  return NON_RETRIABLE_ANALYSIS_FAILURES.has(message)
+}
+
 function defaultFetch(): ChatFetch {
   return globalThis.fetch.bind(globalThis)
 }
@@ -193,7 +201,9 @@ class VideoNoteRunSession {
   async analyze(input: AnalysisInput): Promise<AnalysisResult> {
     await this.assertIdle('analyze')
     const existing = await this.deps.harness.snapshot(EasyNoteAnalysisDoc, this.deps.root.id, context) as import('./analysis-doc').AnalysisDocState | undefined
-    if (existing?.permanentFailure) throw new Error(existing.permanentFailure)
+    if (existing?.permanentFailure && isNonRetriableAnalysisFailure(existing.permanentFailure)) {
+      throw new Error(existing.permanentFailure)
+    }
     const pending = existing?.pendingAnalyze ? readAnalysisInput(existing.pendingAnalyze) : null
     if (existing?.status === 'completed' && existing.result && pending?.video.url === input.video.url
       && pending.transcript === input.transcript) {

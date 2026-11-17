@@ -5,14 +5,19 @@ export function validateHighlights(value: unknown): readonly VideoHighlight[] {
   return value.map((item) => {
     if (!item || typeof item !== 'object') throw new Error('DeepSeek 视频看点格式无效')
     const candidate = item as Record<string, unknown>
+    let startTime: unknown = candidate.startTime
+    if (typeof startTime === 'string' && startTime.trim() !== '') {
+      const parsed = Number(startTime)
+      if (Number.isFinite(parsed)) startTime = parsed
+    }
     if (
-      typeof candidate.startTime !== 'number'
-      || !Number.isFinite(candidate.startTime)
+      typeof startTime !== 'number'
+      || !Number.isFinite(startTime)
       || typeof candidate.title !== 'string'
       || typeof candidate.description !== 'string'
     ) throw new Error('DeepSeek 视频看点格式无效')
     return {
-      startTime: Math.max(0, candidate.startTime),
+      startTime: Math.max(0, startTime),
       title: candidate.title,
       description: candidate.description,
     }
