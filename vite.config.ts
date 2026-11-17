@@ -8,6 +8,12 @@ export default defineConfig({
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
+      '@en-app': path.resolve(__dirname, './packages/en-app'),
+      '@en-ui': path.resolve(__dirname, './packages/en-ui'),
+      '@en-platform': path.resolve(__dirname, './packages/en-platform'),
+      '@en-core': path.resolve(__dirname, './packages/en-core'),
+      '@en-windows': path.resolve(__dirname, './packages/en-windows'),
+      '@en-envs': path.resolve(__dirname, './packages/en-envs'),
     },
   },
   base: './',

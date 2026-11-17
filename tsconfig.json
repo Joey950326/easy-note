@@ -1,7 +1,13 @@
 {
   "compilerOptions": {
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@en-app/*": ["./packages/en-app/*"],
+      "@en-ui/*": ["./packages/en-ui/*"],
+      "@en-platform/*": ["./packages/en-platform/*"],
+      "@en-core/*": ["./packages/en-core/*"],
+      "@en-windows/*": ["./packages/en-windows/*"],
+      "@en-envs/*": ["./packages/en-envs/*"]
     },
     "target": "ES2022",
     "useDefineForClassFields": true,
@@ -20,5 +26,5 @@
     "jsx": "react-jsx",
     "types": ["vitest/globals", "node"]
   },
-  "include": ["src", "tests", "vite.config.ts"]
+  "include": ["src", "packages", "tests", "vite.config.ts"]
 }
