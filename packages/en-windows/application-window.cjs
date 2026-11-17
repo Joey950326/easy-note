@@ -67,6 +67,7 @@ function createApplicationWindowController({
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: false,
         webviewTag: true,
         partition: appRendererPartition,
         preload: preloadPath,

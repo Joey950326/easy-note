@@ -47,6 +47,7 @@ function createCompleteNoteWindowHost(deps) {
       webPreferences: {
         contextIsolation: true,
         nodeIntegration: false,
+        sandbox: false,
         preload: preloadPath,
         partition,
       },

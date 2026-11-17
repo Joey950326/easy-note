@@ -1,5 +1,6 @@
+const path = require('node:path')
 const { contextBridge, ipcRenderer } = require('electron')
-const { INVOKE_CHANNELS } = require('../../en-core/generated/invoke-channels.cjs')
+const { INVOKE_CHANNELS } = require(path.join(__dirname, '../../en-core/generated/invoke-channels.cjs'))
 const { invokeWithSafeError } = require('./invoke-with-safe-error.cjs')
 const { createAiBridge } = require('./ai.cjs')
 const { createPlatformSessionBridge, createPlatformFetchBridge } = require('./platform.cjs')

@@ -4,7 +4,7 @@ import { formatVideoNoteMarkdown, noteExportFilename } from '@en-app/note-export
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '@en-ui/persistence'
 import { loadSubtitlePreference } from '@en-app/subtitle-preferences'
 import { defaultYouTubeProxySettings, type YouTubeProxySettings, type YouTubeProxyProtocol } from '@en-app/youtube-proxy-settings'
-import { canLoadVideoFromBrowseAddress, platformHomepage } from '@en-app/browse-address'
+import { canLoadVideoFromBrowseAddress, partitionForBrowseUrl, platformHomepage } from '@en-app/browse-address'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '@en-platform/bilibili/bilibili'
 import { isYouTubeVideoUrl } from '@en-platform/youtube/youtube'
 import { AiConfigSettingsPage } from './ai-config-settings'
@@ -13,6 +13,7 @@ import {
   type WorkspaceBrowseControls,
   type WorkspaceBrowseHistory,
 } from './workspace-web-browse'
+import { platformBrowserFor } from './platform-browser-for'
 import './globals.css'
 import './player-chrome.css'
 import { Button } from '@/components/ui/button'
@@ -47,6 +48,7 @@ import {
 } from './icons'
 
 const rememberedSessionKey = 'easy-note.local-session'
+const appPartition = 'persist:easy-note-app'
 const defaultUsername = 'user'
 const defaultPassword = '123456'
 
@@ -1948,7 +1950,9 @@ async function sessionContextForUrl(services: ApplicationServices, url: string):
   const platform = isBilibiliVideoUrl(url) ? 'Bilibili' : isYouTubeVideoUrl(url) ? 'YouTube' : null
   if (!platform) return undefined
   const session = await readPlatformSession(services, platform)
-  return session?.sessionContext
+  if (session?.sessionContext) return session.sessionContext
+  if (platform !== 'Bilibili') return undefined
+  return { platform, partition: partitionForBrowseUrl(url, appPartition) }
 }
 
 function sessionStoreFor(services: ApplicationServices) {
@@ -1958,7 +1962,8 @@ function sessionStoreFor(services: ApplicationServices) {
 }
 
 async function readPlatformSession(services: ApplicationServices, platform: SupportedPlatform): Promise<PlatformSession | null> {
-  const browserSession = services.platformBrowser ? await services.platformBrowser.getSession(platform) : null
+  const browser = platformBrowserFor(services)
+  const browserSession = browser ? await browser.getSession(platform) : null
   return browserSession ?? await sessionStoreFor(services).get(platform)
 }
 
@@ -1972,11 +1977,11 @@ function statusLabel(status: PlatformStatus) {
   return status === 'bound' ? '已绑定' : status === 'expired' ? '会话已过期' : '未绑定'
 }
 
-function PlatformManagementPage({ services, onOpenPlatformBrowse }: {
+function PlatformManagementPage({ services, onOpenPlatformBrowse, active }: {
   readonly services: ApplicationServices
   readonly onOpenPlatformBrowse: (platform: SupportedPlatform) => void
+  readonly active?: boolean
 }) {
-  const browser = services.platformBrowser
   const [statuses, setStatuses] = useState<Record<SupportedPlatform, PlatformStatus>>({ Bilibili: 'unbound', YouTube: 'unbound' })
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
@@ -1986,9 +1991,13 @@ function PlatformManagementPage({ services, onOpenPlatformBrowse }: {
     setStatuses(Object.fromEntries(next) as Record<SupportedPlatform, PlatformStatus>)
   }
 
-  useEffect(() => { void refreshStatuses() }, [services.platformBrowser, services.platformSessionStore])
+  useEffect(() => {
+    if (active === false) return
+    void refreshStatuses()
+  }, [services.platformBrowser, services.platformSessionStore, active])
 
   async function confirmBinding(platform: SupportedPlatform) {
+    const browser = platformBrowserFor(services)
     if (!browser) return setError('平台浏览适配器尚未配置')
     try {
       setError('')
@@ -2001,6 +2010,7 @@ function PlatformManagementPage({ services, onOpenPlatformBrowse }: {
   }
 
   async function unbind(platform: SupportedPlatform) {
+    const browser = platformBrowserFor(services)
     try {
       setError('')
       setFeedback('')
@@ -2186,7 +2196,6 @@ function SubtitlePreferencesPage({ preferences }: { readonly preferences: Applic
 }
 
 function SettingsPage({ username, services, onLogout, section, onBeforeClearData }: { readonly onBeforeClearData: () => void; readonly section: 'account' | 'data'; readonly username: string; readonly services: ApplicationServices; readonly onLogout: () => void }) {
-  const browser = services.platformBrowser
   const [error, setError] = useState('')
 
   async function clearLocalData() {
@@ -2195,6 +2204,7 @@ function SettingsPage({ username, services, onLogout, section, onBeforeClearData
     try {
       setError('')
       if (services.persistence?.clearData) await services.persistence.clearData()
+      const browser = platformBrowserFor(services)
       await Promise.all(supportedPlatforms.map(async (platform) => {
         if (browser) await browser.unbind(platform).catch(() => undefined)
         await sessionStoreFor(services).remove(platform)
@@ -2257,7 +2267,7 @@ function SettingsDialog({ section, onSectionChange, onClose, username, services,
             ))}
           </TabsList>
           <TabsContent value="platform" id="settings-panel-platform" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
-            <PlatformManagementPage services={services} onOpenPlatformBrowse={onOpenPlatformBrowse} />
+            <PlatformManagementPage services={services} onOpenPlatformBrowse={onOpenPlatformBrowse} active={section === 'platform'} />
           </TabsContent>
           <TabsContent value="youtube-proxy" id="settings-panel-youtube-proxy" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
             <YouTubeProxySettingsPage />

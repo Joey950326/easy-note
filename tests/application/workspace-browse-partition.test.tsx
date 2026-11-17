@@ -105,4 +105,47 @@ describe('工作区浏览沿用已绑定的 Bilibili 平台会话', () => {
     ])
     expect(secondWebview?.getAttribute('partition')).toBe(appPartition)
   })
+
+  it('同分区内 URL 变化时不重复设置 partition', () => {
+    const partitionSets: string[] = []
+    const realCreate = Document.prototype.createElement
+    vi.spyOn(Document.prototype, 'createElement').mockImplementation(function (this: Document, tag: string, options?: ElementCreationOptions) {
+      const element = realCreate.call(this, tag, options)
+      if (tag !== 'webview') return element
+      let partitionValue: string | null = null
+      let srcValue = ''
+      Object.defineProperty(element, 'partition', {
+        configurable: true,
+        get: () => partitionValue,
+        set: (value: string) => {
+          if (srcValue) throw new Error('The object has already navigated, so its partition cannot be changed')
+          partitionValue = value
+          partitionSets.push(value)
+          element.setAttribute('partition', value)
+        },
+      })
+      Object.defineProperty(element, 'src', {
+        configurable: true,
+        get: () => srcValue,
+        set: (value: string) => {
+          srcValue = value
+          element.setAttribute('src', value)
+        },
+      })
+      return element
+    })
+
+    const onNavigate = vi.fn()
+    const view = render(
+      <WorkspaceWebBrowse url="https://www.bilibili.com/" onNavigate={onNavigate} />,
+    )
+    expect(partitionSets).toEqual([bilibiliPartition])
+
+    view.rerender(
+      <WorkspaceWebBrowse url="https://www.bilibili.com/video/BV1partitiontest" onNavigate={onNavigate} />,
+    )
+
+    expect(partitionSets).toEqual([bilibiliPartition])
+    expect(document.querySelector('webview')?.getAttribute('src')).toBe('https://www.bilibili.com/video/BV1partitiontest')
+  })
 })

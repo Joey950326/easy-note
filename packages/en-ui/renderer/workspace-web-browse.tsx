@@ -157,6 +157,8 @@ export function WorkspaceWebBrowse({
       )
       detachRef.current = detach
       webviewRef.current = element
+      element.partition = nextPartition
+      element.setAttribute('partition', nextPartition)
       mount.appendChild(element)
     }
 
@@ -164,8 +166,6 @@ export function WorkspaceWebBrowse({
     if (!element) return
 
     partitionRef.current = nextPartition
-    element.partition = nextPartition
-    element.setAttribute('partition', nextPartition)
     if (element.src !== url) element.src = url
 
     syncControlsRef(controlsRefRef.current, element, reportHistory)
