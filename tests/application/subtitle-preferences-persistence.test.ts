@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LocalStorageSubtitlePreferences, loadSubtitlePreference, subtitlePreferenceKey } from '../../src/application/subtitle-preferences'
+import { LocalStorageSubtitlePreferences, loadSubtitlePreference, subtitlePreferenceKey } from '@en-app/subtitle-preferences'
 
 function storageFixture() {
   const values = new Map<string, string>()

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { PlayerBoundary, PlayerPlaybackState, VideoReference } from '../../src/application/ports'
+import type { PlayerBoundary, PlayerPlaybackState, VideoReference } from '@en-app/ports'
 import { ElectronSessionPlayer } from '../../src/platform/electron-session-player'
 import { PublicVideoPlayer } from '../../src/platform/video-player'
 

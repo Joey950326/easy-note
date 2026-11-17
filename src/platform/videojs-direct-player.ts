@@ -1,5 +1,5 @@
 import '@videojs/html/video/player'
-import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '@en-app/ports'
 
 export interface VideoJsPlayerLike {
   /** Video.js 10 owns this element; it is the only element mounted by the adapter. */

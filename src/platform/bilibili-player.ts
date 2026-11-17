@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '@en-app/ports'
 
 type BilibiliFetch = (input: string, init?: RequestInit) => Promise<Response>
 

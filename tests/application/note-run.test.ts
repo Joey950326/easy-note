@@ -4,7 +4,7 @@ import {
   fauxProvider,
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
-import { DeepSeekAiService } from '../../src/application/deepseek'
+import { DeepSeekAiService } from '@en-app/deepseek'
 
 const video = { url: 'https://bilibili.com/video/BVfixture', title: '测试视频', platform: 'Bilibili' }
 

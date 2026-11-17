@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, VideoReference } from '@en-app/ports'
 import { BilibiliPublicPlayer } from './bilibili-player'
 import { YouTubePublicPlayer } from './youtube-player'
 import { ElectronSessionPlayer } from './electron-session-player'

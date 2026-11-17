@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, VideoReference } from '@en-app/ports'
 import { VideoJsDirectMediaPlayer, type VideoJsDirectMediaPlayerOptions } from './videojs-direct-player'
 
 export interface BilibiliDirectMediaOpenResult {

@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url'
 import esbuild from 'esbuild'
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const entryPoint = path.join(root, 'src', 'application', 'note-run', 'service.ts')
+const entryPoint = path.join(root, 'packages', 'en-app', 'note-run', 'service.ts')
 const outfile = path.join(root, 'electron', 'note-run-service.mjs')
 
 const generatedBanner =

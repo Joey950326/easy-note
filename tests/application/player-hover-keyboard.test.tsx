@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
-import type { ApplicationServices, PlayerPlaybackState } from '../../src/application/ports'
+import type { ApplicationServices, PlayerPlaybackState } from '@en-app/ports'
 import { loadWorkspaceVideo } from './workspace-load-helpers'
 
 function fixturePlayer() {

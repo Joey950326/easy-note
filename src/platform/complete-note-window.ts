@@ -1,4 +1,4 @@
-import type { CompleteNoteWindowBoundary, CompleteNoteWindowInput } from '../application/ports'
+import type { CompleteNoteWindowBoundary, CompleteNoteWindowInput } from '@en-app/ports'
 
 export interface ElectronCompleteNoteWindowBridge {
   open(input: CompleteNoteWindowInput): Promise<void>

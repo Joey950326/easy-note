@@ -4,7 +4,7 @@ import {
   fauxProvider,
   fauxToolCall,
 } from '@earendil-works/pi-ai/providers/faux'
-import { DeepSeekAiService } from '../../src/application/deepseek'
+import { DeepSeekAiService } from '@en-app/deepseek'
 
 function analyzeFaux() {
   const faux = fauxProvider()

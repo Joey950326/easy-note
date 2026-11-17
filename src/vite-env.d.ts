@@ -1,9 +1,9 @@
 /// <reference types="vite/client" />
 
-import type { AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionContext, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from './application/ports'
-import type { AiConfigPublicView, AiConfigSaveInput } from './application/ai-config'
-import type { YouTubeProxySettings } from './application/youtube-proxy-settings'
-import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from './application/persistence'
+import type { AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionContext, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '@en-app/ports'
+import type { AiConfigPublicView, AiConfigSaveInput } from '@en-app/ai-config'
+import type { YouTubeProxySettings } from '@en-app/youtube-proxy-settings'
+import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from '@en-app/persistence'
 import type { BilibiliMediaOpenResult } from './platform/bilibili-session-player'
 
 declare global {

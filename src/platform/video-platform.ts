@@ -1,4 +1,4 @@
-import type { PlatformBoundary, PlatformSessionContext, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, TranscriptText, VideoReference } from '@en-app/ports'
 import { BilibiliPublicPlatform } from './bilibili'
 import { YouTubePublicPlatform, isYouTubeVideoUrl } from './youtube'
 

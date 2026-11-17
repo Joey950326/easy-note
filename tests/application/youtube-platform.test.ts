@@ -3,7 +3,7 @@ import { YouTubePublicPlatform, extractYouTubeVideoId, isYouTubeVideoUrl } from 
 import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
 import { PublicVideoPlatform } from '../../src/platform/video-platform'
 import { PublicVideoPlayer } from '../../src/platform/video-player'
-import type { PlatformBoundary, PlayerBoundary } from '../../src/application/ports'
+import type { PlatformBoundary, PlayerBoundary } from '@en-app/ports'
 
 function response(body: string, ok = true, contentType = 'text/html'): Response {
   return new Response(body, { status: ok ? 200 : 404, headers: { 'content-type': contentType } })

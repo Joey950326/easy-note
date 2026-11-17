@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { partitionForBrowseUrl } from '../application/browse-address'
+import { partitionForBrowseUrl } from '@en-app/browse-address'
 
 export type WorkspaceBrowseHistory = {
   readonly canGoBack: boolean

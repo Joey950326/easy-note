@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useState } from 'react'
-import type { AiConfigPublicView, AiConfigSaveInput } from '../application/ai-config'
+import type { AiConfigPublicView, AiConfigSaveInput } from '@en-app/ai-config'
 import { Button } from '../components/ui/button'
 import { Input } from '../components/ui/input'
 import { Label } from '../components/ui/label'

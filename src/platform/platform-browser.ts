@@ -1,4 +1,4 @@
-import type { PlatformBrowserBoundary, PlatformSession, SupportedPlatform, VideoReference } from '../application/ports'
+import type { PlatformBrowserBoundary, PlatformSession, SupportedPlatform, VideoReference } from '@en-app/ports'
 
 export interface ElectronPlatformBrowserBridge {
   open(platform: SupportedPlatform): Promise<void>

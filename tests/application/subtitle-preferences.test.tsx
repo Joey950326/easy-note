@@ -2,9 +2,9 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import { BilibiliPublicPlatform } from '../../src/platform/bilibili'
-import { LocalStorageSubtitlePreferences } from '../../src/application/subtitle-preferences'
-import { LocalStorageWorkspacePersistence } from '../../src/application/persistence'
-import type { ApplicationServices, SubtitlePreference, SubtitlePreferences } from '../../src/application/ports'
+import { LocalStorageSubtitlePreferences } from '@en-app/subtitle-preferences'
+import { LocalStorageWorkspacePersistence } from '@en-app/persistence'
+import type { ApplicationServices, SubtitlePreference, SubtitlePreferences } from '@en-app/ports'
 import { loadWorkspaceVideo } from './workspace-load-helpers'
 
 const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })

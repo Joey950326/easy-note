@@ -1,4 +1,4 @@
-import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, SubtitleOption, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, SubtitleOption, TranscriptText, VideoReference } from '@en-app/ports'
 
 type YouTubeFetch = (input: string, init?: RequestInit, sessionContext?: PlatformSessionContext) => Promise<Response>
 

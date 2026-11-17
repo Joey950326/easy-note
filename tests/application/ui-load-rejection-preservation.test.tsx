@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import { BilibiliSessionPlayer, type BilibiliMediaOpenResult } from '../../src/platform/bilibili-session-player'
 import { PublicVideoPlayer } from '../../src/platform/video-player'
-import type { AnalysisResult, ApplicationServices, PersistedWorkspace, PlayerBoundary, VideoReference } from '../../src/application/ports'
+import type { AnalysisResult, ApplicationServices, PersistedWorkspace, PlayerBoundary, VideoReference } from '@en-app/ports'
 
 // Hold scheduler host turns, not promises: metadata acceptance and stale media can
 // settle before React's passive effects, without a wall-clock delay or a retry.

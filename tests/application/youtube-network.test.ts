@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isYouTubeNetworkRequest, shouldUseYouTubePlatformFetch } from '../../src/application/youtube-network'
+import { isYouTubeNetworkRequest, shouldUseYouTubePlatformFetch } from '@en-app/youtube-network'
 
 describe('YouTube 网络请求识别', () => {
   it('识别 oembed 与 watch 页面', () => {

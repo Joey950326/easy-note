@@ -1,4 +1,4 @@
-import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, SubtitleOption, TranscriptText, VideoReference } from '../application/ports'
+import type { PlatformBoundary, PlatformSessionContext, SubtitleCue, SubtitleOption, TranscriptText, VideoReference } from '@en-app/ports'
 import { buildWbiPlayerV2Query, wbiKeysFromNavPayload } from './bilibili-wbi'
 import { resolveBilibiliSubtitleUrl } from './bilibili-subtitle-url'
 

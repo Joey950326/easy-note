@@ -1,6 +1,6 @@
 # packages 布局
 
-六包搬迁进行中。业务代码仍位于 `src/` 与 `electron/`，后续 ticket 按 `.scratch/six-repository-packages/issues/` 迁入各目录。
+六包搬迁进行中。`en-app` 的 ports、用例与 `note-run` 已位于 `packages/en-app/`（`src/application/` 保留短期 re-export）。其余业务代码仍在 `src/` 与 `electron/`，后续 ticket 按 `.scratch/six-repository-packages/issues/` 迁入各目录。
 
 | 目录 | 职责 |
 |------|------|

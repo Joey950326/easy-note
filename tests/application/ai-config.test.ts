@@ -8,7 +8,7 @@ import {
   normalizeServiceBaseUrl,
   resolveEffectiveAiConfig,
   toPublicView,
-} from '../../src/application/ai-config'
+} from '@en-app/ai-config'
 
 describe('AI 配置领域规则', () => {
   it('规范化服务根地址并去掉 /chat/completions 后缀', () => {

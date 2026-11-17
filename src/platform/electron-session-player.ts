@@ -1,4 +1,4 @@
-import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, SupportedPlatform, VideoReference } from '../application/ports'
+import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, SupportedPlatform, VideoReference } from '@en-app/ports'
 
 interface SessionWebviewLike extends HTMLElement {
   src: string

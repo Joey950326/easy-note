@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BilibiliDirectMediaPlayer, type BilibiliDirectMediaBridge } from '../../src/platform/bilibili-direct-media-player'
-import type { PlayerBoundary } from '../../src/application/ports'
+import type { PlayerBoundary } from '@en-app/ports'
 import { PublicVideoPlayer } from '../../src/platform/video-player'
 import type { VideoJsFactory, VideoJsPlayerLike } from '../../src/platform/videojs-direct-player'
 
