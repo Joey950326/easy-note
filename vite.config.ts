@@ -7,6 +7,8 @@ export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
+      '@/components': path.resolve(__dirname, './packages/en-ui/components'),
+      '@/lib': path.resolve(__dirname, './packages/en-ui/lib'),
       '@': path.resolve(__dirname, './src'),
       '@en-app': path.resolve(__dirname, './packages/en-app'),
       '@en-ui': path.resolve(__dirname, './packages/en-ui'),

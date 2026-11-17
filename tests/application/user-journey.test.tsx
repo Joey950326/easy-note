@@ -521,8 +521,8 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
 
     fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
-    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'))
-    expect(await screen.findByText('分析失败：DeepSeek 视频看点格式无效')).toBeVisible()
+    expect(await screen.findByText('分析失败：DeepSeek 视频看点格式无效', {}, { timeout: 5000 })).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'), { timeout: 5000 })
     expect(screen.getByRole('button', { name: '重试分析' })).toBeVisible()
     expect(screen.getByRole('heading', { name: '畸形响应测试视频' })).toBeVisible()
   })

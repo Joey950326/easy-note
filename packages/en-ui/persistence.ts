@@ -1,4 +1,4 @@
-import type { AnalysisResult, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionStore, SupportedPlatform, TranscriptText, VideoReference, WorkspacePersistenceBoundary } from './ports'
+import type { AnalysisResult, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionStore, SupportedPlatform, TranscriptText, VideoReference, WorkspacePersistenceBoundary } from '@en-app/ports'
 
 export const workspaceSnapshotKey = 'easy-note.workspace-snapshot'
 

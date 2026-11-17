@@ -7,7 +7,7 @@ import { EasyNoteApp } from '../../src/renderer/App'
 import type { ApplicationServices } from '@en-app/ports'
 import { loadWorkspaceVideo } from './workspace-load-helpers'
 
-const appCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../src/renderer/player-chrome.css'), 'utf8')
+const appCss = readFileSync(join(dirname(fileURLToPath(import.meta.url)), '../../packages/en-ui/renderer/player-chrome.css'), 'utf8')
 
 function cssBlock(selector: string) {
   const match = appCss.match(new RegExp(`\\${selector}\\s*\\{[^}]+\\}`, 's'))

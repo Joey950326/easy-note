@@ -1,6 +1,8 @@
 {
   "compilerOptions": {
     "paths": {
+      "@/components/*": ["./packages/en-ui/components/*"],
+      "@/lib/*": ["./packages/en-ui/lib/*"],
       "@/*": ["./src/*"],
       "@en-app/*": ["./packages/en-app/*"],
       "@en-ui/*": ["./packages/en-ui/*"],

@@ -3,8 +3,8 @@
 import type { AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionContext, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '@en-app/ports'
 import type { AiConfigPublicView, AiConfigSaveInput } from '@en-app/ai-config'
 import type { YouTubeProxySettings } from '@en-app/youtube-proxy-settings'
-import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from '@en-app/persistence'
-import type { BilibiliMediaOpenResult } from './platform/bilibili-session-player'
+import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from '@en-ui/persistence'
+import type { BilibiliMediaOpenResult } from '@en-platform/bilibili/bilibili-session-player'
 
 declare global {
   interface Window {

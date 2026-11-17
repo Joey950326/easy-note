@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '../../src/renderer/App'
 import { BilibiliPublicPlatform } from '../../src/platform/bilibili'
 import { LocalStorageSubtitlePreferences } from '@en-app/subtitle-preferences'
-import { LocalStorageWorkspacePersistence } from '@en-app/persistence'
+import { LocalStorageWorkspacePersistence } from '@en-ui/persistence'
 import type { ApplicationServices, SubtitlePreference, SubtitlePreferences } from '@en-app/ports'
 import { loadWorkspaceVideo } from './workspace-load-helpers'
 

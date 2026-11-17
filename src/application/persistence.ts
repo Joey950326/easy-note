@@ -1,1 +1,1 @@
-export * from '@en-app/persistence'
+export * from '@en-ui/persistence'
