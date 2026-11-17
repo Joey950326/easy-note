@@ -9,11 +9,16 @@ const preloadPath = path.join(root, 'electron/preload.cjs')
 
 function readPreloadInvokeChannels(): string[] {
   const source = fs.readFileSync(preloadPath, 'utf8')
-  const pattern = /ipcRenderer\.invoke\(\s*['"]([^'"]+)['"]/g
+  const patterns = [
+    /ipcRenderer\.invoke\(\s*['"]([^'"]+)['"]/g,
+    /invokeWithSafeError\(\s*['"]([^'"]+)['"]/g,
+  ]
   const channels: string[] = []
-  let match: RegExpExecArray | null
-  while ((match = pattern.exec(source)) !== null) {
-    channels.push(match[1])
+  for (const pattern of patterns) {
+    let match: RegExpExecArray | null
+    while ((match = pattern.exec(source)) !== null) {
+      channels.push(match[1])
+    }
   }
   return [...new Set(channels)].sort()
 }
