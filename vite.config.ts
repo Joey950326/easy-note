@@ -9,7 +9,7 @@ export default defineConfig({
     alias: {
       '@/components': path.resolve(__dirname, './packages/en-ui/components'),
       '@/lib': path.resolve(__dirname, './packages/en-ui/lib'),
-      '@': path.resolve(__dirname, './src'),
+      '@': path.resolve(__dirname, './packages/en-ui'),
       '@en-app': path.resolve(__dirname, './packages/en-app'),
       '@en-ui': path.resolve(__dirname, './packages/en-ui'),
       '@en-platform': path.resolve(__dirname, './packages/en-platform'),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BilibiliPublicPlatform } from '../../src/platform/bilibili'
-import { YouTubePublicPlatform } from '../../src/platform/youtube'
+import { BilibiliPublicPlatform } from '@en-platform/bilibili/bilibili'
+import { YouTubePublicPlatform } from '@en-platform/youtube/youtube'
 
 type Track = readonly [code: string, name: string]
 const json = (value: unknown) => new Response(JSON.stringify(value))

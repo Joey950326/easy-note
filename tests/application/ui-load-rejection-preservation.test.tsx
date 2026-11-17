@@ -1,9 +1,9 @@
 import { cleanup, fireEvent, render, screen, waitFor, act, within } from '@testing-library/react'
 import { loadWorkspaceVideo, waitForVideoLoadIdle } from './workspace-load-helpers'
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { EasyNoteApp } from '../../src/renderer/App'
-import { BilibiliSessionPlayer, type BilibiliMediaOpenResult } from '../../src/platform/bilibili-session-player'
-import { PublicVideoPlayer } from '../../src/platform/video-player'
+import { EasyNoteApp } from '@en-ui/renderer/App'
+import { BilibiliSessionPlayer, type BilibiliMediaOpenResult } from '@en-platform/bilibili/bilibili-session-player'
+import { PublicVideoPlayer } from '@en-platform/common/video-player'
 import type { AnalysisResult, ApplicationServices, PersistedWorkspace, PlayerBoundary, VideoReference } from '@en-app/ports'
 
 // Hold scheduler host turns, not promises: metadata acceptance and stale media can

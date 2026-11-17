@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { VideoJsDirectMediaPlayer, type VideoJsFactory, type VideoJsPlayerLike } from '../../src/platform/videojs-direct-player'
+import { VideoJsDirectMediaPlayer, type VideoJsFactory, type VideoJsPlayerLike } from '@en-platform/common/videojs-direct-player'
 
 const video = {
   url: 'https://media.example/video.mp4',

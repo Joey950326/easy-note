@@ -1,10 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ApplicationServices, PlayerBoundary, PlatformSessionContext, VideoReference } from '@en-app/ports'
-import { BilibiliSubtitleError } from '../../src/platform/bilibili'
-import { EasyNoteApp } from '../../src/renderer/App'
-import { BilibiliSessionPlayer, type BilibiliMediaBridge, type NativeVideoElement } from '../../src/platform/bilibili-session-player'
-import { PublicVideoPlayer } from '../../src/platform/video-player'
+import { BilibiliSubtitleError } from '@en-platform/bilibili/bilibili'
+import { EasyNoteApp } from '@en-ui/renderer/App'
+import { BilibiliSessionPlayer, type BilibiliMediaBridge, type NativeVideoElement } from '@en-platform/bilibili/bilibili-session-player'
+import { PublicVideoPlayer } from '@en-platform/common/video-player'
 import { loadWorkspaceVideo } from './workspace-load-helpers'
 
 const sessionContext: PlatformSessionContext = {

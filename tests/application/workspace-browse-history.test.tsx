@@ -4,7 +4,7 @@ import {
   WorkspaceWebBrowse,
   type WorkspaceBrowseControls,
   type WorkspaceBrowseHistory,
-} from '../../src/renderer/workspace-web-browse'
+} from '@en-ui/renderer/workspace-web-browse'
 
 const bilibiliPartition = 'persist:easy-note-platform-bilibili'
 const appPartition = 'persist:easy-note-app'

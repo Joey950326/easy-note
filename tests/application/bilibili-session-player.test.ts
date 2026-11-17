@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { BilibiliSessionPlayer, type BilibiliMediaBridge, type NativeVideoElement } from '../../src/platform/bilibili-session-player'
+import { BilibiliSessionPlayer, type BilibiliMediaBridge, type NativeVideoElement } from '@en-platform/bilibili/bilibili-session-player'
 
 const video = {
   url: 'https://www.bilibili.com/video/BV1bound',

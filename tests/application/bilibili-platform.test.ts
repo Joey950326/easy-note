@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { BilibiliPublicPlatform, BilibiliSubtitleError, extractBilibiliVideoId, isBilibiliVideoUrl } from '../../src/platform/bilibili'
-import { BilibiliPublicPlayer } from '../../src/platform/bilibili-player'
+import { BilibiliPublicPlatform, BilibiliSubtitleError, extractBilibiliVideoId, isBilibiliVideoUrl } from '@en-platform/bilibili/bilibili'
+import { BilibiliPublicPlayer } from '@en-platform/bilibili/bilibili-player'
 
 function jsonResponse(value: unknown, ok = true): Response {
   return new Response(JSON.stringify(value), { status: ok ? 200 : 502, headers: { 'content-type': 'application/json' } })

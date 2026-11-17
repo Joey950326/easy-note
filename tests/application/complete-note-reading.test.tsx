@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   CompleteNotePage,
   type CompleteNoteDocument,
-} from '../../src/renderer/complete-note-page'
+} from '@en-ui/renderer/complete-note-page'
 
 const sampleMarkdown = `# 视频标题
 

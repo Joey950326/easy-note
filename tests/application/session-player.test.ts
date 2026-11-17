@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { ElectronSessionPlayer } from '../../src/platform/electron-session-player'
-import { BilibiliPublicPlayer } from '../../src/platform/bilibili-player'
-import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
+import { ElectronSessionPlayer } from '@en-platform/common/electron-session-player'
+import { BilibiliPublicPlayer } from '@en-platform/bilibili/bilibili-player'
+import { YouTubePublicPlayer } from '@en-platform/youtube/youtube-player'
 
 const video = {
   url: 'https://www.bilibili.com/video/BV1bound',

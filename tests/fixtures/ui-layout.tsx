@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { LocalStorageSubtitlePreferences } from '@en-app/subtitle-preferences'
-import { EasyNoteApp } from '../../src/renderer/App'
+import { EasyNoteApp } from '@en-ui/renderer/App'
 import type { AnalysisResult, ApplicationServices } from '@en-app/ports'
 
 // Only injected offline adapters; this page never loads production services or credentials.

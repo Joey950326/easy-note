@@ -1,6 +1,6 @@
 import { render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WorkspaceWebBrowse } from '../../src/renderer/workspace-web-browse'
+import { WorkspaceWebBrowse } from '@en-ui/renderer/workspace-web-browse'
 
 const bilibiliPartition = 'persist:easy-note-platform-bilibili'
 const appPartition = 'persist:easy-note-app'

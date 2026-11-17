@@ -1,6 +1,6 @@
 # packages 布局
 
-六包搬迁进行中。`en-app` 的 ports、用例与 `note-run` 已位于 `packages/en-app/`（`src/application/` 保留短期 re-export）。主进程服务（AI 配置、媒体桥、Prisma 工作区、note-run 桥、平台请求策略、YouTube 代理与 en-core IPC handlers）已位于 `packages/en-core/`（`electron/` 保留薄 re-export 与窗口装配）。`en-platform` 平台适配已位于 `packages/en-platform/`（`src/platform/` 保留短期 re-export）。`en-ui` 的工作区与完整笔记双入口、组件库与 preload 薄适配（持久化封装等）已位于 `packages/en-ui/`（`src/renderer/`、`src/components/` 保留短期 re-export）。窗口与 preload 仍按 ticket 迁入。
+应用与平台、UI 源码均以 `packages/*` 为规范路径；TypeScript / Vite 通过 `@en-app/*` … `@en-envs/*` 与 `@/components`、`@/lib` 解析。根目录 `electron/` 保留指向 `en-windows` / `en-core` 的薄 re-export 与 `package.json` 主进程入口；`src/` 仅保留 Vite 类型桩。
 
 | 目录 | 职责 |
 |------|------|

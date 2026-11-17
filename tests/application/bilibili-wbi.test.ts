@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { signWbiParams, wbiKeysFromNavPayload } from '../../src/platform/bilibili-wbi'
+import { signWbiParams, wbiKeysFromNavPayload } from '@en-platform/bilibili/bilibili-wbi'
 
 describe('Bilibili WBI 签名', () => {
   it('从 nav 载荷提取 img/sub 键名', () => {

@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EasyNoteApp } from '../../src/renderer/App'
+import { EasyNoteApp } from '@en-ui/renderer/App'
 import { loadWorkspaceVideo } from './workspace-load-helpers'
 import type { ApplicationServices, PlayerPlaybackState } from '@en-app/ports'
 

@@ -10,7 +10,7 @@ if (!fs.existsSync(htmlPath)) {
 }
 const html = fs.readFileSync(htmlPath, 'utf8')
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
-const { YouTubePublicPlatform } = await import(pathToFileURL(path.join(root, 'src/platform/youtube.ts')).href)
+const { YouTubePublicPlatform } = await import(pathToFileURL(path.join(root, 'packages/en-platform/youtube/youtube.ts')).href)
 
 const platform = new YouTubePublicPlatform({
   fetch: async (input) => {

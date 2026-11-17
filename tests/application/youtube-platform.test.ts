@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { YouTubePublicPlatform, extractYouTubeVideoId, isYouTubeVideoUrl } from '../../src/platform/youtube'
-import { YouTubePublicPlayer } from '../../src/platform/youtube-player'
-import { PublicVideoPlatform } from '../../src/platform/video-platform'
-import { PublicVideoPlayer } from '../../src/platform/video-player'
+import { YouTubePublicPlatform, extractYouTubeVideoId, isYouTubeVideoUrl } from '@en-platform/youtube/youtube'
+import { YouTubePublicPlayer } from '@en-platform/youtube/youtube-player'
+import { PublicVideoPlatform } from '@en-platform/common/video-platform'
+import { PublicVideoPlayer } from '@en-platform/common/video-player'
 import type { PlatformBoundary, PlayerBoundary } from '@en-app/ports'
 
 function response(body: string, ok = true, contentType = 'text/html'): Response {

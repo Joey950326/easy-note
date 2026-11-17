@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { EasyNoteApp } from '../../src/renderer/App'
+import { EasyNoteApp } from '@en-ui/renderer/App'
 import type { ApplicationServices } from '@en-app/ports'
 
 function createJourneyServices(): ApplicationServices {

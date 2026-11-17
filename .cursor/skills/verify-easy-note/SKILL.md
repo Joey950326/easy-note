@@ -68,7 +68,7 @@ If doctor fails, launch (above) or ask the user to start `npm run dev`. **Do not
 | Cue jump | button matching cue text / time (e.g. `00:10`) |
 | Highlights tab | tab `视频看点` |
 
-**Default credentials:** `user` / `123456` (see `defaultUsername` / `defaultPassword` in `src/renderer/App.tsx`). Not secrets for local dev; do not commit captured passwords in artifacts (redact if logging forms).
+**Default credentials:** `user` / `123456` (see `defaultUsername` / `defaultPassword` in `packages/en-ui/renderer/App.tsx`). Not secrets for local dev; do not commit captured passwords in artifacts (redact if logging forms).
 
 **Isolate:** One dev server per machine on **5173**. If the user already runs `npm run dev`, use **browser-only** verification and **skip** agent launch/cleanup. Never start a second `npm run dev` without cleaning the first.
 

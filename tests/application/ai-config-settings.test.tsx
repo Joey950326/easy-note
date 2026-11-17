@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { DEFAULT_AI_BASE_URL, DEFAULT_AI_MODEL } from '@en-app/ai-config'
-import { AiConfigSettingsPage, type AiConfigBridge } from '../../src/renderer/ai-config-settings'
+import { AiConfigSettingsPage, type AiConfigBridge } from '@en-ui/renderer/ai-config-settings'
 
 afterEach(() => {
   cleanup()

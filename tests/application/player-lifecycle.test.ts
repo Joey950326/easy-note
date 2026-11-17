@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { PlayerBoundary, PlayerPlaybackState, VideoReference } from '@en-app/ports'
-import { ElectronSessionPlayer } from '../../src/platform/electron-session-player'
-import { PublicVideoPlayer } from '../../src/platform/video-player'
+import { ElectronSessionPlayer } from '@en-platform/common/electron-session-player'
+import { PublicVideoPlayer } from '@en-platform/common/video-player'
 
 const video = (platform: 'Bilibili' | 'YouTube', id: string): VideoReference => ({
   url: `https://fixture.test/${platform}/${id}`,

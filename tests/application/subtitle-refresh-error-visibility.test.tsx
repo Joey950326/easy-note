@@ -1,8 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApplicationServices } from '@en-app/ports'
-import { BilibiliPublicPlatform } from '../../src/platform/bilibili'
-import { EasyNoteApp } from '../../src/renderer/App'
+import { BilibiliPublicPlatform } from '@en-platform/bilibili/bilibili'
+import { EasyNoteApp } from '@en-ui/renderer/App'
 import { loadWorkspaceVideo, waitForVideoLoadIdle } from './workspace-load-helpers'
 
 const videoUrl = 'https://www.bilibili.com/video/BVfixtureA'
