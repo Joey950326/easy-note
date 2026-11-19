@@ -23,7 +23,105 @@
       "uiLocaleLabel": "Display language",
       "uiLocaleOptionZh": "中文",
       "uiLocaleOptionEn": "English"
+    },
+    "common": {
+      "eyebrow": "App settings"
+    },
+    "platform": {
+      "ariaLabel": "Platform management",
+      "title": "Platform management",
+      "description": "Logging in on the workspace web page and confirming binding here share the same platform session. After signing in, choose Confirm binding, or return here after signing in on the workspace page.",
+      "bindingStatus": "Binding: {{status}}",
+      "statusBound": "Bound",
+      "statusExpired": "Session expired",
+      "statusUnbound": "Not bound",
+      "openInWorkspace": "Open {{platform}} in workspace",
+      "confirmBinding": "Confirm {{platform}} binding",
+      "unbind": "Unbind {{platform}}",
+      "browserAdapterMissing": "Platform browse adapter is not configured",
+      "bindingConfirmFailed": "Failed to confirm platform binding",
+      "unbindFailed": "Failed to unbind platform",
+      "bindingConfirmed": "{{platform}} binding confirmed"
+    },
+    "youtubeProxy": {
+      "ariaLabel": "YouTube network proxy settings",
+      "title": "YouTube network proxy",
+      "description": "Use a local proxy for YouTube public videos, the embedded player, and YouTube pages in the workspace (for example v2rayN HTTP port 10808). Bilibili requests do not use this proxy.",
+      "enableLabel": "Enable proxy for YouTube",
+      "hostLabel": "Proxy host",
+      "portLabel": "Port",
+      "protocolLabel": "Protocol",
+      "protocolHttp": "HTTP (common for v2rayN mixed port)",
+      "protocolSocks5": "SOCKS5",
+      "save": "Save proxy settings",
+      "desktopOnly": "YouTube proxy can only be configured in the desktop app",
+      "loadFailed": "Failed to load YouTube proxy settings",
+      "saveFailed": "Failed to save YouTube proxy settings",
+      "saved": "YouTube proxy saved. Reload the current YouTube video for it to take effect."
+    },
+    "subtitlesPrefs": {
+      "ariaLabel": "Subtitle preference settings",
+      "title": "Subtitle preferences",
+      "descriptionRefresh": "Takes effect on the next video load; does not reload current subtitles or re-run analysis.",
+      "descriptionPersist": "Preference is stored locally and kept when you sign out or clear the workspace.",
+      "preferenceLabel": "Subtitle preference",
+      "optionZh": "中文",
+      "optionEn": "English",
+      "optionPlatformDefault": "Platform default (first available track)",
+      "save": "Save subtitle preference",
+      "storageMissing": "Subtitle preference storage is not configured",
+      "saveFailed": "Could not save subtitle preference; video playback is unaffected",
+      "saved": "Subtitle preference saved"
+    },
+    "aiConfig": {
+      "ariaLabel": "AI configuration",
+      "title": "AI configuration",
+      "description": "Video analysis and note chat share this connection. Keys are stored only in the main process on this device and are never shown in full.",
+      "apiKeyLabel": "API Key",
+      "baseUrlLabel": "Service base URL",
+      "modelLabel": "Model name",
+      "placeholderConfigured": "Configured",
+      "placeholderApiKey": "Enter a DeepSeek or compatible API key",
+      "hintKeepKey": "A key is saved; leave blank when saving to keep the current key.",
+      "save": "Save AI configuration",
+      "desktopOnly": "AI connection can only be configured in the desktop app",
+      "loadFailed": "Failed to load AI configuration",
+      "saveFailed": "Failed to save AI configuration",
+      "saved": "AI configuration saved"
+    },
+    "accountSection": {
+      "pageAriaLabel": "Settings page",
+      "title": "Account",
+      "infoHeading": "Account info",
+      "currentUser": "Signed in as: {{username}}",
+      "logout": "Sign out"
+    },
+    "dataSection": {
+      "title": "Local data",
+      "sectionHeading": "Local data",
+      "description": "Clearing removes saved workspaces, analysis results, note conversations, and platform sessions. Subtitle preferences are kept.",
+      "clearButton": "Clear local data",
+      "confirmClear": "Clearing local data deletes the recent workspace, analysis, conversations, and platform sessions. This cannot be undone. Continue?",
+      "clearFailed": "Failed to clear local data"
     }
+  },
+  "login": {
+    "ariaLabel": "Sign in",
+    "eyebrow": "Local video notes workspace",
+    "title": "Sign in to Easy Note",
+    "subtitle": "Use your local account to open the video workspace.",
+    "usernameLabel": "Username",
+    "passwordLabel": "Password",
+    "rememberLabel": "Remember me",
+    "submit": "Sign in",
+    "invalidCredentials": "Incorrect username or password"
+  },
+  "errors": {
+    "aiConfigMissing": "DeepSeek connection is not fully configured. Open Settings → AI configuration and enter an API key and service base URL.",
+    "aiConfigInvalidBaseUrl": "Invalid service base URL. Use http:// or https:// with no query string or credentials in the URL.",
+    "aiConfigInvalidBaseUrlShort": "Invalid service base URL",
+    "aiConfigInvalid": "Invalid AI configuration",
+    "deepseekApiKeyMissing": "DeepSeek API key is not configured"
   },
   "completeNote": {
     "eyebrow": "Full note",
@@ -34,6 +132,164 @@
     "exported": "Exported",
     "copyFailed": "Copy failed: {{message}}",
     "exportFailed": "Export failed: {{message}}",
-    "bridgeMissing": "Complete note window is not configured"
+    "bridgeMissing": "Complete note window is not configured",
+    "openFailed": "Could not open complete note window: {{message}}",
+    "openFailedDefault": "Could not open complete note window"
+  },
+  "workspace": {
+    "region": "Video workspace",
+    "videoRegion": "Video area",
+    "assistantRegion": "AI assistant",
+    "videoContentTabs": "Video content",
+    "currentVideo": "Current video",
+    "startBrowse": "Start browsing",
+    "browse": {
+      "title": "Web browse",
+      "hint": "Open pages in the workspace, then load a video from the detail page.",
+      "openPlatformHome": "Open {{platform}} home",
+      "addressLabel": "Browse address",
+      "addressPlaceholder": "Enter a URL and press Enter",
+      "loadVideo": "Load video",
+      "loading": "Loading…",
+      "cardsHome": "Card home",
+      "back": "Back",
+      "forward": "Forward",
+      "reload": "Reload page",
+      "returnToPlayback": "Return to playback",
+      "retryPlayback": "Retry playback"
+    },
+    "videoMeta": {
+      "source": "Source: {{value}}",
+      "author": "Author: {{value}}",
+      "duration": "Duration: {{value}}",
+      "unknownAuthor": "Unknown",
+      "unavailableDuration": "Unavailable"
+    },
+    "player": {
+      "controlled": "Controlled player",
+      "surface": "Video playback",
+      "seeking": "Seeking…",
+      "primaryControls": "Player controls",
+      "playbackState": "Playback: {{state}}",
+      "currentTime": "Current time: {{time}}",
+      "totalDuration": "Total duration: {{value}}",
+      "progressLabel": "Playback progress",
+      "highlightTimeline": "Highlight timeline",
+      "transport": "Transport controls",
+      "volumeAdjust": "Volume",
+      "volumeSlider": "Volume slider",
+      "volume": "Volume",
+      "mute": "Mute",
+      "unmute": "Unmute",
+      "skipBack1m": "Back 1 minute",
+      "skipBack10s": "Back 10 seconds",
+      "skipForward10s": "Forward 10 seconds",
+      "skipForward1m": "Forward 1 minute",
+      "play": "Play",
+      "pause": "Pause",
+      "playbackRate": "Playback speed",
+      "enterFullscreen": "Enter fullscreen",
+      "exitFullscreen": "Exit fullscreen",
+      "durationLimited": "Duration unavailable; seeking is limited",
+      "highlightMarkerPrefix": "Highlight at {{time}} · {{title}}"
+    },
+    "subtitles": {
+      "section": "Subtitles",
+      "language": "Subtitle language: {{language}}",
+      "switchTrack": "Switch subtitles",
+      "languageSelect": "Subtitle language",
+      "refresh": "Refresh subtitles",
+      "loading": "Loading subtitles…",
+      "refreshFailedBanner": "Subtitle refresh failed: {{message}}. Showing previous subtitles.",
+      "noTranscript": "No subtitles available",
+      "waitingVideo": "Waiting for video",
+      "errors": {
+        "default": "No subtitles available",
+        "login-required": "Subtitles require login or your session cannot access them",
+        "permission-denied": "Your account cannot access subtitles",
+        "unavailable": "No subtitle track catalog for this video",
+        "empty": "Subtitle content is empty",
+        "network": "Failed to load subtitles; check your network"
+      }
+    },
+    "analysis": {
+      "tabs": {
+        "subtitle": "Subtitles",
+        "highlights": "Highlights",
+        "note": "Notes"
+      },
+      "analyzing": "Analyzing video…",
+      "retry": "Retry analysis",
+      "failed": "Analysis failed: {{message}}",
+      "highlightsSection": "Highlights",
+      "highlightsTitle": "Highlights",
+      "refreshHighlights": "Refresh",
+      "noHighlightsGenerated": "AI did not generate usable highlights.",
+      "transcriptInUse": "Subtitles in use: {{language}}",
+      "noteThread": "Note thread",
+      "waitingSubtitles": "Waiting for subtitles",
+      "cannotAnalyze": "Cannot analyze this video",
+      "subtitlesRequired": "Subtitles required to analyze",
+      "waitingVideoTitle": "Waiting for video",
+      "waitingVideoHint": "After you load a video with subtitles, you can generate highlights and notes.",
+      "regenerateNote": "Regenerate video notes"
+    },
+    "note": {
+      "entry": "Note entry",
+      "fallbackTitle": "Video notes",
+      "overviewHeading": "Overview",
+      "keyPointsHeading": "Key points",
+      "actionItemsHeading": "Action items",
+      "noOverview": "No overview yet",
+      "noKeyPoints": "No key points yet",
+      "noActionItems": "No action items yet",
+      "viewComplete": "View full content"
+    },
+    "conversation": {
+      "dock": "Note chat",
+      "skills": "Note skills",
+      "questionLabel": "Ask AI",
+      "placeholder": "Ask a follow-up about this video",
+      "send": "Send",
+      "retryQuestion": "Retry question",
+      "tidying": "Tidying notes…",
+      "cancelTidy": "Cancel tidying",
+      "cancel": "Cancel",
+      "answering": "Answering…",
+      "errors": {
+        "needAnalysisFirst": "Run video analysis first",
+        "tidyUnavailable": "Tidy notes is unavailable",
+        "tidyFailed": "Tidy failed: {{message}}",
+        "emptyQuestion": "Enter a question",
+        "needSubtitledVideo": "Load a video with subtitles first",
+        "needGeneratedNote": "Generate video notes first",
+        "askServiceMissing": "AI chat is not configured",
+        "askFailed": "Chat failed: {{message}}"
+      }
+    },
+    "skills": {
+      "tidyNote": "Tidy notes"
+    },
+    "confirm": {
+      "regenerate": "Regenerating will replace highlights and notes and clear the chat. In-progress replies will be cancelled. Continue?",
+      "subtitleRefresh": "Continuing will clear notes and chat and reload subtitles. Continue?",
+      "loadVideo": "Loading will clear subtitles, highlights, notes, and chat. In-progress replies will be cancelled. Continue?"
+    },
+    "errors": {
+      "sessionExpired": "Platform session expired; sign in again. Your notes and workspace data are still saved locally.",
+      "playerLoadFailed": "Player failed to load",
+      "recoveryFailed": "{{message}}; auto-recovery failed. Retry playback.",
+      "videoLoadFailed": "Video failed to load",
+      "playerRestoreFailed": "Player recovery failed",
+      "restorePreviousVideoFailed": "{{initial}}; could not restore previous video: {{recovery}}. Reload the video.",
+      "invalidVideoUrl": "Invalid video URL or unsupported platform",
+      "browseAddressRequired": "Enter a browse address",
+      "openBrowseFirst": "Open a web page first",
+      "browsePageNotVideo": "This page is not a loadable built-in platform video",
+      "invalidBrowseAddress": "Invalid browse address or unsupported platform",
+      "playerActionFailed": "Player operation failed",
+      "aiUnavailable": "AI service is temporarily unavailable",
+      "playerTimeout": "Player {{label}} timed out"
+    }
   }
 }

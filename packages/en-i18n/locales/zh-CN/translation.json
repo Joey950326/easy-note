@@ -23,7 +23,105 @@
       "uiLocaleLabel": "界面语言",
       "uiLocaleOptionZh": "中文",
       "uiLocaleOptionEn": "English"
+    },
+    "common": {
+      "eyebrow": "应用设置"
+    },
+    "platform": {
+      "ariaLabel": "平台管理",
+      "title": "平台管理",
+      "description": "在工作区网页中登录与这里确认绑定共用同一份平台会话。登录后点「确认绑定」，或在工作区网页登录后返回此处查看状态。",
+      "bindingStatus": "绑定状态：{{status}}",
+      "statusBound": "已绑定",
+      "statusExpired": "会话已过期",
+      "statusUnbound": "未绑定",
+      "openInWorkspace": "在工作区打开 {{platform}}",
+      "confirmBinding": "确认 {{platform}} 绑定",
+      "unbind": "解除 {{platform}} 绑定",
+      "browserAdapterMissing": "平台浏览适配器尚未配置",
+      "bindingConfirmFailed": "平台绑定确认失败",
+      "unbindFailed": "解除平台绑定失败",
+      "bindingConfirmed": "{{platform}} 绑定已确认"
+    },
+    "youtubeProxy": {
+      "ariaLabel": "YouTube 网络代理设置",
+      "title": "YouTube 网络代理",
+      "description": "访问 YouTube 公共视频、嵌入播放器与工作区 YouTube 网页时使用本机代理（例如 v2rayN 的 HTTP 端口 10808）。Bilibili 请求不走此代理。",
+      "enableLabel": "为 YouTube 启用代理",
+      "hostLabel": "代理地址",
+      "portLabel": "端口",
+      "protocolLabel": "协议",
+      "protocolHttp": "HTTP（v2rayN 混合端口常用）",
+      "protocolSocks5": "SOCKS5",
+      "save": "保存代理设置",
+      "desktopOnly": "仅桌面应用可配置 YouTube 代理",
+      "loadFailed": "加载 YouTube 代理设置失败",
+      "saveFailed": "YouTube 代理保存失败",
+      "saved": "YouTube 代理已保存。请重新加载当前 YouTube 视频后生效。"
+    },
+    "subtitlesPrefs": {
+      "ariaLabel": "字幕偏好设置",
+      "title": "字幕偏好",
+      "descriptionRefresh": "下次加载视频生效，不会重新加载当前字幕或重新分析。",
+      "descriptionPersist": "偏好保存在本机，退出账户或清除工作区时保留。",
+      "preferenceLabel": "字幕偏好",
+      "optionZh": "中文",
+      "optionEn": "English",
+      "optionPlatformDefault": "跟随平台默认（首个可用字幕）",
+      "save": "保存字幕偏好",
+      "storageMissing": "字幕偏好存储未配置",
+      "saveFailed": "字幕偏好保存失败，请重试；不影响视频播放",
+      "saved": "字幕偏好已保存"
+    },
+    "aiConfig": {
+      "ariaLabel": "AI 配置",
+      "title": "AI 配置",
+      "description": "视频分析与笔记对话共用此连接。密钥仅保存在本机主进程，不会显示完整内容。",
+      "apiKeyLabel": "API Key",
+      "baseUrlLabel": "服务根地址",
+      "modelLabel": "模型名称",
+      "placeholderConfigured": "已配置",
+      "placeholderApiKey": "填写 DeepSeek 或兼容服务的 API Key",
+      "hintKeepKey": "已配置密钥；留空保存将沿用当前密钥。",
+      "save": "保存 AI 配置",
+      "desktopOnly": "仅桌面应用可配置 AI 连接",
+      "loadFailed": "加载 AI 配置失败",
+      "saveFailed": "AI 配置保存失败",
+      "saved": "AI 配置已保存"
+    },
+    "accountSection": {
+      "pageAriaLabel": "设置页面",
+      "title": "账户",
+      "infoHeading": "账户信息",
+      "currentUser": "当前本地用户：{{username}}",
+      "logout": "退出当前账户"
+    },
+    "dataSection": {
+      "title": "本地数据",
+      "sectionHeading": "本地数据",
+      "description": "清除后，旧工作区、视频分析结果、笔记对话和平台会话都不会恢复。字幕偏好保留。",
+      "clearButton": "清除本地数据",
+      "confirmClear": "清除本地数据将删除最近工作区、分析结果、笔记对话和平台会话，且无法恢复。是否继续？",
+      "clearFailed": "清除本地数据失败"
     }
+  },
+  "login": {
+    "ariaLabel": "本地用户登录",
+    "eyebrow": "本地视频笔记工作区",
+    "title": "登录 Easy Note",
+    "subtitle": "使用本地账号进入视频工作区。",
+    "usernameLabel": "用户名",
+    "passwordLabel": "密码",
+    "rememberLabel": "记住登录状态",
+    "submit": "登录",
+    "invalidCredentials": "用户名或密码错误"
+  },
+  "errors": {
+    "aiConfigMissing": "DeepSeek 连接未配置完整，请在「设置 → AI 配置」中填写 API Key 与服务根地址。",
+    "aiConfigInvalidBaseUrl": "服务根地址无效，请填写以 http:// 或 https:// 开头且不带查询参数或用户信息的地址。",
+    "aiConfigInvalidBaseUrlShort": "服务根地址无效",
+    "aiConfigInvalid": "AI 配置无效",
+    "deepseekApiKeyMissing": "DeepSeek API Key 未配置"
   },
   "completeNote": {
     "eyebrow": "完整笔记",
@@ -34,6 +132,164 @@
     "exported": "已导出",
     "copyFailed": "复制失败：{{message}}",
     "exportFailed": "导出失败：{{message}}",
-    "bridgeMissing": "完整笔记窗口尚未配置"
+    "bridgeMissing": "完整笔记窗口尚未配置",
+    "openFailed": "完整笔记窗口打开失败：{{message}}",
+    "openFailedDefault": "无法打开完整笔记窗口"
+  },
+  "workspace": {
+    "region": "视频工作区",
+    "videoRegion": "视频区域",
+    "assistantRegion": "AI 助手区域",
+    "videoContentTabs": "视频内容",
+    "currentVideo": "当前视频",
+    "startBrowse": "开始浏览",
+    "browse": {
+      "title": "网页浏览",
+      "hint": "在工作区主区域打开网页，在视频详情页加载视频。",
+      "openPlatformHome": "打开 {{platform}} 首页",
+      "addressLabel": "浏览地址",
+      "addressPlaceholder": "输入网址后按 Enter 浏览",
+      "loadVideo": "加载视频",
+      "loading": "加载中…",
+      "cardsHome": "卡片首页",
+      "back": "网页后退",
+      "forward": "网页前进",
+      "reload": "刷新网页",
+      "returnToPlayback": "返回播放",
+      "retryPlayback": "重试播放"
+    },
+    "videoMeta": {
+      "source": "来源：{{value}}",
+      "author": "作者：{{value}}",
+      "duration": "时长：{{value}}",
+      "unknownAuthor": "未知",
+      "unavailableDuration": "不可用"
+    },
+    "player": {
+      "controlled": "受控播放器",
+      "surface": "视频播放画面",
+      "seeking": "正在跳转…",
+      "primaryControls": "播放器主控制",
+      "playbackState": "播放状态：{{state}}",
+      "currentTime": "当前时间：{{time}}",
+      "totalDuration": "总时长：{{value}}",
+      "progressLabel": "播放进度",
+      "highlightTimeline": "视频看点时间轴",
+      "transport": "播放控制",
+      "volumeAdjust": "音量调节",
+      "volumeSlider": "音量滑块",
+      "volume": "音量",
+      "mute": "静音",
+      "unmute": "取消静音",
+      "skipBack1m": "倒退 1 分钟",
+      "skipBack10s": "倒退 10 秒",
+      "skipForward10s": "前进 10 秒",
+      "skipForward1m": "前进 1 分钟",
+      "play": "开始播放",
+      "pause": "暂停播放",
+      "playbackRate": "播放速度",
+      "enterFullscreen": "进入全屏",
+      "exitFullscreen": "退出全屏",
+      "durationLimited": "视频时长不可用，进度跳转受限",
+      "highlightMarkerPrefix": "视频看点标记：{{time}} · {{title}}"
+    },
+    "subtitles": {
+      "section": "字幕文本",
+      "language": "字幕语言：{{language}}",
+      "switchTrack": "切换字幕",
+      "languageSelect": "字幕语言",
+      "refresh": "刷新字幕",
+      "loading": "正在加载字幕…",
+      "refreshFailedBanner": "本次字幕刷新失败：{{message}}。以下为上次加载字幕。",
+      "noTranscript": "视频没有可用字幕",
+      "waitingVideo": "等待视频",
+      "errors": {
+        "default": "视频没有可用字幕",
+        "login-required": "字幕需要登录或当前会话无权访问",
+        "permission-denied": "当前账号无权访问字幕",
+        "unavailable": "视频没有可用字幕目录",
+        "empty": "字幕正文为空",
+        "network": "字幕加载失败，请检查网络连接"
+      }
+    },
+    "analysis": {
+      "tabs": {
+        "subtitle": "字幕",
+        "highlights": "视频看点",
+        "note": "视频笔记"
+      },
+      "analyzing": "正在分析视频…",
+      "retry": "重试分析",
+      "failed": "分析失败：{{message}}",
+      "highlightsSection": "视频看点结果",
+      "highlightsTitle": "视频看点",
+      "refreshHighlights": "刷新",
+      "noHighlightsGenerated": "AI 没有生成可用看点。",
+      "transcriptInUse": "实际使用字幕：{{language}}",
+      "noteThread": "视频笔记线程",
+      "waitingSubtitles": "等待字幕",
+      "cannotAnalyze": "无法分析此视频",
+      "subtitlesRequired": "需要字幕才能分析",
+      "waitingVideoTitle": "等待视频",
+      "waitingVideoHint": "选择带字幕的视频后，可以生成视频看点和视频笔记。",
+      "regenerateNote": "重新生成视频笔记"
+    },
+    "note": {
+      "entry": "笔记条目",
+      "fallbackTitle": "视频笔记",
+      "overviewHeading": "概览",
+      "keyPointsHeading": "核心观点",
+      "actionItemsHeading": "行动清单",
+      "noOverview": "暂无概览",
+      "noKeyPoints": "暂无核心观点",
+      "noActionItems": "暂无行动项",
+      "viewComplete": "查看完整内容"
+    },
+    "conversation": {
+      "dock": "笔记对话",
+      "skills": "笔记技能",
+      "questionLabel": "向 AI 提问",
+      "placeholder": "围绕当前视频继续提问",
+      "send": "发送",
+      "retryQuestion": "重试提问",
+      "tidying": "整理中…",
+      "cancelTidy": "取消整理",
+      "cancel": "取消",
+      "answering": "回答中…",
+      "errors": {
+        "needAnalysisFirst": "请先做视频分析",
+        "tidyUnavailable": "暂不能整理笔记",
+        "tidyFailed": "整理失败：{{message}}",
+        "emptyQuestion": "请输入问题",
+        "needSubtitledVideo": "请先加载带字幕的视频",
+        "needGeneratedNote": "请先生成视频笔记",
+        "askServiceMissing": "AI 对话服务尚未配置",
+        "askFailed": "对话失败：{{message}}"
+      }
+    },
+    "skills": {
+      "tidyNote": "整理笔记"
+    },
+    "confirm": {
+      "regenerate": "重新生成将替换当前视频看点和视频笔记，并清空笔记对话。正在进行的回答也会取消。是否继续？",
+      "subtitleRefresh": "继续将清除当前视频笔记和笔记对话，并重新加载字幕。是否继续？",
+      "loadVideo": "继续加载将清除当前字幕、视频看点、视频笔记和笔记对话。正在进行的回答也会取消。是否继续？"
+    },
+    "errors": {
+      "sessionExpired": "平台会话已过期，请重新登录；本地视频笔记和工作区数据仍保留",
+      "playerLoadFailed": "播放器加载失败",
+      "recoveryFailed": "{{message}}；自动恢复失败，请重试播放",
+      "videoLoadFailed": "视频加载失败",
+      "playerRestoreFailed": "播放器恢复失败",
+      "restorePreviousVideoFailed": "{{initial}}；恢复原视频失败：{{recovery}}，请重新加载",
+      "invalidVideoUrl": "视频 URL 无效或平台不支持",
+      "browseAddressRequired": "请输入浏览地址",
+      "openBrowseFirst": "请先打开网页",
+      "browsePageNotVideo": "当前页面不是可加载的内置平台视频",
+      "invalidBrowseAddress": "浏览地址无效或平台不支持",
+      "playerActionFailed": "播放器操作失败",
+      "aiUnavailable": "AI 服务暂时不可用",
+      "playerTimeout": "播放器{{label}}超时"
+    }
   }
 }
