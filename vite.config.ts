@@ -16,6 +16,7 @@ export default defineConfig({
       '@en-core': path.resolve(__dirname, './packages/en-core'),
       '@en-windows': path.resolve(__dirname, './packages/en-windows'),
       '@en-envs': path.resolve(__dirname, './packages/en-envs'),
+      '@en-i18n': path.resolve(__dirname, './packages/en-i18n'),
     },
   },
   base: './',

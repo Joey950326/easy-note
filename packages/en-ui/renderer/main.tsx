@@ -1,5 +1,6 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
+import { initI18n } from '@en-i18n'
 import './globals.css'
 import { EasyNoteApp } from './App'
 import type { ApplicationServices, PlatformSessionContext } from '@en-app/ports'
@@ -78,8 +79,13 @@ const services: ApplicationServices = {
     : new WindowPlatformBrowser(),
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <EasyNoteApp services={services} />
-  </StrictMode>,
-)
+async function mountApp() {
+  await initI18n()
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <EasyNoteApp services={services} />
+    </StrictMode>,
+  )
+}
+
+void mountApp()

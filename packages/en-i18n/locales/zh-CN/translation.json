@@ -1,0 +1,39 @@
+{
+  "nav": {
+    "workspace": "笔记工作区",
+    "settings": "设置",
+    "account": "账户：{{username}}"
+  },
+  "settings": {
+    "title": "设置",
+    "close": "关闭设置",
+    "dialog": "设置对话框",
+    "sectionsLabel": "设置分区",
+    "submenu": "设置子菜单",
+    "sections": {
+      "general": "通用设置",
+      "platform": "平台管理",
+      "youtube-proxy": "YouTube 代理",
+      "subtitles": "字幕偏好",
+      "ai-config": "AI 配置",
+      "account": "账户",
+      "data": "本地数据"
+    },
+    "general": {
+      "uiLocaleLabel": "界面语言",
+      "uiLocaleOptionZh": "中文",
+      "uiLocaleOptionEn": "English"
+    }
+  },
+  "completeNote": {
+    "eyebrow": "完整笔记",
+    "copy": "复制完整笔记",
+    "export": "导出 Markdown",
+    "close": "关闭",
+    "copied": "已复制",
+    "exported": "已导出",
+    "copyFailed": "复制失败：{{message}}",
+    "exportFailed": "导出失败：{{message}}",
+    "bridgeMissing": "完整笔记窗口尚未配置"
+  }
+}

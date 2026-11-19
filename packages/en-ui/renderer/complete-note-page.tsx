@@ -4,6 +4,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { visit } from 'unist-util-visit'
 import { Button } from '@/components/ui/button'
+import { useTranslation } from 'react-i18next'
 
 export type CompleteNoteDocument = {
   readonly title: string
@@ -39,6 +40,7 @@ export function CompleteNotePage(props: {
   onClose: () => void
 }) {
   const { document, onCopy, onExport, onOpenLink, onClose } = props
+  const { t } = useTranslation()
   const [statusMessage, setStatusMessage] = useState('')
 
   const remarkPlugins = useMemo(() => [remarkGfm, remarkHtmlAsText], [])
@@ -46,22 +48,22 @@ export function CompleteNotePage(props: {
   const handleCopy = useCallback(async () => {
     try {
       await onCopy(document.markdown)
-      setStatusMessage('已复制')
+      setStatusMessage(t('completeNote.copied'))
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
-      setStatusMessage(`复制失败：${message}`)
+      setStatusMessage(t('completeNote.copyFailed', { message }))
     }
-  }, [document.markdown, onCopy])
+  }, [document.markdown, onCopy, t])
 
   const handleExport = useCallback(async () => {
     try {
       await onExport(document.filename, document.markdown)
-      setStatusMessage('已导出')
+      setStatusMessage(t('completeNote.exported'))
     } catch (cause) {
       const message = cause instanceof Error ? cause.message : String(cause)
-      setStatusMessage(`导出失败：${message}`)
+      setStatusMessage(t('completeNote.exportFailed', { message }))
     }
-  }, [document.filename, document.markdown, onExport])
+  }, [document.filename, document.markdown, onExport, t])
 
   const markdownComponents = useMemo(
     () => ({
@@ -114,17 +116,17 @@ export function CompleteNotePage(props: {
   return (
     <div className="flex h-full flex-col overflow-hidden bg-background text-foreground">
       <header className="shrink-0 border-b border-border px-4 py-3">
-        <p className="text-xs text-muted-foreground">完整笔记</p>
+        <p className="text-xs text-muted-foreground">{t('completeNote.eyebrow')}</p>
         <h1 className="mt-1 text-xl font-semibold">{document.title}</h1>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={() => void handleCopy()}>
-            复制完整笔记
+            {t('completeNote.copy')}
           </Button>
           <Button type="button" variant="secondary" size="sm" onClick={() => void handleExport()}>
-            导出 Markdown
+            {t('completeNote.export')}
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={onClose}>
-            关闭
+            {t('completeNote.close')}
           </Button>
         </div>
         {statusMessage ? (

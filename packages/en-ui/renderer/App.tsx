@@ -7,7 +7,10 @@ import { defaultYouTubeProxySettings, type YouTubeProxySettings, type YouTubePro
 import { canLoadVideoFromBrowseAddress, partitionForBrowseUrl, platformHomepage } from '@en-app/browse-address'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '@en-platform/bilibili/bilibili'
 import { isYouTubeVideoUrl } from '@en-platform/youtube/youtube'
+import { useTranslation } from 'react-i18next'
+import { subscribeUiLocaleSync } from '@en-i18n'
 import { AiConfigSettingsPage } from './ai-config-settings'
+import { GeneralSettingsPage } from './general-settings'
 import {
   WorkspaceWebBrowse,
   type WorkspaceBrowseControls,
@@ -64,19 +67,26 @@ interface LocalSession {
   readonly username: string
 }
 
-type SettingsSection = 'platform' | 'youtube-proxy' | 'subtitles' | 'ai-config' | 'account' | 'data'
+type SettingsSection = 'general' | 'platform' | 'youtube-proxy' | 'subtitles' | 'ai-config' | 'account' | 'data'
 type WorkspaceMainView = 'cards' | 'browse' | 'player'
 
 export type WorkspaceBrowseRequest = { readonly platform?: SupportedPlatform; readonly url?: string }
 
-const settingsSections: readonly { readonly id: SettingsSection; readonly label: string }[] = [
-  { id: 'platform', label: '平台管理' },
-  { id: 'youtube-proxy', label: 'YouTube 代理' },
-  { id: 'subtitles', label: '字幕偏好' },
-  { id: 'ai-config', label: 'AI 配置' },
-  { id: 'account', label: '账户' },
-  { id: 'data', label: '本地数据' },
-]
+function useSettingsSections(): readonly { readonly id: SettingsSection; readonly label: string }[] {
+  const { t } = useTranslation()
+  return useMemo(
+    () => [
+      { id: 'general', label: t('settings.sections.general') },
+      { id: 'platform', label: t('settings.sections.platform') },
+      { id: 'youtube-proxy', label: t('settings.sections.youtube-proxy') },
+      { id: 'subtitles', label: t('settings.sections.subtitles') },
+      { id: 'ai-config', label: t('settings.sections.ai-config') },
+      { id: 'account', label: t('settings.sections.account') },
+      { id: 'data', label: t('settings.sections.data') },
+    ],
+    [t],
+  )
+}
 
 const supportedPlatforms: readonly SupportedPlatform[] = ['Bilibili', 'YouTube']
 type PlatformStatus = 'unbound' | 'bound' | 'expired'
@@ -2246,6 +2256,8 @@ function SettingsDialog({ section, onSectionChange, onClose, username, services,
   readonly onLogout: () => void
   readonly onOpenPlatformBrowse: (platform: SupportedPlatform) => void
 }) {
+  const { t } = useTranslation()
+  const settingsSections = useSettingsSections()
   const closeButtonRef = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
@@ -2256,21 +2268,24 @@ function SettingsDialog({ section, onSectionChange, onClose, username, services,
     <Dialog open modal={false} onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent
         className="grid max-h-[min(80vh,640px)] w-full max-w-[560px] grid-rows-[auto_auto_minmax(0,1fr)] gap-0 overflow-hidden border-border bg-popover p-0 sm:max-w-[560px]"
-        aria-label="设置对话框"
+        aria-label={t('settings.dialog')}
         onClick={(event) => event.stopPropagation()}
       >
         <header className="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
-          <h2 className="m-0 text-base font-semibold">设置</h2>
-          <Button ref={closeButtonRef} type="button" variant="ghost" size="icon" className="h-8 w-8 text-lg" aria-label="关闭设置" onClick={onClose}>×</Button>
+          <h2 className="m-0 text-base font-semibold">{t('settings.title')}</h2>
+          <Button ref={closeButtonRef} type="button" variant="ghost" size="icon" className="h-8 w-8 text-lg" aria-label={t('settings.close')} onClick={onClose}>×</Button>
         </header>
         <Tabs value={section} onValueChange={(value) => onSectionChange(value as SettingsSection)} className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)]">
-          <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent px-3 py-2" aria-label="设置分区">
+          <TabsList className="h-auto w-full flex-wrap justify-start gap-1 rounded-none border-b border-border bg-transparent px-3 py-2" aria-label={t('settings.sectionsLabel')}>
             {settingsSections.map((item) => (
               <TabsTrigger key={item.id} value={item.id} className="text-xs">
                 {item.label}
               </TabsTrigger>
             ))}
           </TabsList>
+          <TabsContent value="general" id="settings-panel-general" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
+            <GeneralSettingsPage />
+          </TabsContent>
           <TabsContent value="platform" id="settings-panel-platform" className="mt-0 min-h-0 overflow-y-auto focus-visible:outline-none" tabIndex={0}>
             <PlatformManagementPage services={services} onOpenPlatformBrowse={onOpenPlatformBrowse} active={section === 'platform'} />
           </TabsContent>
@@ -2303,6 +2318,8 @@ function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings,
   readonly onOpenAccount: () => void
   readonly username: string
 }) {
+  const { t } = useTranslation()
+  const settingsSections = useSettingsSections()
   const [expanded, setExpanded] = useState(false)
   const settingsButton = useRef<HTMLButtonElement>(null)
   const disclosure = useRef<HTMLDivElement>(null)
@@ -2316,12 +2333,12 @@ function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings,
   return <aside className="relative z-[2] flex flex-col items-center border-r border-border bg-card px-0 py-2" aria-label="应用导航">
     <AppLogoIcon />
     <nav className="mt-2 flex w-full flex-col items-center" aria-label="应用导航">
-      <Button type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', workspaceActive && 'bg-muted text-foreground')} aria-label="笔记工作区" title="笔记工作区" onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
+      <Button type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', workspaceActive && 'bg-muted text-foreground')} aria-label={t('nav.workspace')} title={t('nav.workspace')} onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
       <div ref={disclosure} className="relative flex w-full justify-center" onKeyDown={(event) => {
         if (event.key === 'Escape') { setExpanded(false); settingsButton.current?.focus() }
       }}>
-        <Button ref={settingsButton} type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', settingsActive && 'bg-muted text-foreground')} aria-label="设置" title="设置" aria-expanded={expanded} aria-controls="settings-submenu" onClick={(event) => { event.stopPropagation(); setExpanded((open) => !open) }}><SettingsNavIcon /></Button>
-        {expanded && <div id="settings-submenu" className="absolute left-11 top-0 z-10 grid w-[148px] gap-0.5 rounded-md border border-border bg-popover p-1 shadow-xl" aria-label="设置子菜单">
+        <Button ref={settingsButton} type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', settingsActive && 'bg-muted text-foreground')} aria-label={t('nav.settings')} title={t('nav.settings')} aria-expanded={expanded} aria-controls="settings-submenu" onClick={(event) => { event.stopPropagation(); setExpanded((open) => !open) }}><SettingsNavIcon /></Button>
+        {expanded && <div id="settings-submenu" className="absolute left-11 top-0 z-10 grid w-[148px] gap-0.5 rounded-md border border-border bg-popover p-1 shadow-xl" aria-label={t('settings.submenu')}>
           {settingsSections.map((item) => (
             <Button type="button" variant="ghost" key={item.id} className="h-auto w-full justify-start px-2.5 py-2 text-xs" onClick={() => { onOpenSettings(item.id); setExpanded(false); settingsButton.current?.focus() }}>{item.label}</Button>
           ))}
@@ -2346,6 +2363,8 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
 
   const workspaceActive = !settingsOpen
   const settingsActive = settingsOpen
+
+  useEffect(() => subscribeUiLocaleSync(), [])
 
   function openWorkspace() {
     setSettingsOpen(false)

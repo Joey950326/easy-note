@@ -9,7 +9,9 @@
       "@en-platform/*": ["./packages/en-platform/*"],
       "@en-core/*": ["./packages/en-core/*"],
       "@en-windows/*": ["./packages/en-windows/*"],
-      "@en-envs/*": ["./packages/en-envs/*"]
+      "@en-envs/*": ["./packages/en-envs/*"],
+      "@en-i18n": ["./packages/en-i18n/index.ts"],
+      "@en-i18n/*": ["./packages/en-i18n/*"]
     },
     "target": "ES2022",
     "useDefineForClassFields": true,

@@ -1,0 +1,39 @@
+{
+  "nav": {
+    "workspace": "Workspace",
+    "settings": "Settings",
+    "account": "Account: {{username}}"
+  },
+  "settings": {
+    "title": "Settings",
+    "close": "Close settings",
+    "dialog": "Settings dialog",
+    "sectionsLabel": "Settings sections",
+    "submenu": "Settings menu",
+    "sections": {
+      "general": "General",
+      "platform": "Platform",
+      "youtube-proxy": "YouTube proxy",
+      "subtitles": "Subtitles",
+      "ai-config": "AI",
+      "account": "Account",
+      "data": "Local data"
+    },
+    "general": {
+      "uiLocaleLabel": "Display language",
+      "uiLocaleOptionZh": "中文",
+      "uiLocaleOptionEn": "English"
+    }
+  },
+  "completeNote": {
+    "eyebrow": "Full note",
+    "copy": "Copy note",
+    "export": "Export Markdown",
+    "close": "Close",
+    "copied": "Copied",
+    "exported": "Exported",
+    "copyFailed": "Copy failed: {{message}}",
+    "exportFailed": "Export failed: {{message}}",
+    "bridgeMissing": "Complete note window is not configured"
+  }
+}
