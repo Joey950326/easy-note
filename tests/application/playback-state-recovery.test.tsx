@@ -152,6 +152,8 @@ describe('统一播放状态与失败恢复 seam', () => {
     loadWorkspaceVideo('https://fixture.test/new')
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('新视频播放器失败'))
     expect(loadedTitles.filter((title) => title === '新视频')).toHaveLength(2)
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '视频播放' }))
     expect(screen.getByRole('heading', { name: '旧视频' })).toBeVisible()
     expect(screen.getByText('旧视频字幕')).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))

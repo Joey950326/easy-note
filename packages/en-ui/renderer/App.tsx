@@ -1,11 +1,11 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitleOption, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '@en-app/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '@en-app/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '@en-ui/persistence'
 import { loadSubtitlePreference } from '@en-app/subtitle-preferences'
 import { aiSubtitleTracks, translateTranscript } from '@en-app/subtitle-translation'
 import { defaultYouTubeProxySettings, type YouTubeProxySettings, type YouTubeProxyProtocol } from '@en-app/youtube-proxy-settings'
-import { canLoadVideoFromBrowseAddress, isYouTubeHomepage, partitionForBrowseUrl, platformHomepage } from '@en-app/browse-address'
+import { browseAddressShowsVideo, canLoadVideoFromBrowseAddress, isYouTubeHomepage, partitionForBrowseUrl, platformHomepage } from '@en-app/browse-address'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '@en-platform/bilibili/bilibili'
 import { isYouTubeVideoUrl, youtubeChineseAutoTranslation, YouTubeSubtitleError } from '@en-platform/youtube/youtube'
 import type { TFunction } from 'i18next'
@@ -20,6 +20,7 @@ import {
   type WorkspaceBrowseHistory,
 } from './workspace-web-browse'
 import { platformBrowserFor } from './platform-browser-for'
+import { usePlaybackMiniDrag } from './playback-mini-drag'
 import './globals.css'
 import './player-chrome.css'
 import './workspace-shell.css'
@@ -73,7 +74,8 @@ interface LocalSession {
 }
 
 type SettingsSection = 'general' | 'platform' | 'youtube-proxy' | 'subtitles' | 'ai-config' | 'account' | 'data'
-type WorkspaceMainView = 'cards' | 'browse' | 'player'
+type WorkbenchView = 'cards' | 'browse'
+type WorkspaceMainView = WorkbenchView | 'player'
 
 export type WorkspaceBrowseRequest = { readonly platform?: SupportedPlatform; readonly url?: string }
 
@@ -251,10 +253,12 @@ function analysisFailureMessage(cause: unknown, t: TFunction): string {
   return resolveRendererErrorMessage(cause, t)
 }
 
-function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, onConsumeBrowseRequest, onRegisterInvalidate }: {
+function WorkspacePage({ services, initialVideo, onVideoLoaded, mainView, setMainView, browseRequest, onConsumeBrowseRequest, onRegisterInvalidate }: {
   readonly services: ApplicationServices
   readonly initialVideo: VideoReference | null
   readonly onVideoLoaded: (video: VideoReference) => void
+  readonly mainView: WorkspaceMainView
+  readonly setMainView: (view: WorkspaceMainView) => void
   readonly browseRequest: WorkspaceBrowseRequest | null
   readonly onConsumeBrowseRequest: () => void
   readonly onRegisterInvalidate: (invalidate: () => void) => void
@@ -272,7 +276,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     () => [{ id: 'tidy' as const, label: t('workspace.skills.tidyNote'), command: tidyNoteSkillCommand }],
     [t],
   )
-  const [mainView, setMainView] = useState<WorkspaceMainView>(initialVideo ? 'player' : 'cards')
   const [sidePanelOpen, setSidePanelOpen] = useState(false)
   const [browseAddress, setBrowseAddress] = useState(initialVideo?.url ?? '')
   const [committedBrowseAddress, setCommittedBrowseAddress] = useState('')
@@ -355,8 +358,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
 
   function beginMediaReplacement() {
     mediaReplacementGeneration.current = generation.current
-    playingRef.current = false
-    setIsPlaying(false)
     setReplacingMedia(true)
   }
 
@@ -463,8 +464,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   const [playerRevision, setPlayerRevision] = useState(0)
   const mediaOperation = useRef<Promise<void>>(Promise.resolve())
   const playback = useRef<{ video: VideoReference; sessionContext?: PlatformSession['sessionContext'] } | null>(null)
-  const playerSuspendedForBrowse = useRef(false)
-  const suspendedPlaybackTimeRef = useRef<number | null>(null)
 
   useEffect(() => () => {
     if (ownsPlayer()) {
@@ -710,7 +709,10 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
         const previousPlayback = playback.current
         const previousTime = previousPlayback ? await services.player.currentTime() : 0
         if (requestGeneration !== generation.current) return null
-        // Cleanup owns the old handle; never run it after loading the replacement.
+        // Metadata resolution leaves the old playback untouched. Once its media is
+        // replaced, cleanup owns the old handle and must not run after the new load.
+        playingRef.current = false
+        setIsPlaying(false)
         if (ownsPlayer()) playerUnmount.current?.()
         playerUnmount.current = undefined
         playerOwners.set(services.player, playerOwner.current)
@@ -798,8 +800,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       setAnalysisPhase('idle')
       setConversationLoading(false)
       playback.current = { video: nextVideo, sessionContext }
-      playerSuspendedForBrowse.current = false
-      suspendedPlaybackTimeRef.current = null
       failedVideoLoad.current = null
       setSubtitleError('')
       resetLoadedVideoContent()
@@ -854,20 +854,18 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   useEffect(() => {
     if (!browseRequest) return
     const nextUrl = browseRequest.url ?? (browseRequest.platform ? platformHomepage(browseRequest.platform) : '')
-    let active = true
     if (nextUrl) {
       setBrowseAddress(nextUrl)
       setCommittedBrowseAddress(nextUrl)
       setBrowseDocumentAddress('')
       setMainView('browse')
     }
-    void (async () => {
-      await suspendPlayerForBrowse()
-      if (!active) return
-      onConsumeBrowseRequest()
-    })()
-    return () => { active = false }
-  }, [browseRequest, onConsumeBrowseRequest])
+    onConsumeBrowseRequest()
+  }, [browseRequest, onConsumeBrowseRequest, setMainView])
+
+  useEffect(() => {
+    if (mainView === 'browse' && browseDocumentAddress) setBrowseAddress(browseDocumentAddress)
+  }, [mainView, browseDocumentAddress])
 
   useEffect(() => {
     if (initialVideo || !services.persistence?.loadWorkspace) return
@@ -959,38 +957,11 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       }
     }).catch(() => undefined)
     return () => { active = false }
-  }, [initialVideo, onVideoLoaded, services.persistence, services.player, t])
+  }, [initialVideo, onVideoLoaded, services.persistence, services.player, setMainView, t])
 
-  async function suspendPlayerForBrowse(): Promise<void> {
-    if (!services.player.suspendForBrowse || !playback.current) return
-    if (!playerSuspendedForBrowse.current) {
-      const seconds = currentTimeRef.current
-      suspendedPlaybackTimeRef.current = Number.isFinite(seconds) && seconds > 0 ? seconds : null
-    }
-    playerSuspendedForBrowse.current = true
-    try {
-      await services.player.suspendForBrowse()
-    } catch {
-      // 挂起失败不阻断进入浏览。
-    }
-  }
-
-  async function resumePlayerAfterBrowse(): Promise<void> {
-    if (!playerSuspendedForBrowse.current || !playback.current) return
-    playerSuspendedForBrowse.current = false
-    const { video: resumeVideo, sessionContext } = playback.current
-    const seekTarget = suspendedPlaybackTimeRef.current
-    suspendedPlaybackTimeRef.current = null
-    try {
-      await services.player.load(resumeVideo, sessionContext)
-      setPlayerRevision((revision) => revision + 1)
-      if (seekTarget !== null && seekTarget > 0) {
-        await services.player.seek(seekTarget)
-        setCurrentTime(seekTarget)
-      }
-    } catch {
-      // 恢复失败时保留已有视频元数据，用户可重试播放。
-    }
+  function returnToPlayback() {
+    setError('')
+    setMainView('player')
   }
 
   function openBrowseUrl(url: string) {
@@ -1009,7 +980,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       else setCommittedBrowseAddress(next)
     }
     setMainView('browse')
-    void suspendPlayerForBrowse()
   }
 
   function navigateBrowse(event: FormEvent<HTMLFormElement>) {
@@ -1045,19 +1015,15 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     beginMediaReplacement()
     const preferenceRequest = loadSubtitlePreference(services.subtitlePreferences)
     const requestGeneration = generation.current
-    if (video) setMainView('player')
     setLoading(true)
     try {
       const sessionContext = await sessionContextForUrl(services, url)
       const nextVideo = await services.platform.openVideo(url, sessionContext)
       if (requestGeneration !== generation.current) return
       await loadVideoReference(nextVideo, sessionContext, requestGeneration, preferenceRequest, true)
-      if (requestGeneration !== generation.current) return
-      setMainView('player')
     } catch (cause) {
       if (requestGeneration !== generation.current) return
       setError(cause instanceof Error && cause.message ? cause.message : t('workspace.errors.invalidBrowseAddress'))
-      if (!video) setMainView('cards')
     } finally {
       if (requestGeneration === generation.current) {
         waitingForTranscript.current = null
@@ -1746,6 +1712,10 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     }
   }
 
+  const miniPlayback = mainView !== 'player'
+  const muteSourceVideo = useMemo(() => !!video && browseAddressShowsVideo(browseDocumentAddress, video), [browseDocumentAddress, video])
+  const miniDrag = usePlaybackMiniDrag(miniPlayback && !!video)
+
   return (
     <section className={cn('workspace-shell h-full min-h-0', sidePanelOpen && 'workspace-shell--side-open')} aria-label={t('workspace.region')}>
       <div className="workspace-main" role="region" aria-label={t('workspace.videoRegion')}>
@@ -1768,7 +1738,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                       }
                     }
                     setMainView('cards')
-                    void suspendPlayerForBrowse()
                   }}
                 >
                   <BrowseHomeIcon />
@@ -1791,15 +1760,10 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                       setError('')
                       setBrowseAddress(browseDocumentAddress)
                       setMainView('browse')
-                      void suspendPlayerForBrowse()
                       return
                     }
                     if (mainView === 'cards' && video) {
-                      setError('')
-                      void (async () => {
-                        await resumePlayerAfterBrowse()
-                        setMainView('player')
-                      })()
+                      returnToPlayback()
                       return
                     }
                     browseControlsRef.current?.goBack()
@@ -1852,17 +1816,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                 </Button>
               </form>
         </header>
-            {video && mainView === 'browse' && (
-              <div className="workspace-return-playback">
-                <Button type="button" variant="secondary" size="sm" onClick={() => {
-                  setError('')
-                  void (async () => {
-                    await resumePlayerAfterBrowse()
-                    setMainView('player')
-                  })()
-                }}>{t('workspace.browse.returnToPlayback')}</Button>
-              </div>
-            )}
           {error && <p className="px-6 text-xs text-destructive" role="alert">{error}{playbackState === 'error' && mainView === 'player' && (playback.current || failedVideoLoad.current) && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={() => {
             const failedLoad = failedVideoLoad.current
             if (failedLoad) {
@@ -1919,6 +1872,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
             <WorkspaceWebBrowse
               url={committedBrowseAddress}
               hidden={mainView !== 'browse'}
+              muteAudio={muteSourceVideo}
               onNavigate={(nextUrl) => {
                 setBrowseDocumentAddress(nextUrl)
                 if (mainView === 'browse') setBrowseAddress(nextUrl)
@@ -1928,7 +1882,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
             />
           )}
           {video ? (
-            <section className="grid min-h-0 h-full flex-1 grid-rows-[minmax(0,1fr)] gap-0 p-0" aria-label={t('workspace.currentVideo')} hidden={mainView !== 'player'}>
+            <section ref={miniDrag.ref} className={cn('grid min-h-0 h-full flex-1 grid-rows-[minmax(0,1fr)] gap-0 p-0', miniPlayback && 'workspace-mini-player')} aria-label={t(miniPlayback ? 'workspace.player.mini' : 'workspace.currentVideo')}>
               <div
                 className="controlled-player"
                 aria-label={t('workspace.player.controlled')}
@@ -1940,13 +1894,13 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                     ref={playerMountRef}
                     className="player-video-surface"
                     aria-label={t('workspace.player.surface')}
-                    aria-pressed={isPlaying}
-                    role="button"
-                    tabIndex={playerSeekBusy ? -1 : 0}
-                    onClick={() => { if (!playerSeekBusy) togglePlayback() }}
-                    onDoubleClick={() => { void toggleFullscreen() }}
+                    aria-pressed={miniPlayback ? undefined : isPlaying}
+                    role={miniPlayback ? undefined : 'button'}
+                    tabIndex={miniPlayback || playerSeekBusy ? -1 : 0}
+                    onClick={() => { if (!miniPlayback && !playerSeekBusy) togglePlayback() }}
+                    onDoubleClick={() => { if (!miniPlayback) void toggleFullscreen() }}
                   />
-                  {!isPlaying && !isFullscreen && !replacingMedia && !playerSeekBusy && (playbackState === 'ready' || playbackState === 'paused' || playbackState === 'ended') && (
+                  {!miniPlayback && !isPlaying && !isFullscreen && !replacingMedia && !playerSeekBusy && (playbackState === 'ready' || playbackState === 'paused' || playbackState === 'ended') && (
                     <span className="player-stage-play" aria-hidden="true"><PlayerPlayIcon /></span>
                   )}
                 </div>
@@ -1961,7 +1915,18 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                     <span className="player-seek-overlay-label">{t('workspace.player.seeking')}</span>
                   </div>
                 )}
-                <div className="player-controls player-controls-primary" aria-label={t('workspace.player.primaryControls')}>
+                {miniPlayback && <div className="workspace-mini-drag" aria-hidden="true" {...miniDrag.handle} />}
+                {miniPlayback && (
+                  <div className="workspace-mini-controls">
+                    <button type="button" className="player-transport-btn" disabled={replacingMedia || playerSeekBusy} aria-label={t(isPlaying ? 'workspace.player.pause' : 'workspace.player.play')} onClick={togglePlayback}>
+                      {isPlaying ? <PlayerPauseIcon /> : <PlayerPlayIcon />}
+                    </button>
+                    <button type="button" className="player-transport-btn" aria-label={t('workspace.player.expandMini')} onClick={returnToPlayback}>
+                      <PlayerFullscreenEnterIcon />
+                    </button>
+                  </div>
+                )}
+                <div className="player-controls player-controls-primary" hidden={miniPlayback} aria-label={t('workspace.player.primaryControls')}>
                   <div className="player-time">
                     <span>{t('workspace.player.playbackState', { state: playbackStateLabels[playbackState] })}</span>
                     <strong>{t('workspace.player.currentTime', { time: formatTime(progressScrub ?? currentTime) })}</strong>
@@ -2524,10 +2489,13 @@ function SettingsDialog({ section, onSectionChange, onClose, username, services,
   )
 }
 
-function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings, onOpenAccount, username }: {
+function Sidebar({ workspaceActive, playbackActive, playbackAvailable, settingsActive, onWorkspace, onPlayback, onOpenSettings, onOpenAccount, username }: {
   readonly workspaceActive: boolean
+  readonly playbackActive: boolean
+  readonly playbackAvailable: boolean
   readonly settingsActive: boolean
   readonly onWorkspace: () => void
+  readonly onPlayback: () => void
   readonly onOpenSettings: (section: SettingsSection) => void
   readonly onOpenAccount: () => void
   readonly username: string
@@ -2547,7 +2515,8 @@ function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings,
   return <aside className="app-rail relative z-[2]" aria-label="应用导航">
     <AppLogoIcon />
     <nav className="app-rail-nav" aria-label="应用导航">
-      <Button type="button" variant="ghost" size="icon" className={cn('app-rail-btn [&_svg]:size-[18px]', workspaceActive && 'is-active')} aria-label={t('nav.workspace')} title={t('nav.workspace')} onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
+      <Button type="button" variant="ghost" size="icon" className={cn('app-rail-btn [&_svg]:size-[18px]', workspaceActive && 'is-active')} aria-label={t('nav.workspace')} aria-current={workspaceActive ? 'page' : undefined} title={t('nav.workspace')} onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
+      <Button type="button" variant="ghost" size="icon" className={cn('app-rail-btn [&_svg]:size-[18px]', playbackActive && 'is-active')} aria-label={t('nav.playback')} aria-current={playbackActive ? 'page' : undefined} title={t('nav.playback')} disabled={!playbackAvailable} onClick={() => { onPlayback(); setExpanded(false) }}><PlayerPlayIcon /></Button>
       <div ref={disclosure} className="relative flex w-full justify-center" onKeyDown={(event) => {
         if (event.key === 'Escape') { setExpanded(false); settingsButton.current?.focus() }
       }}>
@@ -2578,14 +2547,22 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
   const [browseRequest, setBrowseRequest] = useState<WorkspaceBrowseRequest | null>(null)
   const invalidateWorkspaceRef = useRef<() => void>(() => {})
   const [workspaceVideo, setWorkspaceVideo] = useState<VideoReference | null>(null)
-
-  const workspaceActive = !settingsOpen
-  const settingsActive = settingsOpen
+  const [{ view: mainView, workbench }, setNavigation] = useState<{ view: WorkspaceMainView; workbench: WorkbenchView }>({ view: 'cards', workbench: 'cards' })
+  const setMainView = useCallback((view: WorkspaceMainView) => {
+    setNavigation((current) => view === current.view ? current : { view, workbench: view === 'player' ? current.workbench : view })
+  }, [])
 
   useEffect(() => subscribeUiLocaleSync(), [])
 
   function openWorkspace() {
     setSettingsOpen(false)
+    setMainView(workbench)
+  }
+
+  function openPlayback() {
+    if (!workspaceVideo) return
+    setSettingsOpen(false)
+    setMainView('player')
   }
 
   function openSettings(section: SettingsSection) {
@@ -2615,6 +2592,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
   function logout() {
     window.localStorage.removeItem(rememberedSessionKey)
     setWorkspaceVideo(null)
+    setMainView('cards')
     setSession(null)
     setSettingsOpen(false)
     setBrowseRequest(null)
@@ -2626,9 +2604,12 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
     <main className="easy-note-app flex h-dvh min-h-0 flex-col overflow-hidden p-0">
       <div className="app-grid min-h-0 flex-1">
         <Sidebar
-          workspaceActive={workspaceActive}
-          settingsActive={settingsActive}
+          workspaceActive={!settingsOpen && mainView !== 'player'}
+          playbackActive={!settingsOpen && mainView === 'player'}
+          playbackAvailable={!!workspaceVideo}
+          settingsActive={settingsOpen}
           onWorkspace={openWorkspace}
+          onPlayback={openPlayback}
           onOpenSettings={openSettings}
           onOpenAccount={() => openSettings('account')}
           username={session.username}
@@ -2638,6 +2619,8 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
             services={resolvedServices}
             initialVideo={workspaceVideo}
             onVideoLoaded={setWorkspaceVideo}
+            mainView={mainView}
+            setMainView={setMainView}
             browseRequest={browseRequest}
             onConsumeBrowseRequest={() => setBrowseRequest(null)}
             onRegisterInvalidate={(invalidate) => { invalidateWorkspaceRef.current = invalidate }}

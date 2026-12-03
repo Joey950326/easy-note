@@ -180,7 +180,7 @@ describe('工作区地址栏', () => {
     expect(field).toHaveValue(url)
     expect(guest.goBack).not.toHaveBeenCalled()
     expect(load).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole('button', { name: '返回播放' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '返回播放页' })).toBeVisible()
   })
 
   it('从播放回到站内跳转的来源页后，仍可沿原网页历史后退', async () => {
@@ -210,54 +210,88 @@ describe('工作区地址栏', () => {
     expect(field).toHaveValue(watch)
     expect(guest.getAttribute('src')).toBe(home)
     expect(goBack).not.toHaveBeenCalled()
-    expect(setAudioMuted).toHaveBeenLastCalledWith(false)
+    expect(setAudioMuted).toHaveBeenLastCalledWith(true)
     fireEvent.click(back)
     fireEvent(guest, new Event('did-navigate'))
     expect(goBack).toHaveBeenCalledTimes(1)
     expect(field).toHaveValue(home)
+    expect(setAudioMuted).toHaveBeenLastCalledWith(false)
     expect(createdWebviews).toEqual([guest])
   })
 
-  it('已加载视频提交浏览地址时调用播放器 suspendForBrowse', async () => {
-    const suspendForBrowse = vi.fn(async () => undefined)
+  it('小窗显示同一个视频时，保留来源网页静音，离开该视频后恢复网页音频', async () => {
+    const { createdWebviews } = mockWebviewCreateElement()
     const services = createJourneyServices()
-    services.platform.openVideo = async (url) => ({
-      url,
-      title: '挂起播放器测试',
-      platform: '测试平台',
-      duration: 60,
-    })
-    services.player.suspendForBrowse = suspendForBrowse
+    const source = 'https://www.bilibili.com/video/BV1xx411c7mD?p=2'
+    services.platform.openVideo = async () => ({ url: source, title: '同一个来源视频', platform: 'Bilibili', platformVideoId: 'BV1xx411c7mD', duration: 60 })
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+
+    const { field, form } = browseAddressForm()
+    fireEvent.change(field, { target: { value: source } })
+    fireEvent.submit(form)
+    const guest = createdWebviews[0]
+    let address = source
+    const setAudioMuted = vi.fn()
+    Object.assign(guest, { getURL: () => address, setAudioMuted, isAudioMuted: () => false })
+    fireEvent(guest, new Event('did-navigate'))
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '同一个来源视频' })).toBeVisible()
+    expect(setAudioMuted).toHaveBeenLastCalledWith(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '网页后退' }))
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(setAudioMuted).toHaveBeenLastCalledWith(true)
+    address = `${source}&spm_id_from=fixture`
+    fireEvent(guest, new Event('did-navigate-in-page'))
+    expect(setAudioMuted).toHaveBeenLastCalledWith(true)
+    address = source.replace('p=2', 'p=1')
+    fireEvent(guest, new Event('did-navigate-in-page'))
+    expect(setAudioMuted).toHaveBeenLastCalledWith(false)
+    expect(createdWebviews).toEqual([guest])
+  })
+
+  it('打开网页再返回播放时，保持同一个可见画面和播放状态', async () => {
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({ url, title: '播放连续性测试', platform: '测试平台', duration: 60 })
+    const media = document.createElement('video')
+    const unmount = vi.fn(() => media.remove())
+    const load = vi.fn(services.player.load)
+    const pause = vi.fn(services.player.pause)
+    const seek = vi.fn(services.player.seek)
+    const suspendForBrowse = vi.fn(async () => undefined)
+    Object.assign(services.player, { load, pause, seek, suspendForBrowse, mount: (container: HTMLElement) => { container.append(media); return unmount } })
     mockWebviewCreateElement()
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
 
-    const videoUrl = 'https://fixture.test/video/suspend-browse'
     const { field, form } = browseAddressForm()
-    fireEvent.change(field, { target: { value: videoUrl } })
+    fireEvent.change(field, { target: { value: 'https://fixture.test/video/continuous' } })
     fireEvent.submit(form)
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
-    expect(await screen.findByRole('heading', { name: '挂起播放器测试' })).toBeVisible()
-    suspendForBrowse.mockClear()
+    expect(await screen.findByRole('heading', { name: '播放连续性测试' })).toBeVisible()
+    const surface = media.parentElement
+    fireEvent.click(screen.getByRole('button', { name: '开始播放' }))
+    await screen.findByRole('button', { name: '暂停播放' })
 
-    fireEvent.change(field, { target: { value: 'https://www.youtube.com/' } })
-    fireEvent.submit(form)
-    await waitFor(() => expect(suspendForBrowse).toHaveBeenCalledTimes(1))
+    fireEvent.click(screen.getByRole('button', { name: '网页后退' }))
     expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(media).toBeVisible()
+    expect(media.parentElement).toBe(surface)
+    expect(screen.getByRole('button', { name: '暂停播放' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
+    expect(await screen.findByRole('heading', { name: '播放连续性测试' })).toBeVisible()
+    expect(media.parentElement).toBe(surface)
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(pause).not.toHaveBeenCalled()
+    expect(suspendForBrowse).not.toHaveBeenCalled()
+    expect(seek).not.toHaveBeenCalled()
+    expect(unmount).not.toHaveBeenCalled()
   })
 
-  it('播放进度读取卡住时仍先挂起播放器再打开首页', async () => {
-    const suspendForBrowse = vi.fn(async () => undefined)
+  it('播放器进度读取卡住时，仍能打开网页和切回播放页', async () => {
     const services = createJourneyServices()
-    services.platform.openVideo = async (url) => ({
-      url,
-      title: '进度卡住仍挂起',
-      platform: '测试平台',
-      duration: 60,
-    })
-    let hangCurrentTime = false
-    services.player.currentTime = () => hangCurrentTime ? new Promise<number>(() => undefined) : Promise.resolve(12)
-    services.player.suspendForBrowse = suspendForBrowse
+    services.platform.openVideo = async (url) => ({ url, title: '进度读取卡住', platform: '测试平台', duration: 60 })
     mockWebviewCreateElement()
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
@@ -266,47 +300,41 @@ describe('工作区地址栏', () => {
     fireEvent.change(field, { target: { value: 'https://fixture.test/video/hung-time' } })
     fireEvent.submit(form)
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
-    expect(await screen.findByRole('heading', { name: '进度卡住仍挂起' })).toBeVisible()
-    hangCurrentTime = true
-    suspendForBrowse.mockClear()
+    expect(await screen.findByRole('heading', { name: '进度读取卡住' })).toBeVisible()
+    services.player.currentTime = () => new Promise<number>(() => undefined)
 
     fireEvent.change(field, { target: { value: 'https://www.youtube.com/' } })
     fireEvent.submit(form)
-    await waitFor(() => expect(suspendForBrowse).toHaveBeenCalledTimes(1))
     expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
+    expect(await screen.findByRole('heading', { name: '进度读取卡住' })).toBeVisible()
   })
 
-  it('已加载视频点击卡片首页会挂起播放器', async () => {
-    const suspendForBrowse = vi.fn(async () => undefined)
-    const openVideo = vi.fn(async (url: string) => ({
-      url,
-      title: '首页挂起播放',
-      platform: '测试平台',
-      duration: 60,
-    }))
-    const playerLoad = vi.fn(async () => undefined)
+  it('暂停时从播放页回卡片首页，播放小窗保持暂停和进度', async () => {
     const services = createJourneyServices()
-    services.platform.openVideo = openVideo
-    services.player.load = playerLoad
-    services.player.suspendForBrowse = suspendForBrowse
+    services.platform.openVideo = async (url) => ({ url, title: '暂停连续性测试', platform: '测试平台', duration: 60 })
+    const load = vi.fn(services.player.load)
+    const play = vi.fn(services.player.play)
+    const seek = vi.fn(services.player.seek)
+    Object.assign(services.player, { load, play, seek, currentTime: async () => 12 })
     render(<EasyNoteApp services={services} />)
     loginToWorkspace()
 
     const { field, form } = browseAddressForm()
-    fireEvent.change(field, { target: { value: 'https://fixture.test/video/cards-suspend' } })
+    fireEvent.change(field, { target: { value: 'https://fixture.test/video/cards-paused' } })
     fireEvent.submit(form)
     fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
-    expect(await screen.findByRole('heading', { name: '首页挂起播放' })).toBeVisible()
-    suspendForBrowse.mockClear()
+    expect(await screen.findByRole('heading', { name: '暂停连续性测试' })).toBeVisible()
+    expect(screen.getByRole('slider', { name: '播放进度' })).toHaveValue('12')
 
     fireEvent.click(screen.getByRole('button', { name: '卡片首页' }))
-    await waitFor(() => expect(suspendForBrowse).toHaveBeenCalledTimes(1))
     expect(screen.getByLabelText('开始浏览')).toBeVisible()
-
-    fireEvent.click(screen.getByRole('button', { name: '网页后退' }))
-    expect(await screen.findByRole('heading', { name: '首页挂起播放' })).toBeVisible()
-    expect(playerLoad).toHaveBeenCalledTimes(2)
-    expect(openVideo).toHaveBeenCalledTimes(1)
+    expect(within(screen.getByRole('region', { name: '播放小窗' })).getByRole('button', { name: '开始播放' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
+    expect(screen.getByRole('slider', { name: '播放进度' })).toHaveValue('12')
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(play).not.toHaveBeenCalled()
+    expect(seek).not.toHaveBeenCalled()
   })
 
   it('浏览中相同地址再次提交不导航；不同地址则更新；刷新收回草稿', async () => {
@@ -345,7 +373,47 @@ describe('工作区地址栏', () => {
     expect(screen.queryByLabelText('网页浏览')).not.toBeInTheDocument()
   })
 
-  it('已加载视频再次浏览时返回播放单独一行，地址栏右侧仍只有加载视频', async () => {
+  it('从侧栏切换播放页时保留工作区网页；没有视频时入口禁用', async () => {
+    const { createdWebviews } = mockWebviewCreateElement()
+    const services = createJourneyServices()
+    const load = vi.fn(services.player.load)
+    services.player.load = load
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+
+    const playbackPage = screen.getByRole('button', { name: '视频播放' })
+    const workspace = screen.getByRole('button', { name: '笔记工作区' })
+    expect(playbackPage).toBeDisabled()
+    const { field, form } = browseAddressForm()
+    const url = 'https://fixture.test/video/sidebar'
+    fireEvent.change(field, { target: { value: url } })
+    fireEvent.submit(form)
+    const guest = createdWebviews[0]
+    const back = vi.fn()
+    Object.assign(guest, { canGoBack: () => true, goBack: back })
+    fireEvent(guest, new Event('did-navigate'))
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '测试视频' })).toBeVisible()
+    expect(playbackPage).toHaveAttribute('aria-current', 'page')
+    expect(screen.queryByRole('region', { name: '播放小窗' })).not.toBeInTheDocument()
+
+    fireEvent.click(workspace)
+    expect(workspace).toHaveAttribute('aria-current', 'page')
+    expect(field).toHaveValue(url)
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(screen.getByRole('region', { name: '播放小窗' })).toBeVisible()
+    expect(screen.queryByRole('button', { name: '返回播放' })).not.toBeInTheDocument()
+    fireEvent.click(playbackPage)
+    expect(screen.getByRole('heading', { name: '测试视频' })).toBeVisible()
+    fireEvent.click(workspace)
+    expect(createdWebviews).toEqual([guest])
+    expect(back).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '网页后退' }))
+    expect(back).toHaveBeenCalledTimes(1)
+    expect(load).toHaveBeenCalledTimes(1)
+  })
+
+  it('已加载视频再次浏览时地址栏右侧仍只有加载视频', async () => {
     mockWebviewCreateElement()
     const services = createJourneyServices()
     services.platform.openVideo = async (url) => ({
@@ -373,13 +441,10 @@ describe('工作区地址栏', () => {
     const videoRegion = screen.getByLabelText('视频区域')
     const region = within(videoRegion)
 
-    expect(region.getByRole('button', { name: '返回播放' })).toBeVisible()
+    const mini = region.getByRole('region', { name: '播放小窗' })
+    expect(within(mini).getByRole('button', { name: '返回播放页' })).toBeVisible()
     expect(region.getByRole('button', { name: '加载视频' })).toBeVisible()
     expect(region.getByRole('button', { name: '网页后退' })).toBeVisible()
-
-    const returnRow = region.getByRole('button', { name: '返回播放' }).parentElement
-    const loadButton = region.getByRole('button', { name: '加载视频' })
-    expect(returnRow?.contains(loadButton)).toBe(false)
   })
 
   it('卡片首页有当前视频时不显示返回播放；网页后退回到播放器且不重复加载', async () => {

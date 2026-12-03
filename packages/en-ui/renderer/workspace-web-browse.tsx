@@ -161,12 +161,14 @@ function syncControlsRef(
 export function WorkspaceWebBrowse({
   url,
   hidden = false,
+  muteAudio = false,
   onNavigate,
   onHistoryChange,
   controlsRef,
 }: {
   readonly url: string
   readonly hidden?: boolean
+  readonly muteAudio?: boolean
   readonly onNavigate: (nextUrl: string) => void
   readonly onHistoryChange?: (history: WorkspaceBrowseHistory) => void
   readonly controlsRef?: { current: WorkspaceBrowseControls | null }
@@ -304,19 +306,20 @@ export function WorkspaceWebBrowse({
   useEffect(() => {
     const element = webviewRef.current
     if (!element?.setAudioMuted || !element.isAudioMuted) return
+    const shouldMute = hidden || muteAudio
     try {
-      if (hidden && visibleAudioMuted.current === null) {
+      if (shouldMute && visibleAudioMuted.current === null) {
         const muted = element.isAudioMuted()
         element.setAudioMuted(true)
         visibleAudioMuted.current = muted
-      } else if (!hidden && visibleAudioMuted.current !== null) {
+      } else if (!shouldMute && visibleAudioMuted.current !== null) {
         element.setAudioMuted(visibleAudioMuted.current)
         visibleAudioMuted.current = null
       }
     } catch {
       // Electron can reject guest calls before dom-ready; retry when the load phase changes.
     }
-  }, [hidden, loadPhase, url])
+  }, [hidden, muteAudio, loadPhase, url])
 
   const showOverlay = loadPhase !== 'ready'
 

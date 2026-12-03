@@ -357,7 +357,8 @@ describe('本地用户登录用户旅程', () => {
     loadWorkspaceVideo('https://fixture.test/not-supported')
 
     expect(await screen.findByRole('alert')).toHaveTextContent('不支持的视频 URL')
-    expect(screen.getByRole('heading', { name: '网页浏览' })).toBeVisible()
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(screen.getByRole('button', { name: '视频播放' })).toBeDisabled()
   })
 
   it('加载 Bilibili 视频后显示带时间信息的字幕并交给本地保存边界', async () => {
@@ -1580,7 +1581,7 @@ describe('设置子菜单保持笔记工作区挂载', () => {
     expect(screen.getByLabelText('视频播放画面')).toBe(playerSurface)
     expect(close).not.toHaveBeenCalled()
     expect(services.player.load).toHaveBeenCalledTimes(1)
-    fireEvent.click(screen.getByRole('button', { name: '返回播放' }))
+    fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
     expect(screen.getByText('字幕语言：中文')).toBeVisible()
     fireEvent.click(screen.getByRole('tab', { name: '视频看点' }))
     await screen.findByText('AI 没有生成可用看点。')

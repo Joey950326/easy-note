@@ -116,12 +116,40 @@ async function rejectB(message: string) {
   tab('视频笔记')
 }
 
+it('网页加载新视频等待或元数据失败时留在当前网页，保留原视频和笔记', async () => {
+  const f = await fixture()
+  const pending = deferred<VideoReference>()
+  const open = vi.fn(async () => { await pending.promise; throw new Error('B 元数据加载失败') })
+  f.services.platform.openVideo = open
+  const playingSource = f.element.src
+  load(videoB.url)
+  await waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  expect(screen.getByRole('region', { name: '播放小窗' })).toContainElement(f.element)
+  expect(f.element.src).toBe(playingSource)
+  await act(async () => { pending.resolve(videoB) })
+  expect(await screen.findByRole('alert')).toHaveTextContent('B 元数据加载失败')
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  expect(screen.getByRole('textbox', { name: '浏览地址' })).toHaveValue(videoB.url)
+  expect(f.bridge.open).toHaveBeenCalledTimes(1)
+  expect(f.saves).toHaveLength(3)
+
+  fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
+  expect(screen.getByRole('heading', { name: videoA.title })).toBeVisible()
+  tab('视频笔记')
+  expect(screen.getByText('A-summary')).toBeVisible()
+  expect(screen.getByText('A-answer')).toBeVisible()
+})
+
 it.each(['fixture B media network rejection', '平台会话已过期，请重新登录 Bilibili'])('old preservation contract: A survives B player.load rejection (%s)', async (message) => {
   const f = await fixture(message)
   tab('视频看点')
   fireEvent.click(screen.getByRole('button', { name: /00:42A-highlight/ }))
   await waitFor(() => expect(f.element.currentTime).toBe(42))
   await rejectB(message)
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  expect(screen.getByRole('region', { name: '播放小窗' })).toContainElement(f.element)
+  fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
   // Genuine contract assertions, not artificial failing sentinels. Metadata alone is insufficient.
   expect.soft(screen.queryByRole('heading', { name: videoA.title })).toBeVisible()
   expect.soft(screen.queryByRole('heading', { name: videoB.title })).not.toBeInTheDocument()
@@ -186,7 +214,8 @@ it.each([false, true])('B succeeds (retry=%s): commits B and clears A content on
   f.services.ai.analyze = async () => ({ highlights: [], note: 'B-note' })
   load(videoB.url)
   await waitFor(() => expect(f.bridge.open).toHaveBeenCalledTimes(retry ? 4 : 2))
-  expect(screen.getByRole('heading', { name: videoA.title })).toBeVisible()
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  expect(screen.getByRole('region', { name: '播放小窗' })).toBeVisible()
   tab('视频笔记')
   expect(screen.getByText('A-summary')).toBeVisible()
   expect(screen.getByText('A-answer')).toBeVisible()
@@ -492,7 +521,8 @@ it('accepted C before old B settles discards B intent and only commits C', async
   // Deliberately outside act, which would flush that effect and hide the race.
   pendingMetadata.resolve(videoC)
   await pendingMetadata.promise
-  expect(screen.getByRole('heading', { name: videoA.title })).toBeVisible()
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  expect(screen.getByRole('region', { name: '播放小窗' })).toBeVisible()
   expect(f.bridge.open).toHaveBeenCalledTimes(2)
   pendingMedia.resolve(f.opened(videoB))
   await schedulerTurns.checkpoint()
@@ -634,7 +664,8 @@ it.each(['metadata-failure', 'media-failure', 'subtitle-failure', 'supersede', '
   if (cancel === 'metadata-failure') {
     expect(analyze).not.toHaveBeenCalled()
     expect(screen.getByRole('alert')).toHaveTextContent('fixture metadata rejected')
-    expect(screen.getByRole('heading', { name: videoA.title })).toBeVisible()
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(screen.getByRole('region', { name: '播放小窗' })).toContainElement(f.element)
     expect(screen.getByText('A-summary')).toBeVisible()
     expect(f.persisted()).toMatchObject({ video: videoA, transcript: transcriptA, analysisResult: resultA })
     expect(f.saves).toHaveLength(3)

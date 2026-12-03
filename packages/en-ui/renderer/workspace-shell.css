@@ -239,10 +239,6 @@
   opacity: 0.45;
 }
 
-.workspace-return-playback {
-  padding: 0 var(--en-gutter) 8px;
-}
-
 .workspace-title-bar {
   display: flex;
   align-items: baseline;
@@ -292,7 +288,6 @@
 }
 
 .workspace-main > .workspace-toolbar,
-.workspace-main > .workspace-return-playback,
 .workspace-main > .workspace-title-bar {
   flex: none;
 }

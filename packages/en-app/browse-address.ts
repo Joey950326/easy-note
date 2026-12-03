@@ -1,4 +1,4 @@
-import type { SupportedPlatform } from './ports'
+import type { SupportedPlatform, VideoReference } from './ports'
 
 const platformHomepages: Record<SupportedPlatform, string> = {
   Bilibili: 'https://www.bilibili.com/',
@@ -139,6 +139,21 @@ export function partitionForWorkspaceBrowseUrl(
     return 'persist:easy-note-platform-youtube'
   }
   return partitionForBrowseUrl(url, appPartition)
+}
+
+export function browseAddressShowsVideo(address: string, video: VideoReference): boolean {
+  if (!address) return false
+  if (address === video.url) return true
+  if (video.platform === 'YouTube') {
+    const id = extractYouTubeVideoId(address)
+    return id !== null && id === (video.platformVideoId ?? extractYouTubeVideoId(video.url))
+  }
+  if (video.platform !== 'Bilibili') return false
+  const id = extractBilibiliVideoId(address)
+  const matches = id !== null && (id === (video.platformVideoId ?? extractBilibiliVideoId(video.url)) || id === `av${video.platformArchiveId}`)
+  if (!matches || !URL.canParse(video.url)) return false
+  const page = (url: string) => Number(new URL(url).searchParams.get('p')) || 1
+  return page(address) === page(video.url)
 }
 
 export function isBuiltinPlatformVideoUrl(url: string) {

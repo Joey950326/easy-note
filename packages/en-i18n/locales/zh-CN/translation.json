@@ -1,6 +1,7 @@
 {
   "nav": {
     "workspace": "笔记工作区",
+    "playback": "视频播放",
     "settings": "设置",
     "account": "账户：{{username}}"
   },
@@ -164,7 +165,6 @@
       "back": "网页后退",
       "forward": "网页前进",
       "reload": "刷新网页",
-      "returnToPlayback": "返回播放",
       "retryPlayback": "重试播放"
     },
     "videoMeta": {
@@ -194,6 +194,8 @@
       "skipBack10s": "倒退 10 秒",
       "skipForward10s": "前进 10 秒",
       "skipForward1m": "前进 1 分钟",
+      "mini": "播放小窗",
+      "expandMini": "返回播放页",
       "play": "开始播放",
       "pause": "暂停播放",
       "playbackRate": "播放速度",

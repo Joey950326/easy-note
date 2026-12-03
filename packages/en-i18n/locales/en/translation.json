@@ -1,6 +1,7 @@
 {
   "nav": {
     "workspace": "Workspace",
+    "playback": "Video playback",
     "settings": "Settings",
     "account": "Account: {{username}}"
   },
@@ -164,7 +165,6 @@
       "back": "Back",
       "forward": "Forward",
       "reload": "Reload page",
-      "returnToPlayback": "Return to playback",
       "retryPlayback": "Retry playback"
     },
     "videoMeta": {
@@ -194,6 +194,8 @@
       "skipBack10s": "Back 10 seconds",
       "skipForward10s": "Forward 10 seconds",
       "skipForward1m": "Forward 1 minute",
+      "mini": "Mini player",
+      "expandMini": "Return to playback page",
       "play": "Play",
       "pause": "Pause",
       "playbackRate": "Playback speed",

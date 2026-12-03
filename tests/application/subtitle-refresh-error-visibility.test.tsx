@@ -230,7 +230,8 @@ it('A 切换 B 播放器失败时继续保留 A 字幕，只显示原加载错�
   }
   load('https://www.bilibili.com/video/BVfixtureB')
   await loaded()
-  expect(screen.getByRole('heading', { name: 'BVfixtureA' })).toBeVisible()
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  expect(screen.getByRole('region', { name: '播放小窗' })).toBeVisible()
   expect(screen.getByRole('button', { name: /00:10上次加载的 A 字幕/ })).toBeVisible()
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   expect(screen.getByRole('alert')).toHaveTextContent('B 播放器加载失败')

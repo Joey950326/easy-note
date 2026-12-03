@@ -58,6 +58,59 @@
   min-height: 0;
 }
 
+.workspace-mini-player {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 24;
+  width: min(384px, calc(100vw - 32px));
+  height: auto;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--en-radius-sm);
+  overflow: hidden;
+  background: #050505;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 45%);
+  will-change: translate;
+}
+
+.workspace-mini-drag {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  cursor: grab;
+  touch-action: none;
+}
+
+.workspace-mini-drag:active {
+  cursor: grabbing;
+}
+
+.easy-note-app .workspace-mini-player .controlled-player {
+  grid-template-rows: minmax(0, 1fr);
+  gap: 0;
+  padding: 0;
+}
+
+.workspace-mini-player .player-controls-primary {
+  display: none;
+}
+
+.workspace-mini-controls {
+  position: absolute;
+  z-index: 13;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  border-radius: var(--radius-sm);
+  background: rgb(0 0 0 / 78%);
+  opacity: 0;
+}
+
+.workspace-mini-player:hover .workspace-mini-controls,
+.workspace-mini-player:focus-within .workspace-mini-controls {
+  opacity: 1;
+}
+
 .player-controls-primary {
   opacity: 1;
   visibility: visible;
