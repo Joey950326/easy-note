@@ -27,9 +27,9 @@ export async function initI18n(options?: { readonly lng?: UiLocale }): Promise<t
   return i18n
 }
 
-export function changeUiLocale(locale: UiLocale): Promise<void> {
+export async function changeUiLocale(locale: UiLocale): Promise<void> {
   writeStoredUiLocale(locale)
-  return i18n.changeLanguage(locale)
+  await i18n.changeLanguage(locale)
 }
 
 export default i18n

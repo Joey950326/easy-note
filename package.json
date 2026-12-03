@@ -13,13 +13,19 @@
     "bundle:ai-config": "node scripts/bundle-ai-config.mjs",
     "bundle:ipc-channels": "node scripts/bundle-ipc-channels.mjs",
     "test": "vitest",
+    "lint": "eslint packages",
+    "typecheck": "tsc --noEmit -p tsconfig.precommit.json",
     "build": "prisma generate && npm run generate:factory-defaults && tsc --noEmit && vite build && npm run bundle:note-run && npm run bundle:ai-config && npm run bundle:ipc-channels",
     "build:electron": "npm run build && electron-builder --win --x64 --dir && npm run check:packaged-prisma",
     "package:win": "npm run build && electron-builder --win --x64 && npm run check:packaged-prisma",
     "check:packaged-prisma": "node scripts/check-packaged-prisma.cjs",
     "check:renderer-preload": "node scripts/check-renderer-preload.cjs",
     "check:session-webview": "node scripts/check-session-webview.cjs",
-    "check:native-media": "node scripts/check-native-media.cjs"
+    "check:native-media": "node scripts/check-native-media.cjs",
+    "prepare": "husky"
+  },
+  "lint-staged": {
+    "packages/**/*.{ts,tsx}": "eslint --quiet"
   },
   "dependencies": {
     "@earendil-works/chord": "^1.5.2",
@@ -53,6 +59,7 @@
     "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@testing-library/jest-dom": "latest",
     "@testing-library/react": "latest",
     "@types/md5": "^2.3.6",
@@ -65,9 +72,15 @@
     "electron": "latest",
     "electron-builder": "latest",
     "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "globals": "^17.15.0",
+    "husky": "^9.1.7",
     "jsdom": "latest",
+    "lint-staged": "^17.6.3",
     "prisma": "^6.16.2",
-    "typescript": "latest",
+    "typescript": "~5.9.0",
+    "typescript-eslint": "^8.74.0",
     "vite": "latest",
     "vitest": "latest",
     "wait-on": "latest"
