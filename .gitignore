@@ -30,8 +30,17 @@ npm-debug.log*
 .scratch/diag-*/
 .scratch/verify-easy-note/
 
-# 本地一次性探针（长期保留请移入 scripts 并配套测试）
+# 本地一次性探针与截图脚本（长期保留请移入 scripts 并配套测试）
 scripts/verify-youtube-transcript-zh.mjs
+scripts/probe-youtube-parse.mjs
+scripts/capture-readme-screenshots.mjs
+scripts/_tmp-*.mjs
+
+# 检查脚本当场写出的探针，以及播放测量的原始数据和运行脚本
+.scratch/preload-probe-main.cjs
+.scratch/playback-mini/measure.cjs
+.scratch/playback-mini/*.json
+.scratch/playback-mini/*.txt
 
 # 编辑器本地状态（团队共享路径时可单独提交 settings.json）
 .vscode/*
