@@ -1,0 +1,555 @@
+{
+  "inherited": [
+    "Local State",
+    "platform-sessions.json",
+    "youtube-proxy.json",
+    "Partitions/easy-note-platform-bilibili/Network/Cookies"
+  ],
+  "coldCache": true,
+  "videos": {
+    "YouTube": {
+      "watch": "https://www.youtube.com/watch?v=5B1FGk3CMyg",
+      "firstHome": {
+        "shellMs": 8632,
+        "visiblePageMs": 11899
+      },
+      "playback": {
+        "start": {
+          "audioBytes": 165460,
+          "dropped": 16,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 10.084869,
+          "total": 307
+        },
+        "stop": {
+          "audioBytes": 263802,
+          "dropped": 27,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 16.535994,
+          "total": 500
+        },
+        "cpu": [
+          0,
+          1.51,
+          1.37,
+          1.84,
+          1.22,
+          1.38,
+          1.53,
+          1.43
+        ],
+        "medianCpu": 1.4049999999999998,
+        "decoded": 193,
+        "dropped": 11
+      },
+      "source": {
+        "guestMuted": true,
+        "guestAudible": false,
+        "mainAudible": true,
+        "miniPlaying": true,
+        "nonBlackMiniPercent": 100,
+        "nonBlackFullPercent": 100
+      },
+      "roundTrips": {
+        "swaps": 60,
+        "p95": 54.10000014305115,
+        "max": 55.200000047683716,
+        "mediaMutations": 0,
+        "error": null,
+        "before": {
+          "rssKiB": 2053824,
+          "frames": 5
+        },
+        "immediate": {
+          "rssKiB": 2000628,
+          "frames": 5
+        },
+        "idle": {
+          "rssKiB": 2000968,
+          "frames": 5
+        },
+        "beforeDom": {
+          "documents": 2,
+          "jsEventListeners": 188,
+          "nodes": 355
+        },
+        "afterDom": {
+          "documents": 2,
+          "jsEventListeners": 188,
+          "nodes": 355
+        },
+        "stateBefore": {
+          "audioBytes": 280722,
+          "dropped": 32,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 17.530011,
+          "total": 529
+        },
+        "stateAfter": {
+          "audioBytes": 322199,
+          "dropped": 38,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 20.159924,
+          "total": 610
+        }
+      },
+      "drag": {
+        "frameCount": 63,
+        "p95": 18.099999999998545,
+        "offset": [
+          -210,
+          -140
+        ],
+        "mediaSizes": [
+          "384×216"
+        ]
+      },
+      "secondRoundTrips": {
+        "swaps": 60,
+        "p95": 53.39999985694885,
+        "max": 53.90000009536743,
+        "mediaMutations": 0,
+        "error": null,
+        "before": {
+          "rssKiB": 2001956,
+          "frames": 5
+        },
+        "immediate": {
+          "rssKiB": 1963236,
+          "frames": 5
+        },
+        "idle": {
+          "rssKiB": 1958220,
+          "frames": 5
+        },
+        "beforeDom": {
+          "documents": 2,
+          "jsEventListeners": 188,
+          "nodes": 355
+        },
+        "afterDom": {
+          "documents": 2,
+          "jsEventListeners": 188,
+          "nodes": 355
+        },
+        "stateBefore": {
+          "audioBytes": 394055,
+          "dropped": 45,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 24.810579,
+          "total": 748
+        },
+        "stateAfter": {
+          "audioBytes": 435684,
+          "dropped": 50,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 27.362418,
+          "total": 826
+        }
+      },
+      "homeWhilePlaying": {
+        "shellMs": 1963,
+        "visiblePageMs": 1997
+      },
+      "afterBrowse": {
+        "audioBytes": 521783,
+        "dropped": 60,
+        "paused": false,
+        "ready": 4,
+        "size": [
+          854,
+          480
+        ],
+        "time": 32.875608,
+        "total": 991
+      },
+      "miniPlayback": {
+        "start": {
+          "audioBytes": 521783,
+          "dropped": 60,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 32.876066,
+          "total": 991
+        },
+        "stop": {
+          "audioBytes": 625044,
+          "dropped": 70,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            854,
+            480
+          ],
+          "time": 39.335897,
+          "total": 1184
+        },
+        "cpu": [
+          8.41,
+          1.8,
+          1.65,
+          1.45,
+          0.96,
+          1.15,
+          1.14,
+          1.03
+        ],
+        "medianCpu": 1.2999999999999998,
+        "decoded": 193,
+        "dropped": 10
+      },
+      "homeWhilePaused": {
+        "shellMs": 5,
+        "visiblePageMs": 7
+      },
+      "afterPausedBrowse": {
+        "audioBytes": 625044,
+        "dropped": 70,
+        "paused": true,
+        "ready": 4,
+        "size": [
+          854,
+          480
+        ],
+        "time": 39.344342,
+        "total": 1185
+      }
+    },
+    "Bilibili": {
+      "watch": "https://www.bilibili.com/video/BV1cr476pETN",
+      "firstHome": {
+        "shellMs": 1228,
+        "visiblePageMs": 1469
+      },
+      "playback": {
+        "start": {
+          "time": 10.058638,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 306,
+          "dropped": 15,
+          "audioBytes": 130773
+        },
+        "stop": {
+          "time": 16.497849,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 499,
+          "dropped": 25,
+          "audioBytes": 211703
+        },
+        "cpu": [
+          3.33,
+          1.83,
+          2.22,
+          2.04,
+          1.58,
+          4.54,
+          1.77,
+          1.63
+        ],
+        "medianCpu": 1.935,
+        "decoded": 193,
+        "dropped": 10
+      },
+      "source": {
+        "guestMuted": true,
+        "guestAudible": true,
+        "mainAudible": true,
+        "miniPlaying": true,
+        "nonBlackMiniPercent": 98,
+        "nonBlackFullPercent": 97
+      },
+      "roundTrips": {
+        "swaps": 60,
+        "p95": 36,
+        "max": 37.09999990463257,
+        "mediaMutations": 0,
+        "error": null,
+        "before": {
+          "rssKiB": 2004108,
+          "frames": 5
+        },
+        "immediate": {
+          "rssKiB": 1976492,
+          "frames": 5
+        },
+        "idle": {
+          "rssKiB": 1981184,
+          "frames": 5
+        },
+        "beforeDom": {
+          "documents": 2,
+          "jsEventListeners": 438,
+          "nodes": 1942
+        },
+        "afterDom": {
+          "documents": 2,
+          "jsEventListeners": 438,
+          "nodes": 1942
+        },
+        "stateBefore": {
+          "time": 17.540739,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 532,
+          "dropped": 34,
+          "audioBytes": 224029
+        },
+        "stateAfter": {
+          "time": 19.666053,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 594,
+          "dropped": 36,
+          "audioBytes": 251569
+        }
+      },
+      "drag": {
+        "frameCount": 64,
+        "p95": 18.10000000000582,
+        "offset": [
+          -210,
+          -140
+        ],
+        "mediaSizes": [
+          "384×216"
+        ]
+      },
+      "secondRoundTrips": {
+        "swaps": 60,
+        "p95": 36.10000014305115,
+        "max": 36.200000047683716,
+        "mediaMutations": 0,
+        "error": null,
+        "before": {
+          "rssKiB": 1989248,
+          "frames": 5
+        },
+        "immediate": {
+          "rssKiB": 1999868,
+          "frames": 5
+        },
+        "idle": {
+          "rssKiB": 1984848,
+          "frames": 5
+        },
+        "beforeDom": {
+          "documents": 2,
+          "jsEventListeners": 438,
+          "nodes": 1942
+        },
+        "afterDom": {
+          "documents": 2,
+          "jsEventListeners": 438,
+          "nodes": 1942
+        },
+        "stateBefore": {
+          "time": 24.334267,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 734,
+          "dropped": 44,
+          "audioBytes": 310209
+        },
+        "stateAfter": {
+          "time": 26.460489,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 799,
+          "dropped": 48,
+          "audioBytes": 337639
+        }
+      },
+      "homeWhilePlaying": {
+        "shellMs": 751,
+        "visiblePageMs": 962
+      },
+      "afterBrowse": {
+        "time": 30.951217,
+        "paused": false,
+        "ready": 4,
+        "size": [
+          1280,
+          720
+        ],
+        "total": 932,
+        "dropped": 55,
+        "audioBytes": 393637
+      },
+      "miniPlayback": {
+        "start": {
+          "time": 30.951468,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 932,
+          "dropped": 55,
+          "audioBytes": 393637
+        },
+        "stop": {
+          "time": 37.41822,
+          "paused": false,
+          "ready": 4,
+          "size": [
+            1280,
+            720
+          ],
+          "total": 1126,
+          "dropped": 66,
+          "audioBytes": 479824
+        },
+        "cpu": [
+          11.05,
+          9.8,
+          4.1,
+          0.73,
+          0.68,
+          1.01,
+          1.3,
+          0.71
+        ],
+        "medianCpu": 1.155,
+        "decoded": 194,
+        "dropped": 11
+      },
+      "homeWhilePaused": {
+        "shellMs": 5,
+        "visiblePageMs": 6
+      },
+      "afterPausedBrowse": {
+        "time": 37.423802,
+        "paused": true,
+        "ready": 4,
+        "size": [
+          1280,
+          720
+        ],
+        "total": 1126,
+        "dropped": 66,
+        "audioBytes": 479824
+      },
+      "window": {
+        "positionRemembered": true,
+        "resized": {
+          "x": 607,
+          "y": 353,
+          "width": 384,
+          "height": 216,
+          "inside": true
+        },
+        "modal": {
+          "dialogExists": true,
+          "focusInDialog": true,
+          "miniReceivesPointer": false,
+          "mediaStillMounted": true
+        },
+        "playingTime": 37.48,
+        "minimized": {
+          "native": true,
+          "media": {
+            "time": 38.094949,
+            "paused": false,
+            "ready": 4,
+            "size": [
+              1280,
+              720
+            ],
+            "total": 1143,
+            "dropped": 66,
+            "audioBytes": 488910
+          }
+        },
+        "tray": {
+          "native": true,
+          "media": {
+            "time": 38.979847,
+            "paused": false,
+            "ready": 4,
+            "size": [
+              1280,
+              720
+            ],
+            "total": 1170,
+            "dropped": 69,
+            "audioBytes": 499636
+          }
+        }
+      }
+    }
+  },
+  "runtime": {
+    "electron": "45.2.3",
+    "chrome": "156.0.8078.80",
+    "display": {
+      "width": 1920,
+      "height": 1080
+    },
+    "scaleFactor": 2,
+    "viewport": [
+      1427,
+      865
+    ]
+  }
+}

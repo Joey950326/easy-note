@@ -146,7 +146,8 @@
   "workspace": {
     "region": "Video workspace",
     "videoRegion": "Video area",
-    "assistantRegion": "AI assistant",
+    "videoContentRegion": "Video content sidebar",
+    "resizeVideoContent": "Resize video content sidebar",
     "videoContentTabs": "Video content",
     "currentVideo": "Current video",
     "startBrowse": "Start browsing",

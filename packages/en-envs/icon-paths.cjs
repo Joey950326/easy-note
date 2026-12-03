@@ -13,8 +13,9 @@ function resolveApplicationIconPath(repoRoot) {
   return resolveIconPath(repoRoot, 'png')
 }
 
-function resolveTrayIconPath(repoRoot) {
-  return resolveIconPath(repoRoot, 'tray16')
+function resolveTrayIconPath(repoRoot, darkTaskbar = true, platform = process.platform) {
+  if (platform !== 'win32') return resolveIconPath(repoRoot, 'tray16')
+  return resolveIconPath(repoRoot, darkTaskbar ? 'trayIco' : 'trayDarkIco')
 }
 
 module.exports = {

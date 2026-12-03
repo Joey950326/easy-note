@@ -77,7 +77,7 @@ it('保存英文偏好仅影响下次加载，重新挂载恢复，不重载当�
   fireEvent.click(screen.getByRole('button', { name: '保存字幕偏好' }))
   expect(await screen.findByRole('status')).toHaveTextContent('已保存')
   expect(screen.getByText(/下次加载视频生效/)).toBeVisible()
-  fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
+  fireEvent.click(screen.getByRole('button', { name: '视频播放' }))
   expect(screen.getByText('字幕语言：中文')).toBeVisible()
   expect(services.ai.analyze).not.toHaveBeenCalled()
   await load()

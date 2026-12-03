@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from 'react'
 import type { AnalysisResult, ApplicationServices, NoteConversationMessage, PlatformSession, PlayerBoundary, PlayerPlaybackState, SubtitleOption, SubtitlePreference, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '@en-app/ports'
 import { formatVideoNoteMarkdown, noteExportFilename } from '@en-app/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '@en-ui/persistence'
@@ -21,6 +21,7 @@ import {
 } from './workspace-web-browse'
 import { platformBrowserFor } from './platform-browser-for'
 import { usePlaybackMiniDrag } from './playback-mini-drag'
+import { VideoContentResizeHandle } from './video-content-resize-handle'
 import './globals.css'
 import './player-chrome.css'
 import './workspace-shell.css'
@@ -253,12 +254,13 @@ function analysisFailureMessage(cause: unknown, t: TFunction): string {
   return resolveRendererErrorMessage(cause, t)
 }
 
-function WorkspacePage({ services, initialVideo, onVideoLoaded, mainView, setMainView, browseRequest, onConsumeBrowseRequest, onRegisterInvalidate }: {
+function WorkspacePage({ services, initialVideo, onVideoLoaded, mainView, setMainView, onResizeVideoContent, browseRequest, onConsumeBrowseRequest, onRegisterInvalidate }: {
   readonly services: ApplicationServices
   readonly initialVideo: VideoReference | null
   readonly onVideoLoaded: (video: VideoReference) => void
   readonly mainView: WorkspaceMainView
   readonly setMainView: (view: WorkspaceMainView) => void
+  readonly onResizeVideoContent: (width: number) => void
   readonly browseRequest: WorkspaceBrowseRequest | null
   readonly onConsumeBrowseRequest: () => void
   readonly onRegisterInvalidate: (invalidate: () => void) => void
@@ -1717,7 +1719,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, mainView, setMai
   const miniDrag = usePlaybackMiniDrag(miniPlayback && !!video)
 
   return (
-    <section className={cn('workspace-shell h-full min-h-0', sidePanelOpen && 'workspace-shell--side-open')} aria-label={t('workspace.region')}>
+    <section className={cn('workspace-shell h-full min-h-0', miniPlayback ? 'workspace-shell--workbench' : sidePanelOpen && 'workspace-shell--side-open')} aria-label={t('workspace.region')}>
       <div className="workspace-main" role="region" aria-label={t('workspace.videoRegion')}>
         <header className="workspace-toolbar">
           <div className="workspace-tool-group" role="group" aria-label={t('workspace.browse.addressLabel')}>
@@ -2104,7 +2106,9 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, mainView, setMai
           </div>
       </div>
 
-        <section className="workspace-side" aria-label={t('workspace.assistantRegion')}>
+        {/* Keep the content mounted so route changes preserve the active tab and its scroll position. */}
+        <section className="workspace-side" aria-label={t('workspace.videoContentRegion')} hidden={miniPlayback}>
+          {!miniPlayback && <VideoContentResizeHandle label={t('workspace.resizeVideoContent')} onResize={onResizeVideoContent} />}
           <div className="workspace-side-tabs" role="tablist" aria-label={t('workspace.videoContentTabs')}>
             {analysisTabs.map((tab, index) => <button key={tab.id} id={`tab-${tab.id}`} type="button" role="tab" aria-controls={`panel-${tab.id}`} aria-selected={analysisTab === tab.id} tabIndex={analysisTab === tab.id ? 0 : -1} className="workspace-side-tab" onClick={() => activateTab(tab.id)} onKeyDown={(event) => {
               const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null
@@ -2120,14 +2124,16 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, mainView, setMai
             {analysisTab !== 'subtitle' && analysisPhase === 'analyzing' && <div className="absolute inset-0 z-[1] grid place-items-center bg-[rgb(0_0_0/88%)] text-xs text-muted-foreground" role="status">{t('workspace.analysis.analyzing')}</div>}
           </div>
         </section>
-      <button
-        type="button"
-        className="workspace-side-toggle"
-        aria-expanded={sidePanelOpen}
-        onClick={() => setSidePanelOpen((open) => !open)}
-      >
-        {t('workspace.videoContentTabs')}
-      </button>
+      {!miniPlayback && (
+        <button
+          type="button"
+          className="workspace-side-toggle"
+          aria-expanded={sidePanelOpen}
+          onClick={() => setSidePanelOpen((open) => !open)}
+        >
+          {t('workspace.videoContentTabs')}
+        </button>
+      )}
     </section>
   )
 }
@@ -2547,6 +2553,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
   const [browseRequest, setBrowseRequest] = useState<WorkspaceBrowseRequest | null>(null)
   const invalidateWorkspaceRef = useRef<() => void>(() => {})
   const [workspaceVideo, setWorkspaceVideo] = useState<VideoReference | null>(null)
+  const [videoContentWidth, setVideoContentWidth] = useState<number | null>(null)
   const [{ view: mainView, workbench }, setNavigation] = useState<{ view: WorkspaceMainView; workbench: WorkbenchView }>({ view: 'cards', workbench: 'cards' })
   const setMainView = useCallback((view: WorkspaceMainView) => {
     setNavigation((current) => view === current.view ? current : { view, workbench: view === 'player' ? current.workbench : view })
@@ -2614,13 +2621,14 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
           onOpenAccount={() => openSettings('account')}
           username={session.username}
         />
-        <div className="app-workspace-host relative bg-background">
+        <div className="app-workspace-host relative bg-background" style={videoContentWidth === null ? undefined : { '--en-side-width': `${videoContentWidth}px` } as CSSProperties}>
           <WorkspacePage
             services={resolvedServices}
             initialVideo={workspaceVideo}
             onVideoLoaded={setWorkspaceVideo}
             mainView={mainView}
             setMainView={setMainView}
+            onResizeVideoContent={setVideoContentWidth}
             browseRequest={browseRequest}
             onConsumeBrowseRequest={() => setBrowseRequest(null)}
             onRegisterInvalidate={(invalidate) => { invalidateWorkspaceRef.current = invalidate }}

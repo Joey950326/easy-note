@@ -1,0 +1,27 @@
+ FAIL  tests/application/author-persistence.test.ts > 视频作者持久化用户旅程 > 作者保存后重启工作区仍可展示
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > open 为渲染层工作区网页保留，主进程不打开独立窗口
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > selectVideo 引导在工作区主区域加载视频
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > 平台响应中的明确认证失效信号标记会话过期并保留本地工作区数据
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > 普通平台资源 403 不标记会话过期
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > 不支持的平台资源在 session fetch 前返回公开安全分类
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > 认可页面的 401 不标记平台会话过期
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > Bilibili 有效登录会话完成绑定并返回不透明会话标识
+ FAIL  tests/application/platform-browser-main.test.ts > 主进程平台绑定边界 > YouTube 有效登录会话完成绑定并返回不透明会话标识
+ FAIL  tests/application/release-acceptance.test.ts > Windows 发布边界 > 媒体 IPC 只返回 opaque 地址并复用平台会话，不把签名地址暴露给 renderer
+ FAIL  tests/application/release-acceptance.test.ts > Windows 发布边界 > 媒体 IPC 错误保留公开 kind，且不把凭证写入错误契约
+ FAIL  tests/application/release-acceptance.test.ts > Windows 发布边界 > 渲染层可见的 preload bridge 不暴露 API Key
+ FAIL  tests/electron/ai-config.test.ts > AI 配置主进程 > get 结果不含 apiKey 字段
+ FAIL  tests/electron/complete-note-window.test.ts > 完整笔记主进程桥接 > open 加载 complete-note.html 且分区为 easy-note-complete-note
+ FAIL  tests/electron/complete-note-window.test.ts > 完整笔记主进程桥接 > 再次打开仍是同一个窗口，关闭监听只登记一次
+ FAIL  tests/electron/media-ipc-error.test.ts > 媒体桥 IPC 错误 > 保留 Bilibili 媒体错误类型和可读消息，而不是变成 [object Object]
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > 清数据失败后 C 媒体 pending，迟到 B 返回 不得解锁 C
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > 清数据失败后 C 媒体 pending，迟到 B 失败 不得解锁 C
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > 元数据 pending 后清除成功，不保留 A 或保存迟到 B，不解锁新 mount 的 C
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > 元数据 pending 后退出登录，不保留 A 或保存迟到 B，不解锁新 mount 的 C
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > pending play 切换视频取消旧动作，不污染新视频，切换后播放有效
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > 新媒体 open pending 时禁用旧媒体播放、暂停和跳转控件
+ FAIL  tests/application/media-subtitles-integration.test.tsx > Bilibili 字幕与纯媒体播放器集成边界 > 旧看点 seek pending 时切换视频，迟到 seek 不得播放新视频
+ FAIL  tests/application/ui-load-rejection-preservation.test.tsx > metadata pending tab intent: B keeps the note tab and analyzes once without a second click
+ FAIL  tests/application/ui-load-rejection-preservation.test.tsx > pending replacement tab intent: B analyzes once when its transcript arrives without a second click
+ FAIL  tests/application/ui-load-rejection-preservation.test.tsx > accepted C before old B settles discards B intent and only commits C
+ FAIL  tests/application/user-journey.test.tsx > 按需分析失败与媒体隔离 > 换视频后旧分析响应不污染新视频或持久化，默认回字幕

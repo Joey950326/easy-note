@@ -1,4 +1,28 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" role="img" aria-label="Easy Note tray">
-  <rect x="236" y="196" width="552" height="632" rx="56" fill="none" stroke="#F0F0FA" stroke-width="64"/>
-  <path d="M456 392v240l208-120-208-120Z" fill="#F0F0FA"/>
+  <!--
+    Tray mark: solid spectral-white plate + play cutout.
+    Optimized for 16–32px system trays — filled mass, no thin strokes.
+    Transparent background; use tray-*-dark.png on light taskbars.
+  -->
+  <path
+    fill="#F0F0FA"
+    fill-rule="evenodd"
+    d="
+      M 128 96
+      H 896
+      Q 928 96 928 128
+      V 896
+      Q 928 928 896 928
+      H 128
+      Q 96 928 96 896
+      V 128
+      Q 96 96 128 96
+      Z
+      M 320 280
+      V 744
+      L 760 512
+      L 320 280
+      Z
+    "
+  />
 </svg>

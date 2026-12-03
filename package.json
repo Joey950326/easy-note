@@ -93,6 +93,11 @@
     ],
     "extraResources": [
       {
+        "from": "build/logo",
+        "to": "build/logo",
+        "filter": ["tray.ico", "tray-dark.ico", "png/tray-16.png"]
+      },
+      {
         "from": "node_modules/.prisma/client/query_engine-windows.dll.node",
         "to": "prisma-engine/query_engine-windows.dll.node"
       },

@@ -146,7 +146,8 @@
   "workspace": {
     "region": "视频工作区",
     "videoRegion": "视频区域",
-    "assistantRegion": "AI 助手区域",
+    "videoContentRegion": "视频内容栏",
+    "resizeVideoContent": "调整视频内容栏宽度",
     "videoContentTabs": "视频内容",
     "currentVideo": "当前视频",
     "startBrowse": "开始浏览",

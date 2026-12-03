@@ -1,6 +1,6 @@
-const { Menu, Tray, nativeImage } = require('electron')
+const { Menu, Tray, nativeImage, nativeTheme } = require('electron')
 
-function createSystemTray({ app, trayIconPath, getMainWindow }) {
+function createSystemTray({ app, getTrayIconPath, getMainWindow }) {
   let tray = null
   let quitting = false
   const attachedWindows = new WeakSet()
@@ -29,17 +29,27 @@ function createSystemTray({ app, trayIconPath, getMainWindow }) {
     attachedWindows.add(window)
   }
 
+  function loadIcon(iconPath) {
+    const image = nativeImage.createFromPath(iconPath)
+    if (image.isEmpty()) throw new Error(`Tray icon missing or invalid: ${iconPath}`)
+    return image
+  }
+
+  function currentIconPath() {
+    return getTrayIconPath(nativeTheme.shouldUseDarkColorsForSystemIntegratedUI !== false)
+  }
+
   function init() {
     if (tray) return
-    let image = nativeImage.createFromPath(trayIconPath)
-    if (image.isEmpty()) throw new Error(`Tray icon missing or invalid: ${trayIconPath}`)
-    if (process.platform === 'win32') {
-      const size = image.getSize()
-      if (size.width !== 16 || size.height !== 16) {
-        image = image.resize({ width: 16, height: 16 })
-      }
+    let iconPath = currentIconPath()
+    tray = new Tray(loadIcon(iconPath))
+    const updateIcon = () => {
+      const nextPath = currentIconPath()
+      if (nextPath === iconPath) return
+      tray.setImage(loadIcon(nextPath))
+      iconPath = nextPath
     }
-    tray = new Tray(image)
+    if (process.platform === 'win32') nativeTheme.on('updated', updateIcon)
     tray.setToolTip('Easy Note')
     const menu = Menu.buildFromTemplate([
       { label: '显示 Easy Note', click: () => showMainWindow() },
@@ -61,6 +71,7 @@ function createSystemTray({ app, trayIconPath, getMainWindow }) {
 
     app.on('before-quit', () => {
       quitting = true
+      if (process.platform === 'win32') nativeTheme.removeListener('updated', updateIcon)
     })
   }
 

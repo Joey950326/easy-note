@@ -29,7 +29,13 @@ const videoC = { ...videoB, url: 'https://fixture.test/c', platformVideoId: 'BVf
 const transcriptA = { language: '中文', text: 'A-transcript', cues: [{ startTime: 10, endTime: 12, text: 'A-transcript' }] }
 const resultA = { highlights: [{ startTime: 42, title: 'A-highlight', description: 'fixture' }], note: { overview: 'A-note', keyPoints: [], actionItems: [], summary: 'A-summary' } }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>((r) => { resolve = r }); return { resolve, promise } }
-function tab(name: string) { fireEvent.click(screen.getByRole('tab', { name })) }
+function openPlaybackPage() {
+  fireEvent.click(screen.getByRole('button', { name: '视频播放' }))
+}
+function tab(name: string) {
+  if (!screen.queryByRole('tablist', { name: '视频内容' })) openPlaybackPage()
+  fireEvent.click(screen.getByRole('tab', { name }))
+}
 function load(url: string) {
   loadWorkspaceVideo(url)
 }
@@ -113,7 +119,6 @@ async function rejectB(message: string) {
   load(videoB.url)
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(message))
   await waitForVideoLoadIdle()
-  tab('视频笔记')
 }
 
 it('网页加载新视频等待或元数据失败时留在当前网页，保留原视频和笔记', async () => {
@@ -149,7 +154,7 @@ it.each(['fixture B media network rejection', '平台会话已过期，请重新
   await rejectB(message)
   expect(screen.getByLabelText('网页浏览')).toBeVisible()
   expect(screen.getByRole('region', { name: '播放小窗' })).toContainElement(f.element)
-  fireEvent.click(screen.getByRole('button', { name: '返回播放页' }))
+  tab('视频笔记')
   // Genuine contract assertions, not artificial failing sentinels. Metadata alone is insufficient.
   expect.soft(screen.queryByRole('heading', { name: videoA.title })).toBeVisible()
   expect.soft(screen.queryByRole('heading', { name: videoB.title })).not.toBeInTheDocument()
@@ -189,6 +194,7 @@ it('generation guards discard late A analysis and conversation after B player.lo
   expect(screen.queryByText('late-A-answer-MUST-NOT-WRITE')).not.toBeInTheDocument()
   expect(f.saves).toHaveLength(saveCountBeforeLateResults)
   expect(f.persisted()).toMatchObject({ analysisResult: resultA, conversation: [{ role: 'user', content: 'A-question' }, { role: 'assistant', content: 'A-answer' }] })
+  openPlaybackPage()
   expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false')
 })
 
@@ -330,7 +336,7 @@ it('superseding selection waits for stale media load and never closes the new se
   f.services.platform.openVideo = async () => videoC
   f.bridge.open.mockImplementationOnce(async (video) => { f.calls.push(`bridge.open:${video.title}`); return f.opened(video) })
   supersedeWith(videoC)
-  await screen.findByRole('tab', { name: '字幕' })
+  expect(screen.getByLabelText('网页浏览')).toBeVisible()
   expect(f.bridge.open).toHaveBeenCalledTimes(2)
   await act(async () => { pending.resolve(f.opened(videoB)) })
   await screen.findByRole('heading', { name: videoC.title })
@@ -582,10 +588,8 @@ it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 's
     f.services.platform.openVideo = async (url) => url === videoC.url ? videoC : videoB
     f.services.platformBrowser!.selectVideo = async () => videoC
     supersedeWith(videoC)
-    await screen.findByRole('tab', { name: '字幕' })
-    // This cancellation matrix covers the settled selection; the separate
-    // accepted-C regression above holds the earlier pre-effect boundary.
-    await waitFor(() => expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true'))
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(screen.queryByRole('tablist', { name: '视频内容' })).not.toBeInTheDocument()
   }
   await act(async () => {
     if (cancel === 'media-failure') rejectMedia(new Error('fixture B rejected'))
@@ -594,6 +598,7 @@ it.each(['media-failure', 'subtitle-failure', 'supersede', 'logout', 'clear', 's
   if (cancel === 'supersede') {
     // Enabled alone can be the acceptance render, before C's load effect starts.
     await screen.findByRole('heading', { name: videoC.title })
+    expect(screen.getByRole('tab', { name: '字幕' })).toHaveAttribute('aria-selected', 'true')
     await waitFor(() => expect(f.persisted()?.video).toEqual(videoC))
     expect(f.saves.filter((save) => (save as { video: string }).video === videoB.title)).toHaveLength(0)
   }
@@ -635,6 +640,7 @@ it.each(['metadata-failure', 'media-failure', 'subtitle-failure', 'supersede', '
     expect(screen.getByText('A-summary')).toBeVisible()
   }
   if (cancel === 'subtitle-tab') tab('字幕')
+  if (cancel === 'metadata-failure') fireEvent.click(screen.getByRole('button', { name: '笔记工作区' }))
   if (cancel === 'logout' || cancel === 'clear') {
     if (cancel === 'clear') {
       vi.spyOn(window, 'confirm').mockReturnValue(true)
@@ -666,6 +672,7 @@ it.each(['metadata-failure', 'media-failure', 'subtitle-failure', 'supersede', '
     expect(screen.getByRole('alert')).toHaveTextContent('fixture metadata rejected')
     expect(screen.getByLabelText('网页浏览')).toBeVisible()
     expect(screen.getByRole('region', { name: '播放小窗' })).toContainElement(f.element)
+    openPlaybackPage()
     expect(screen.getByText('A-summary')).toBeVisible()
     expect(f.persisted()).toMatchObject({ video: videoA, transcript: transcriptA, analysisResult: resultA })
     expect(f.saves).toHaveLength(3)

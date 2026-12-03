@@ -13,13 +13,15 @@
 | `logo.svg` | **主应用图标源**（黑底圆角，electron-builder / 桌面图标） |
 | `logo-mark.svg` | 透明底符号，可嵌 UI / 关于页 |
 | `logo-light.svg` | 浅色背景 / 文档封面 |
-| `logo-tray.svg` | 托盘单色线稿（无蓝，小尺寸清晰） |
+| `logo-tray.svg` | 托盘矢量源（实心色块、播放镂空） |
 | `logo-wordmark.svg` | 可选横排字标 |
 | `icon.png` | 1024×1024 主位图 |
 | `icon-512.png` | 512×512 |
 | `icon.ico` | Windows 多尺寸 ICO（16–256） |
 | `png/icon-{16…1024}.png` | 各边长位图 |
-| `png/tray-16.png` / `tray-32.png` | 托盘 |
+| `tray.ico` | 深色任务栏：Open Design 原始白色 ICO（16/20/24/32/48/64 px） |
+| `tray-dark.ico` | 浅色任务栏：由原始黑色 PNG 无缩放封装（16/20/24/32 px） |
+| `png/tray-*.png` | Open Design 单尺寸托盘位图（`-dark` 表示黑色图标） |
 | `png/icon-light-512.png` | 浅色 512 |
 
 ## 接入 easy-note（Electron）
@@ -52,7 +54,7 @@ BrowserWindow：
 icon: path.join(__dirname, '../build/icon.png') // 或 icon.ico on Windows
 ```
 
-Tray：优先 `png/tray-32.png`（Windows）或 `logo-tray.svg` 导出。
+Windows Tray 按系统任务栏主题使用白色或黑色 ICO，保留各像素档，不在 Electron 中统一缩到 16 px。打包时通过 `extraResources` 将 ICO 放在 ASAR 外，供 Windows 原生加载。其他平台保留 16 px PNG。
 
 macOS：本包未生成 `.icns`。可用 `iconutil` 或 electron-icon-builder，以 `png/icon-1024.png` 为源制作。
 

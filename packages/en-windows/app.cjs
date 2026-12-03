@@ -36,6 +36,7 @@ const { createSystemTray } = require('./system-tray.cjs')
 const { createCompleteNoteWindowHost } = require('./complete-note-window.cjs')
 const { createPlatformBrowserWindowsController } = require('./platform-browser-windows.cjs')
 const { createApplicationWindowController } = require('./application-window.cjs')
+const { disableDefaultContentContextMenus } = require('./content-context-menu.cjs')
 const { registerIpcHandlers } = require('./ipc/register-ipc.cjs')
 
 const electronDir = path.join(__dirname, '../../electron')
@@ -250,6 +251,8 @@ function resolveMainLoadTarget() {
   return { kind: 'file', filePath: path.join(repoRoot, 'dist/index.html') }
 }
 
+disableDefaultContentContextMenus(app)
+
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null)
   loadExternalEnvironment({ app, cwd: process.cwd(), dirname: electronDir, execPath: process.execPath })
@@ -267,7 +270,7 @@ app.whenReady().then(async () => {
   try {
     systemTray = createSystemTray({
       app,
-      trayIconPath: resolveTrayIconPath(repoRoot),
+      getTrayIconPath: (darkTaskbar) => resolveTrayIconPath(app.isPackaged ? process.resourcesPath : repoRoot, darkTaskbar),
       getMainWindow: () => applicationWindow.getMainApplicationWindow(),
     })
     systemTray.init()

@@ -3,6 +3,8 @@
   "png": "build/icon.png",
   "ico": "build/icon.ico",
   "publicSvg": "public/icon.svg",
+  "trayIco": "build/logo/tray.ico",
+  "trayDarkIco": "build/logo/tray-dark.ico",
   "tray16": "build/logo/png/tray-16.png",
   "tray32": "build/logo/png/tray-32.png",
   "logoMark": "build/logo/logo-mark.svg"
