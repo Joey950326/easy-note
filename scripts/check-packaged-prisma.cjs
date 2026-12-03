@@ -5,7 +5,7 @@ const os = require('node:os')
 const path = require('node:path')
 
 // Run outside the repository so development dependencies cannot hide missing packaged modules.
-const resources = path.resolve(process.argv[2] || 'dist/win-unpacked/resources')
+const resources = path.resolve(process.argv[2] || 'release/win-unpacked/resources')
 const isolated = fs.mkdtempSync(path.join(os.tmpdir(), 'easy-note-packaged-prisma-'))
 try {
   fs.cpSync(path.join(resources, 'node_modules'), path.join(isolated, 'node_modules'), { recursive: true })
