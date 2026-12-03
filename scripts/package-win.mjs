@@ -9,8 +9,30 @@ const versionPart = '(0|[1-9][0-9]{0,4})'
 const releaseBranchPattern = new RegExp(`^release/v${versionPart}\\.${versionPart}(?:\\.${versionPart})?$`)
 const versionPattern = new RegExp(`^${versionPart}\\.${versionPart}\\.${versionPart}$`)
 
-function isWindowsVersion(version) {
+export function isWindowsVersion(version) {
   return versionPattern.test(version) && version.split('.').every(part => Number(part) <= 65535)
+}
+
+/** @param {string} tag refs/tags/v1.2.3 或 v1.2.3 */
+export function parseVersionFromTag(tag) {
+  const trimmed = tag.replace(/^refs\/tags\//, '').trim()
+  const match = /^v?(\d+\.\d+\.\d+)$/.exec(trimmed)
+  const version = match?.[1] ?? ''
+  return version && isWindowsVersion(version) ? version : ''
+}
+
+/** CI / 非交互：仅从环境变量或 tag 解析，不读分支名。 */
+export function resolvePackageVersion({ env = process.env } = {}) {
+  const fromEnv = env.EASY_NOTE_PACKAGE_VERSION?.trim() ?? ''
+  if (fromEnv && isWindowsVersion(fromEnv)) return fromEnv
+
+  const ref = env.GITHUB_REF?.trim() ?? ''
+  if (ref.startsWith('refs/tags/')) {
+    const fromTag = parseVersionFromTag(ref)
+    if (fromTag) return fromTag
+  }
+
+  return ''
 }
 
 function defaultVersionFor(branch) {
@@ -60,9 +82,17 @@ export async function packageWindows({
   output = process.stdout,
   readBranch = currentBranch,
   run = runCommand,
+  env = process.env,
 } = {}) {
-  if (!input.isTTY || !output.isTTY) throw new Error('请在交互式终端运行 npm run package:win 并确认版本。')
-  const version = await confirmVersion(input, output, defaultVersionFor(readBranch()))
+  let version = resolvePackageVersion({ env })
+  if (!version) {
+    if (!input.isTTY || !output.isTTY) {
+      throw new Error(
+        '请在交互式终端运行 npm run package:win 并确认版本；CI 请设置 GITHUB_REF（tag）或 EASY_NOTE_PACKAGE_VERSION。',
+      )
+    }
+    version = await confirmVersion(input, output, defaultVersionFor(readBranch()))
+  }
   output.write(`开始打包 Easy Note ${version}（Windows x64）。\n`)
   run('npm', ['run', 'build'])
   // electron-builder merges extraMetadata before deriving the app and NSIS versions.

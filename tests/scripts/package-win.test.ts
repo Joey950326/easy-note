@@ -1,9 +1,18 @@
 // @vitest-environment node
 import { PassThrough, Writable } from 'node:stream'
 import { describe, expect, it, vi } from 'vitest'
-import { packageWindows } from '../../scripts/package-win.mjs'
+import {
+  packageWindows,
+  parseVersionFromTag,
+  resolvePackageVersion,
+} from '../../scripts/package-win.mjs'
 
-function start(branch: string, lines = '', interactive = true) {
+function start(
+  branch: string,
+  lines = '',
+  interactive = true,
+  env: NodeJS.ProcessEnv = {},
+) {
   const input = Object.assign(new PassThrough(), { isTTY: interactive })
   let outputText = ''
   const output = Object.assign(new Writable({
@@ -11,7 +20,7 @@ function start(branch: string, lines = '', interactive = true) {
   }), { isTTY: interactive })
   const readBranch = vi.fn(() => branch)
   const run = vi.fn<(program: string, args: string[]) => void>()
-  const pending = packageWindows({ input, output, readBranch, run })
+  const pending = packageWindows({ input, output, readBranch, run, env })
   input.end(lines)
   return { pending, output: () => outputText, readBranch, run }
 }
@@ -51,11 +60,30 @@ describe('Windows 打包版本确认', () => {
     expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=1.2.3'])
   })
 
-  it('非交互运行明确失败且不会开始构建，即使分支有默认值', async () => {
+  it('非交互且未提供版本时失败，即使有 release 分支默认值', async () => {
     const task = start('release/v1.1', '1.2.3\n', false)
-    await expect(task.pending).rejects.toThrow('交互式终端')
-    expect(task.readBranch).not.toHaveBeenCalled()
+    await expect(task.pending).rejects.toThrow('CI 请设置')
     expect(task.run).not.toHaveBeenCalled()
+  })
+
+  it('非交互时可用 GITHUB_REF tag 推导版本并打包', async () => {
+    const task = start('main', '', false, { GITHUB_REF: 'refs/tags/v1.1.0' })
+    await task.pending
+    expect(task.run).toHaveBeenNthCalledWith(
+      2,
+      'electron-builder',
+      ['--win', '--x64', '--config.extraMetadata.version=1.1.0'],
+    )
+  })
+
+  it('非交互时可用 EASY_NOTE_PACKAGE_VERSION 覆盖', async () => {
+    const task = start('release/v1.1', '', false, { EASY_NOTE_PACKAGE_VERSION: '2.0.1' })
+    await task.pending
+    expect(task.run).toHaveBeenNthCalledWith(
+      2,
+      'electron-builder',
+      ['--win', '--x64', '--config.extraMetadata.version=2.0.1'],
+    )
   })
 
   it('在确认前收到 EOF 时取消，不接受默认值', async () => {
@@ -69,5 +97,25 @@ describe('Windows 打包版本确认', () => {
     task.run.mockImplementationOnce(() => { throw new Error('build failed') })
     await expect(task.pending).rejects.toThrow('build failed')
     expect(task.run).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('resolvePackageVersion', () => {
+  it('从 tag 解析语义化版本', () => {
+    expect(parseVersionFromTag('v1.1.0')).toBe('1.1.0')
+    expect(parseVersionFromTag('refs/tags/v2.3.4')).toBe('2.3.4')
+    expect(parseVersionFromTag('refs/tags/v1.01.0')).toBe('')
+  })
+
+  it('优先级为 EASY_NOTE_PACKAGE_VERSION，其次 GITHUB_REF', () => {
+    expect(
+      resolvePackageVersion({
+        env: {
+          EASY_NOTE_PACKAGE_VERSION: '9.9.9',
+          GITHUB_REF: 'refs/tags/v1.0.0',
+        },
+      }),
+    ).toBe('9.9.9')
+    expect(resolvePackageVersion({ env: { GITHUB_REF: 'refs/tags/v1.1.0' } })).toBe('1.1.0')
   })
 })
