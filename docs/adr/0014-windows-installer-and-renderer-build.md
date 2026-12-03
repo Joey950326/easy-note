@@ -20,6 +20,12 @@ status: accepted
 
 确认覆盖只替换程序文件，保留笔记、登录状态、AI 配置和代理设置。首版不提供自选安装目录、ARM64 或自动更新，不改变正式版本号；安装包先用于内测，公开分发前单独处理签名。
 
+## 打包版本
+
+在交互式终端运行 `npm run package:win`，构建前必须确认本次版本。分支 `release/v1.1` 默认 `1.1.0`，`release/v1.1.2` 默认 `1.1.2`，可回车接受或手动覆盖。其他分支、无合法版本的 release 分支或 detached HEAD 不设默认值。版本必须是三段数字，每段 0–65535 且无前导零；非交互运行或未确认即关闭输入时不开始打包。
+
+确认版本统一用于打包后的应用版本、EXE 命名及安装器的覆盖／降级判断，不回写仓库的 `package.json` 或锁文件。`npm run build:electron` 仍用于按仓库版本生成解包构建。
+
 ## Vite 生产构建
 
 保留 `index.html`（主窗口）和 `complete-note.html`（完整笔记）双入口。沿用 Vite 内置的 JS／CSS 压缩和 tree shaking，不重复引入压缩器，不全局删除错误日志，不随安装包分发生产 source map。首个按功能拆分点是「设置」：打开时才加载，不拆播放器启动链路，也不改 Electron 主进程、preload 或 Prisma 的构建方式。保留现有 Prisma 打包资源校验。

@@ -17,7 +17,7 @@
     "typecheck": "tsc --noEmit -p tsconfig.precommit.json",
     "build": "prisma generate && npm run generate:factory-defaults && npm run typecheck && vite build && npm run bundle:note-run && npm run bundle:ai-config && npm run bundle:ipc-channels",
     "build:electron": "npm run build && electron-builder --win --x64 --dir && npm run check:packaged-prisma",
-    "package:win": "npm run build && electron-builder --win --x64 && npm run check:packaged-prisma",
+    "package:win": "node scripts/package-win.mjs",
     "check:packaged-prisma": "node scripts/check-packaged-prisma.cjs",
     "check:renderer-preload": "node scripts/check-renderer-preload.cjs",
     "check:session-webview": "node scripts/check-session-webview.cjs",
