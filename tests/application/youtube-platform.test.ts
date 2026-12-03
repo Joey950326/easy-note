@@ -255,6 +255,18 @@ describe('YouTube 公共视频平台边界', () => {
     expect(calls).toEqual(['YouTube'])
   })
 
+  it.each([['null', null], ['http://127.0.0.1:5173', 'http://127.0.0.1:5173']])('YouTube iframe only sends a usable origin (%s)', async (origin, expected) => {
+    vi.stubGlobal('location', { origin })
+    try {
+      const player = new YouTubePublicPlayer({ iframe: { src: '' } })
+      await player.load({ url: '', title: '', platform: 'YouTube', platformVideoId: 'FVzHpiMbRFA' })
+      expect(new URL(player.element.src).searchParams.get('origin')).toBe(expected)
+      await player.close()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('受控播放器读取 YouTube iframe 的实际播放时间事件并通知界面', async () => {
     const listeners = new Set<(event: MessageEvent) => void>()
     const eventTarget = {

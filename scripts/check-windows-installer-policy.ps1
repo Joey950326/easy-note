@@ -67,6 +67,8 @@ function Invoke-Policy([string]$Mode) {
   Remove-Item $marker -ErrorAction SilentlyContinue
   $script:process = if ($Mode -eq 'silent') {
     Start-Process $exe -ArgumentList '/S' -PassThru
+  } elseif ($Mode -eq 'allusers') {
+    Start-Process $exe -ArgumentList '/S /allusers' -PassThru
   } else {
     Start-Process $exe -PassThru
   }
@@ -141,8 +143,9 @@ SectionEnd
   Set-ItemProperty $reg DisplayVersion '0..1.0'
   Invoke-Policy 'block'
   Remove-Item $reg -Force
+  Invoke-Policy 'allusers'
   Invoke-Policy 'fresh'
-  Write-Host 'PASS: confirm upgrade, reject silent overwrite, confirm same version, reject downgrade or malformed version, and allow first install'
+  Write-Host 'PASS: confirm upgrade, reject silent overwrite, confirm same version, reject downgrade, malformed version or machine mode, and allow first install'
 } finally {
   foreach ($p in @($process, $oldProcess)) {
     if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue }

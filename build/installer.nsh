@@ -1,5 +1,82 @@
+!include "FileFunc.nsh"
 !include "LogicLib.nsh"
 !include "WordFunc.nsh"
+
+!macro customInstallMode
+  StrCpy $isForceCurrentInstall "1"
+!macroend
+
+!macro _easyNoteSkipDesktopShortcut _a _b _t _f
+  StrCmp "$easyNoteSkipNewDesktopLink" "1" `${_t}`
+  !insertmacro _isNoDesktopShortcut "" "" `${_t}` `${_f}`
+!macroend
+
+!macro customPageAfterChangeDir
+  !include nsDialogs.nsh
+  # Extend the generated flag instead of bypassing standard link creation/cleanup.
+  !define easyNoteNoDesktopShortcutFlag `"" isNoDesktopShortcut ""`
+  !undef isNoDesktopShortcut
+  !define isNoDesktopShortcut `"" easyNoteSkipDesktopShortcut ""`
+  Var easyNoteDesktopCheckbox
+  Var easyNoteDesktopChoice
+  Var easyNoteSkipNewDesktopLink
+  Var easyNotePreviousInstallDir
+
+  Page custom easyNoteShowShortcutOptions easyNoteSaveShortcutOptions
+
+  Function easyNoteShowShortcutOptions
+    nsDialogs::Create 1018
+    Pop $0
+    ${If} $0 == error
+      Abort
+    ${EndIf}
+
+    ${If} $LANGUAGE == 2052
+      !insertmacro MUI_HEADER_TEXT "附加选项" "选择是否创建桌面快捷方式。"
+      ${NSD_CreateCheckbox} 0 12u 100% 14u "创建桌面快捷方式"
+    ${Else}
+      !insertmacro MUI_HEADER_TEXT "Additional options" "Choose whether to create a desktop shortcut."
+      ${NSD_CreateCheckbox} 0 12u 100% 14u "Create a desktop shortcut"
+    ${EndIf}
+    Pop $easyNoteDesktopCheckbox
+
+    ${If} ${easyNoteNoDesktopShortcutFlag}
+      EnableWindow $easyNoteDesktopCheckbox 0
+    ${ElseIf} $easyNoteDesktopChoice != ${BST_UNCHECKED}
+      ${NSD_Check} $easyNoteDesktopCheckbox
+    ${EndIf}
+
+    nsDialogs::Show
+  FunctionEnd
+
+  Function easyNoteSaveShortcutOptions
+    ${NSD_GetState} $easyNoteDesktopCheckbox $easyNoteDesktopChoice
+    StrCpy $easyNoteSkipNewDesktopLink "0"
+    StrCpy $easyNotePreviousInstallDir ""
+    ${If} $easyNoteDesktopChoice == ${BST_UNCHECKED}
+      StrCpy $easyNoteSkipNewDesktopLink "1"
+      ${If} ${FileExists} "$DESKTOP\${SHORTCUT_NAME}.lnk"
+      ${AndIfNot} ${easyNoteNoDesktopShortcutFlag}
+        ReadRegStr $easyNotePreviousInstallDir SHELL_CONTEXT "${INSTALL_REGISTRY_KEY}" InstallLocation
+        ${If} $easyNotePreviousInstallDir != ""
+          # The assisted template can remove links even on same-directory overwrite.
+          StrCpy $easyNoteSkipNewDesktopLink "0"
+          InitPluginsDir
+          CreateDirectory "$PLUGINSDIR\easy-note-desktop"
+          CopyFiles /SILENT /FILESONLY "$DESKTOP\${SHORTCUT_NAME}.lnk" "$PLUGINSDIR\easy-note-desktop"
+        ${EndIf}
+      ${EndIf}
+    ${EndIf}
+  FunctionEnd
+!macroend
+
+!macro customInstall
+  ${If} $easyNotePreviousInstallDir == $INSTDIR
+  ${AndIf} ${FileExists} "$PLUGINSDIR\easy-note-desktop\${SHORTCUT_NAME}.lnk"
+    CopyFiles /SILENT /FILESONLY "$PLUGINSDIR\easy-note-desktop\${SHORTCUT_NAME}.lnk" "$DESKTOP"
+    System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, i 0, i 0)'
+  ${EndIf}
+!macroend
 
 !macro easyNoteReadInstalledVersion ROOT KEY
   ReadRegStr $0 ${ROOT} "${KEY}" "DisplayVersion"
@@ -17,6 +94,16 @@
 !macroend
 
 !macro customInit
+  # Keep the assisted installer per-user, including when started with explicit options.
+  ${GetParameters} $R0
+  ClearErrors
+  ${GetOptions} $R0 "/allusers" $R1
+  ${IfNot} ${Errors}
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Easy Note 安装包仅支持当前用户安装。" /SD IDOK
+    SetErrorLevel 1
+    Quit
+  ${EndIf}
+
   # Run before electron-builder checks running processes or invokes the old uninstaller.
   !insertmacro easyNoteBlockMachineInstall "${UNINSTALL_REGISTRY_KEY}"
   !ifdef UNINSTALL_REGISTRY_KEY_2

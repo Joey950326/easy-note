@@ -92,8 +92,11 @@
     "win": { "target": "nsis", "icon": "build/icon.ico" },
     "nsis": {
       "include": "build/installer.nsh",
-      "oneClick": true,
+      "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": "always",
       "deleteAppDataOnUninstall": false
     },
     "asarUnpack": [

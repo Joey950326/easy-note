@@ -22,6 +22,7 @@ import {
   LayoutPanelLeft,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import logoMark from '../../../build/logo/logo-mark.svg'
 
 function transportIconClass(...extra: Array<string | false | undefined>) {
   return cn('player-transport-icon block shrink-0', ...extra)
@@ -30,7 +31,7 @@ function transportIconClass(...extra: Array<string | false | undefined>) {
 export function AppLogoIcon() {
   return (
     <div className="app-rail-brand" aria-hidden>
-      <img src="/logo-mark.svg" alt="" width={28} height={28} />
+      <img src={logoMark} alt="" width={28} height={28} />
     </div>
   )
 }

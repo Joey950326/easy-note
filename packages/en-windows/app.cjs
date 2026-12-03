@@ -19,6 +19,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
+const { pathToFileURL } = require('node:url')
 const { loadExternalEnvironment } = require('../../electron/config.cjs')
 const { createMediaBridge } = require('../en-core/media-bridge.cjs')
 const { createPlatformRequestPolicy } = require('../en-core/platform-request-policy.cjs')
@@ -37,6 +38,7 @@ const { createCompleteNoteWindowHost } = require('./complete-note-window.cjs')
 const { createPlatformBrowserWindowsController } = require('./platform-browser-windows.cjs')
 const { createApplicationWindowController } = require('./application-window.cjs')
 const { disableDefaultContentContextMenus } = require('./content-context-menu.cjs')
+const { installYouTubeEmbedReferrer } = require('./youtube-embed-referrer.cjs')
 const { registerIpcHandlers } = require('./ipc/register-ipc.cjs')
 
 const electronDir = path.join(__dirname, '../../electron')
@@ -266,7 +268,15 @@ app.whenReady().then(async () => {
   await youtubeProxyController.applyToYouTubeSessions()
   configureYouTubePlatformSession(session.fromPartition(platformBrowser.platformPartition('YouTube')))
   setupMediaProtocol()
-  applicationWindow.createWindow(resolveMainLoadTarget())
+  const loadTarget = resolveMainLoadTarget()
+  if (loadTarget.kind === 'file') {
+    installYouTubeEmbedReferrer(
+      session.fromPartition(appRendererPartition),
+      pathToFileURL(loadTarget.filePath).href,
+      () => applicationWindow.getMainApplicationWindow()?.webContents,
+    )
+  }
+  applicationWindow.createWindow(loadTarget)
   try {
     systemTray = createSystemTray({
       app,

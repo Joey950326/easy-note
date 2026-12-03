@@ -89,7 +89,11 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     this.currentVolume = 1
     this.isMuted = false
     this.currentPlaybackRate = 1
-    this.element.src = `https://www.youtube.com/embed/${encodeURIComponent(video.platformVideoId)}?enablejsapi=1&origin=${encodeURIComponent(globalThis.location?.origin ?? 'http://localhost')}`
+    const embed = new URL(`https://www.youtube.com/embed/${encodeURIComponent(video.platformVideoId)}`)
+    embed.searchParams.set('enablejsapi', '1')
+    const origin = globalThis.location?.origin
+    if (origin && /^https?:\/\//.test(origin)) embed.searchParams.set('origin', origin)
+    this.element.src = embed.href
     this.element.title = video.title
     this.element.load?.()
     this.subscribeToPlayer()
