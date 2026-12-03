@@ -66,6 +66,28 @@ export function platformHomepage(platform: SupportedPlatform) {
   return platformHomepages[platform]
 }
 
+function youtubeHomepageUrl(input: string): URL | null {
+  try {
+    const url = new URL(input)
+    return (url.protocol === 'https:' || url.protocol === 'http:')
+      && (url.hostname === 'youtube.com' || url.hostname === 'www.youtube.com')
+      && url.pathname === '/' ? url : null
+  } catch {
+    return null
+  }
+}
+
+export function isYouTubeHomepage(url: string): boolean {
+  return youtubeHomepageUrl(url) !== null
+}
+
+export function preferYouTubeSingleLoadUrl(url: string) {
+  const parsed = youtubeHomepageUrl(url)
+  if (!parsed || parsed.searchParams.get('themeRefresh') === '1') return url
+  parsed.searchParams.set('themeRefresh', '1')
+  return parsed.toString()
+}
+
 export function platformForBrowseHost(hostname: string): SupportedPlatform | null {
   const host = hostname.toLowerCase()
   if (host === 'bilibili.com' || host.endsWith('.bilibili.com') || host === 'b23.tv') return 'Bilibili'
@@ -81,11 +103,42 @@ export function platformForBrowseUrl(url: string): SupportedPlatform | null {
   }
 }
 
+const youtubeLoginAuxiliaryHosts = new Set([
+  'accounts.google.com',
+  'myaccount.google.com',
+])
+
+export function isYouTubeLoginAuxiliaryUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url)
+    if (!['http:', 'https:'].includes(parsed.protocol)) return false
+    const host = parsed.hostname.toLowerCase()
+    if (youtubeLoginAuxiliaryHosts.has(host)) return true
+    if (host === 'google.com' || host === 'www.google.com') {
+      return /^\/(?:signin|accounts|ServiceLogin)/.test(parsed.pathname)
+    }
+  } catch {
+    return false
+  }
+  return false
+}
+
 export function partitionForBrowseUrl(url: string, appPartition: string): string {
   const platform = platformForBrowseUrl(url)
   if (platform === 'Bilibili') return 'persist:easy-note-platform-bilibili'
   if (platform === 'YouTube') return 'persist:easy-note-platform-youtube'
   return appPartition
+}
+
+export function partitionForWorkspaceBrowseUrl(
+  url: string,
+  appPartition: string,
+  stickyPlatform: SupportedPlatform | null,
+): string {
+  if (stickyPlatform === 'YouTube' && isYouTubeLoginAuxiliaryUrl(url)) {
+    return 'persist:easy-note-platform-youtube'
+  }
+  return partitionForBrowseUrl(url, appPartition)
 }
 
 export function isBuiltinPlatformVideoUrl(url: string) {

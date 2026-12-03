@@ -1,9 +1,24 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { useTranslation } from 'react-i18next'
-import { initI18n, subscribeUiLocaleSync } from '@en-i18n'
+import { initI18n, subscribeUiLocaleSync, type UiLocale } from '@en-i18n'
 import './globals.css'
 import { CompleteNotePage, type CompleteNoteDocument } from './complete-note-page'
+
+type CompleteNoteSnapshot = {
+  readonly video: { readonly title: string }
+  readonly markdown: string
+  readonly filename: string
+  readonly locale?: 'en' | 'zh-CN'
+}
+
+function resolveCompleteNoteLocale(locale: unknown): UiLocale {
+  return locale === 'en' ? 'en' : 'zh-CN'
+}
+
+function completeNoteDocumentTitle(locale: UiLocale, videoTitle: string) {
+  return locale === 'en' ? `Full note - ${videoTitle}` : `完整笔记 - ${videoTitle}`
+}
 
 function CompleteNoteApp() {
   const { t } = useTranslation()
@@ -19,7 +34,7 @@ function CompleteNoteApp() {
       return
     }
     void bridge.read().then(
-      (data) => {
+      (data: CompleteNoteSnapshot) => {
         setNote({
           title: data.video.title,
           markdown: data.markdown,
@@ -57,13 +72,33 @@ function CompleteNoteApp() {
   )
 }
 
-async function mountCompleteNote() {
-  await initI18n()
-  createRoot(document.getElementById('root')!).render(
+export async function mountCompleteNote() {
+  const bridge = window.easyNote?.completeNote
+  let locale: UiLocale = 'zh-CN'
+  if (bridge) {
+    try {
+      const data = (await bridge.read()) as CompleteNoteSnapshot
+      locale = resolveCompleteNoteLocale(data.locale)
+      await initI18n({ lng: locale })
+      document.title = completeNoteDocumentTitle(locale, data.video.title)
+    } catch {
+      await initI18n({ lng: locale })
+    }
+  } else {
+    await initI18n({ lng: locale })
+  }
+
+  const root = document.getElementById('root')
+  if (!root) {
+    throw new Error('Complete note root element is missing')
+  }
+  createRoot(root).render(
     <StrictMode>
       <CompleteNoteApp />
     </StrictMode>,
   )
 }
 
-void mountCompleteNote()
+if (!import.meta.env.VITEST) {
+  void mountCompleteNote()
+}

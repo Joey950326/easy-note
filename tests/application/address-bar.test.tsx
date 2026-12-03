@@ -68,6 +68,7 @@ afterEach(() => {
   cleanup()
   localStorage.clear()
   vi.restoreAllMocks()
+  vi.unstubAllEnvs()
 })
 
 describe('工作区地址栏', () => {
@@ -89,6 +90,24 @@ describe('工作区地址栏', () => {
     expect(screen.getByRole('button', { name: '刷新网页' })).toBeDisabled()
   })
 
+  it('回到卡片后再次打开仍在加载的 YouTube 首页时复用同一个 webview', () => {
+    const { createdWebviews } = mockWebviewCreateElement()
+    render(<EasyNoteApp services={createJourneyServices()} />)
+    loginToWorkspace()
+
+    const openYouTube = () => fireEvent.click(screen.getByRole('button', { name: /打开 YouTube 首页/ }))
+    openYouTube()
+    const home = createdWebviews[0]
+
+    fireEvent.click(screen.getByRole('button', { name: '卡片首页' }))
+    expect(home.isConnected).toBe(true)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+    openYouTube()
+    expect(createdWebviews).toEqual([home])
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  })
+
   it('未提交浏览地址前加载视频保持禁用；提交浏览 form 后变为可用', () => {
     render(<EasyNoteApp services={createJourneyServices()} />)
     loginToWorkspace()
@@ -100,6 +119,194 @@ describe('工作区地址栏', () => {
 
     fireEvent.submit(form)
     expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled()
+  })
+
+  it('从 YouTube 首页点进观看页后可加载正在显示的视频，不重新导航', async () => {
+    vi.stubEnv('VITEST', '')
+    const watchUrl = 'https://www.youtube.com/watch?v=fixture1234'
+    const services = createJourneyServices()
+    const openVideo = vi.fn(async (url: string) => ({ url, title: '当前视频', platform: 'YouTube' }))
+    services.platform.openVideo = openVideo
+    const { createdWebviews } = mockWebviewCreateElement()
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+
+    fireEvent.click(screen.getByRole('button', { name: /打开 YouTube 首页/ }))
+    const guest = createdWebviews[0]
+    const target = guest.getAttribute('src')
+    const button = screen.getByRole('button', { name: '加载视频' })
+    expect(button).toBeDisabled()
+
+    const reload = vi.fn()
+    Object.assign(guest, { getURL: () => watchUrl, reload })
+    fireEvent(guest, new Event('did-navigate-in-page'))
+    const { field } = browseAddressForm()
+    expect(field).toHaveValue(watchUrl)
+    expect(button).toBeEnabled()
+    expect(createdWebviews).toEqual([guest])
+    expect(guest.getAttribute('src')).toBe(target)
+
+    const draftUrl = 'https://www.youtube.com/watch?v=different12'
+    fireEvent.change(field, { target: { value: draftUrl } })
+    fireEvent.click(screen.getByRole('button', { name: '刷新网页' }))
+    expect(field).toHaveValue(watchUrl)
+    expect(reload).toHaveBeenCalledTimes(1)
+
+    fireEvent.change(field, { target: { value: draftUrl } })
+    fireEvent.click(button)
+    await waitFor(() => expect(openVideo.mock.calls.map(([url]) => url)).toEqual([watchUrl]))
+  })
+
+  it('加载视频后可用地址栏后退回到来源网页，不重新加载视频', async () => {
+    const { createdWebviews } = mockWebviewCreateElement()
+    const url = 'https://www.bilibili.com/video/BV1xx411c7mD'
+    const services = createJourneyServices()
+    const load = vi.fn(services.player.load)
+    render(<EasyNoteApp services={{ ...services, player: { ...services.player, load } }} />)
+    loginToWorkspace()
+    const { field, form } = browseAddressForm()
+    fireEvent.change(field, { target: { value: url } })
+    fireEvent.submit(form)
+    const guest = createdWebviews[0] as HTMLElement & { goBack?: () => void }
+    guest.goBack = vi.fn()
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '测试视频' })).toBeVisible()
+
+    const back = screen.getByRole('button', { name: '网页后退' })
+    expect(back).toBeEnabled()
+    fireEvent.click(back)
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+    expect(createdWebviews).toEqual([guest])
+    expect(field).toHaveValue(url)
+    expect(guest.goBack).not.toHaveBeenCalled()
+    expect(load).toHaveBeenCalledTimes(1)
+    expect(screen.getByRole('button', { name: '返回播放' })).toBeVisible()
+  })
+
+  it('从播放回到站内跳转的来源页后，仍可沿原网页历史后退', async () => {
+    const { createdWebviews } = mockWebviewCreateElement()
+    const home = 'https://www.bilibili.com/'
+    const watch = 'https://www.bilibili.com/video/BV1xx411c7mD'
+    const services = createJourneyServices()
+    services.platform.openVideo = async () => ({ url: `${watch}?canonical=1`, title: '站内跳转视频', platform: 'Bilibili' })
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+    fireEvent.click(screen.getByRole('button', { name: /打开 Bilibili 首页/ }))
+    const guest = createdWebviews[0]
+    let documentUrl = watch
+    const goBack = vi.fn(() => { documentUrl = home })
+    const setAudioMuted = vi.fn()
+    Object.assign(guest, { getURL: () => documentUrl, canGoBack: () => documentUrl !== home, goBack, setAudioMuted, isAudioMuted: () => false })
+    fireEvent(guest, new Event('did-navigate-in-page'))
+    const { field } = browseAddressForm()
+    expect(field).toHaveValue(watch)
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '站内跳转视频' })).toBeVisible()
+    expect(field).toHaveValue(`${watch}?canonical=1`)
+    expect(setAudioMuted).toHaveBeenLastCalledWith(true)
+
+    const back = screen.getByRole('button', { name: '网页后退' })
+    fireEvent.click(back)
+    expect(field).toHaveValue(watch)
+    expect(guest.getAttribute('src')).toBe(home)
+    expect(goBack).not.toHaveBeenCalled()
+    expect(setAudioMuted).toHaveBeenLastCalledWith(false)
+    fireEvent.click(back)
+    fireEvent(guest, new Event('did-navigate'))
+    expect(goBack).toHaveBeenCalledTimes(1)
+    expect(field).toHaveValue(home)
+    expect(createdWebviews).toEqual([guest])
+  })
+
+  it('已加载视频提交浏览地址时调用播放器 suspendForBrowse', async () => {
+    const suspendForBrowse = vi.fn(async () => undefined)
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({
+      url,
+      title: '挂起播放器测试',
+      platform: '测试平台',
+      duration: 60,
+    })
+    services.player.suspendForBrowse = suspendForBrowse
+    mockWebviewCreateElement()
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+
+    const videoUrl = 'https://fixture.test/video/suspend-browse'
+    const { field, form } = browseAddressForm()
+    fireEvent.change(field, { target: { value: videoUrl } })
+    fireEvent.submit(form)
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '挂起播放器测试' })).toBeVisible()
+    suspendForBrowse.mockClear()
+
+    fireEvent.change(field, { target: { value: 'https://www.youtube.com/' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(suspendForBrowse).toHaveBeenCalledTimes(1))
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  })
+
+  it('播放进度读取卡住时仍先挂起播放器再打开首页', async () => {
+    const suspendForBrowse = vi.fn(async () => undefined)
+    const services = createJourneyServices()
+    services.platform.openVideo = async (url) => ({
+      url,
+      title: '进度卡住仍挂起',
+      platform: '测试平台',
+      duration: 60,
+    })
+    let hangCurrentTime = false
+    services.player.currentTime = () => hangCurrentTime ? new Promise<number>(() => undefined) : Promise.resolve(12)
+    services.player.suspendForBrowse = suspendForBrowse
+    mockWebviewCreateElement()
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+
+    const { field, form } = browseAddressForm()
+    fireEvent.change(field, { target: { value: 'https://fixture.test/video/hung-time' } })
+    fireEvent.submit(form)
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '进度卡住仍挂起' })).toBeVisible()
+    hangCurrentTime = true
+    suspendForBrowse.mockClear()
+
+    fireEvent.change(field, { target: { value: 'https://www.youtube.com/' } })
+    fireEvent.submit(form)
+    await waitFor(() => expect(suspendForBrowse).toHaveBeenCalledTimes(1))
+    expect(screen.getByLabelText('网页浏览')).toBeVisible()
+  })
+
+  it('已加载视频点击卡片首页会挂起播放器', async () => {
+    const suspendForBrowse = vi.fn(async () => undefined)
+    const openVideo = vi.fn(async (url: string) => ({
+      url,
+      title: '首页挂起播放',
+      platform: '测试平台',
+      duration: 60,
+    }))
+    const playerLoad = vi.fn(async () => undefined)
+    const services = createJourneyServices()
+    services.platform.openVideo = openVideo
+    services.player.load = playerLoad
+    services.player.suspendForBrowse = suspendForBrowse
+    render(<EasyNoteApp services={services} />)
+    loginToWorkspace()
+
+    const { field, form } = browseAddressForm()
+    fireEvent.change(field, { target: { value: 'https://fixture.test/video/cards-suspend' } })
+    fireEvent.submit(form)
+    fireEvent.click(screen.getByRole('button', { name: '加载视频' }))
+    expect(await screen.findByRole('heading', { name: '首页挂起播放' })).toBeVisible()
+    suspendForBrowse.mockClear()
+
+    fireEvent.click(screen.getByRole('button', { name: '卡片首页' }))
+    await waitFor(() => expect(suspendForBrowse).toHaveBeenCalledTimes(1))
+    expect(screen.getByLabelText('开始浏览')).toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: '网页后退' }))
+    expect(await screen.findByRole('heading', { name: '首页挂起播放' })).toBeVisible()
+    expect(playerLoad).toHaveBeenCalledTimes(2)
+    expect(openVideo).toHaveBeenCalledTimes(1)
   })
 
   it('浏览中相同地址再次提交不导航；不同地址则更新；刷新收回草稿', async () => {

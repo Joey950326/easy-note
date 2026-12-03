@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 
-import type { AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionContext, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '@en-app/ports'
+import type { AiServiceBoundary, AnalysisInput, AnalysisResult, CompleteNoteWindowInput, NoteConversationInput, NoteConversationMessage, PersistedWorkspace, PlatformSession, PlatformSessionContext, SupportedPlatform, TranscriptText, VideoNote, VideoReference } from '@en-app/ports'
 import type { AiConfigPublicView, AiConfigSaveInput } from '@en-app/ai-config'
 import type { YouTubeProxySettings } from '@en-app/youtube-proxy-settings'
 import type { PlatformSessionSecureBridge, WorkspacePersistenceBridge } from '@en-ui/persistence'
@@ -12,6 +12,7 @@ declare global {
       readonly ai: {
         analyze(input: AnalysisInput): Promise<AnalysisResult>
         ask(input: NoteConversationInput): Promise<string>
+        translateSubtitles?: AiServiceBoundary['translateSubtitles']
         tidyNote?(input: { readonly video: VideoReference; readonly note: VideoNote }): Promise<VideoNote>
       }
       readonly platformSession?: PlatformSessionSecureBridge
@@ -31,7 +32,7 @@ declare global {
         exportMarkdown(filename: string, content: string): Promise<void>
       }
       readonly completeNote?: {
-        read(): Promise<{ video: { title: string }; markdown: string; filename: string }>
+        read(): Promise<{ video: { title: string }; markdown: string; filename: string; locale: 'en' | 'zh-CN' }>
         copy(content: string): Promise<void>
         exportMarkdown(filename: string, content: string): Promise<void>
         openLink(url: string): Promise<void>

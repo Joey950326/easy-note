@@ -239,6 +239,14 @@ function registerCoreHandlers({
     if (!input || !input.video || !input.note) throw new Error('整理笔记输入无效')
     return getNoteRunBridge().tidyNote(input)
   })
+  ipcMain.handle(INVOKE_CHANNELS.SUBTITLE_TRANSLATE, async (_event, input) => {
+    try {
+      return await getNoteRunBridge().translateSubtitles(input)
+    } catch {
+      // Do not surface provider errors that might contain request details.
+      throw new Error('AI 字幕翻译失败')
+    }
+  })
   ipcMain.handle(INVOKE_CHANNELS.NOTE_RUN_CANCEL, async (_event, { videoUrl }) => {
     if (typeof videoUrl !== 'string' || !videoUrl.trim()) throw new Error('视频地址无效')
     await getNoteRunBridge().cancel(videoUrl)

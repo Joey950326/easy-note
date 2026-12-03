@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { initI18n } from '@en-i18n'
 import {
   CompleteNotePage,
   type CompleteNoteDocument,
@@ -124,5 +125,19 @@ describe('完整笔记阅读页', () => {
       expect(onExport).toHaveBeenCalledWith('my-video-note.md', sampleMarkdown),
     )
     expect(screen.getByRole('alert')).toHaveTextContent('已导出')
+  })
+})
+
+describe('完整笔记阅读页（英文界面）', () => {
+  beforeAll(async () => {
+    await initI18n({ lng: 'en' })
+  })
+
+  it('眉标与按钮为英文文案', () => {
+    renderPage()
+    expect(screen.getByText('Full note')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Copy note' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Export Markdown' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Close' })).toBeVisible()
   })
 })

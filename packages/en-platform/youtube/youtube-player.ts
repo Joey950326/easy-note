@@ -5,6 +5,7 @@ interface YouTubeIframeLike {
   title?: string
   width?: string
   height?: string
+  allow?: string
   allowFullscreen?: boolean
   contentWindow?: { postMessage(message: string, targetOrigin: string): void }
   requestFullscreen?(): Promise<void>
@@ -52,9 +53,12 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private isMuted = false
   private currentPlaybackRate = 1
   private playbackIntent: 'playing' | 'paused' = 'paused'
+  private ready = false
+  private pendingPlay?: { promise: Promise<void>; finish: (error?: Error) => void }
   private pollingHandle: YouTubeTimerHandle | null = null
   private loadGeneration = 0
-  private messageAssociation: { readonly id: number; readonly channel: string } = { id: 0, channel: 'easy-note-0' }
+  // YouTube replies on the fixed widget channel; only the id is echoed per load.
+  private get messageAssociation() { return { id: this.loadGeneration, channel: 'widget' } }
 
   private static readonly pollingIntervalMs = 250
 
@@ -70,8 +74,10 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
-    const loadGeneration = ++this.loadGeneration
-    this.messageAssociation = { id: loadGeneration, channel: `easy-note-${loadGeneration}` }
+    this.pendingPlay?.finish()
+    this.ready = false
+    this.playbackIntent = 'paused'
+    ++this.loadGeneration
     this.emitState('loading')
     if (sessionContext) throw new Error('绑定 YouTube 视频不能使用默认 iframe，请使用 Electron 平台会话播放器')
     if (video.platform !== 'YouTube' || !video.platformVideoId) throw new Error('YouTube 视频信息不完整，无法播放')
@@ -93,14 +99,31 @@ export class YouTubePublicPlayer implements PlayerBoundary {
 
   play(): Promise<void> {
     this.playbackIntent = 'playing'
-    this.command('playVideo')
-    this.emitState('playing')
-    return Promise.resolve()
+    if (this.ready) {
+      this.command('playVideo')
+      return Promise.resolve()
+    }
+    if (this.pendingPlay) return this.pendingPlay.promise
+    // The iframe drops commands received before the player API is ready.
+    let finish!: (error?: Error) => void
+    const promise = new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => finish(new Error('YouTube 视频加载失败，请检查视频是否可播放')), 10_000)
+      finish = (error) => {
+        clearTimeout(timeout)
+        this.pendingPlay = undefined
+        if (error) reject(error)
+        else resolve()
+      }
+    })
+    this.pendingPlay = { promise, finish }
+    this.emitState('buffering')
+    return promise
   }
 
   pause(): Promise<void> {
     this.playbackIntent = 'paused'
-    this.command('pauseVideo')
+    this.pendingPlay?.finish()
+    if (this.ready) this.command('pauseVideo')
     this.emitState('paused')
     return Promise.resolve()
   }
@@ -175,8 +198,9 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   }
 
   async close(): Promise<void> {
+    this.pendingPlay?.finish()
+    this.ready = false
     ++this.loadGeneration
-    this.messageAssociation = { id: this.loadGeneration, channel: `easy-note-${this.loadGeneration}` }
     if (this.pollingHandle) this.timer.clearInterval(this.pollingHandle)
     this.pollingHandle = null
     this.detachListeners()
@@ -223,12 +247,23 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     if (!/^https:\/\/(?:www\.)?youtube(?:-nocookie)?\.com$/.test(event.origin)) return
     const payload = typeof event.data === 'string' ? this.parseMessage(event.data) : event.data
     if (!payload || !this.matchesCurrentLoad(payload)) return
+    if (payload.event === 'onReady' || payload.event === 'initialDelivery' || payload.event === 'infoDelivery') {
+      if (!this.ready) {
+        this.ready = true
+        this.command('addEventListener', ['onStateChange'])
+        this.command('addEventListener', ['onError'])
+        if (this.pendingPlay) {
+          this.command('playVideo')
+          this.pendingPlay.finish()
+        }
+      }
+    }
     if (payload.event === 'onError') {
       this.reportError()
       return
     }
     if (payload.event === 'onStateChange') {
-      const state = Number((payload.info as Record<string, unknown> | undefined)?.playerState)
+      const state = Number(typeof payload.info === 'number' ? payload.info : payload.info?.playerState)
       const mapped: PlayerPlaybackState | undefined = state === 0 ? 'ended' : state === 1 ? 'playing' : state === 2 ? 'paused' : state === 3 ? 'buffering' : state === 5 ? 'ready' : undefined
       if (mapped) this.emitState(mapped)
       return
@@ -278,6 +313,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
   private reportError(): void {
     this.emitState('error')
     const error = new Error('YouTube 视频加载失败，请检查视频是否可播放')
+    this.pendingPlay?.finish(error)
     this.errorListeners.forEach((listener) => listener(error))
   }
 
@@ -286,6 +322,7 @@ export class YouTubePublicPlayer implements PlayerBoundary {
     const iframe = this.document.createElement('iframe') as unknown as YouTubeIframeLike
     iframe.width = '100%'
     iframe.height = '360'
+    iframe.allow = 'autoplay'
     iframe.allowFullscreen = true
     return iframe
   }

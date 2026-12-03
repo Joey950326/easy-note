@@ -121,7 +121,13 @@
     "aiConfigInvalidBaseUrl": "服务根地址无效，请填写以 http:// 或 https:// 开头且不带查询参数或用户信息的地址。",
     "aiConfigInvalidBaseUrlShort": "服务根地址无效",
     "aiConfigInvalid": "AI 配置无效",
-    "deepseekApiKeyMissing": "DeepSeek API Key 未配置"
+    "deepseekApiKeyMissing": "DeepSeek API Key 未配置",
+    "deepseekVideoNoteInvalid": "DeepSeek 视频笔记格式无效",
+    "deepseekVideoHighlightsInvalid": "DeepSeek 视频看点格式无效",
+    "deepseekKeyPointInvalid": "DeepSeek 核心观点格式无效",
+    "deepseekActionItemInvalid": "DeepSeek 行动清单格式无效",
+    "deepseekAnalysisResultInvalid": "DeepSeek 分析结果格式无效",
+    "deepseekInvalidJson": "DeepSeek 返回内容不是有效 JSON"
   },
   "completeNote": {
     "eyebrow": "完整笔记",
@@ -145,12 +151,15 @@
     "startBrowse": "开始浏览",
     "browse": {
       "title": "网页浏览",
+      "homeTitle": "选择平台开始",
       "hint": "在工作区主区域打开网页，在视频详情页加载视频。",
       "openPlatformHome": "打开 {{platform}} 首页",
       "addressLabel": "浏览地址",
       "addressPlaceholder": "输入网址后按 Enter 浏览",
       "loadVideo": "加载视频",
       "loading": "加载中…",
+      "pageLoading": "正在加载网页…",
+      "pageLoadFailed": "网页加载失败，请检查网络或 YouTube 代理设置后刷新。",
       "cardsHome": "卡片首页",
       "back": "网页后退",
       "forward": "网页前进",
@@ -200,6 +209,10 @@
       "languageSelect": "字幕语言",
       "refresh": "刷新字幕",
       "loading": "正在加载字幕…",
+      "aiChinese": "中文（AI 翻译）",
+      "aiEnglish": "英文（AI 翻译）",
+      "aiTranslating": "正在翻译字幕…",
+      "aiTranslationFailed": "AI 字幕翻译失败，请检查 AI 配置或稍后重试。",
       "refreshFailedBanner": "本次字幕刷新失败：{{message}}。以下为上次加载字幕。",
       "noTranscript": "视频没有可用字幕",
       "waitingVideo": "等待视频",
@@ -209,7 +222,8 @@
         "permission-denied": "当前账号无权访问字幕",
         "unavailable": "视频没有可用字幕目录",
         "empty": "字幕正文为空",
-        "network": "字幕加载失败，请检查网络连接"
+        "network": "字幕加载失败，请检查网络连接",
+        "rate-limited": "YouTube 暂时限制字幕请求，请稍后重试，或切换其他字幕轨道。"
       }
     },
     "analysis": {
@@ -236,6 +250,7 @@
     },
     "note": {
       "entry": "笔记条目",
+      "summaryKicker": "AI 摘要",
       "fallbackTitle": "视频笔记",
       "overviewHeading": "概览",
       "keyPointsHeading": "核心观点",
@@ -249,6 +264,7 @@
       "dock": "笔记对话",
       "skills": "笔记技能",
       "questionLabel": "向 AI 提问",
+      "userRole": "你",
       "placeholder": "围绕当前视频继续提问",
       "send": "发送",
       "retryQuestion": "重试提问",
@@ -273,6 +289,7 @@
     "confirm": {
       "regenerate": "重新生成将替换当前视频看点和视频笔记，并清空笔记对话。正在进行的回答也会取消。是否继续？",
       "subtitleRefresh": "继续将清除当前视频笔记和笔记对话，并重新加载字幕。是否继续？",
+      "aiSubtitleReplace": "原字幕正文将发送给已配置的 AI 服务。翻译成功后将清除当前视频看点、笔记和对话。是否继续？",
       "loadVideo": "继续加载将清除当前字幕、视频看点、视频笔记和笔记对话。正在进行的回答也会取消。是否继续？"
     },
     "errors": {

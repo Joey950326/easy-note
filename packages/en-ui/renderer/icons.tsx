@@ -29,11 +29,8 @@ function transportIconClass(...extra: Array<string | false | undefined>) {
 
 export function AppLogoIcon() {
   return (
-    <div
-      className="brand-logo grid h-8 w-8 shrink-0 place-items-center rounded-[9px] bg-gradient-to-br from-[#3d3d3d] to-[#565656] text-white shadow-sm"
-      aria-hidden
-    >
-      <Clapperboard className="h-[18px] w-[18px]" strokeWidth={1.75} aria-hidden />
+    <div className="app-rail-brand" aria-hidden>
+      <img src="/logo-mark.svg" alt="" width={28} height={28} />
     </div>
   )
 }
@@ -52,6 +49,14 @@ export function AccountNavIcon() {
 
 export function VideoEmptyIcon() {
   return <MonitorPlay size={24} strokeWidth={1.75} aria-hidden className="empty-state-icon" />
+}
+
+export function BilibiliShortcutIcon() {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M4.5 7.5h15A1.5 1.5 0 0 1 21 9v9a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18V9a1.5 1.5 0 0 1 1.5-1.5Zm3.2-3.2 1.8 1.7H7.2L5.5 4.3l2.2 0Zm8.6 0 2.2 0-1.7 1.7h-2.3l1.8-1.7ZM9 11.2v4.2l3.6-2.1L9 11.2Zm6.5 0v4.2l-3.6-2.1 3.6-2.1Z" /></svg>
+}
+
+export function YouTubeShortcutIcon() {
+  return <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22.5 12s0-3.2-.4-4.7a2.9 2.9 0 0 0-2-2C18.6 5 12 5 12 5s-6.6 0-8.1.3a2.9 2.9 0 0 0-2 2C1.5 8.8 1.5 12 1.5 12s0 3.2.4 4.7a2.9 2.9 0 0 0 2 2C5.4 19 12 19 12 19s6.6 0 8.1-.3a2.9 2.9 0 0 0 2-2c.4-1.5.4-4.7.4-4.7ZM10 15.2V8.8l5.5 3.2L10 15.2Z" /></svg>
 }
 
 export function BrowseHomeIcon() {

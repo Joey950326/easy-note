@@ -31,6 +31,7 @@ const configuredAi: RendererAiService = window.easyNote?.ai
       analyze: window.easyNote.ai.analyze,
       ask: window.easyNote.ai.ask,
       tidyNote: window.easyNote.ai.tidyNote,
+      translateSubtitles: window.easyNote.ai.translateSubtitles,
     }
   : unavailableAi
 

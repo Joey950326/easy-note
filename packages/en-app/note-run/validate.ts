@@ -1,5 +1,20 @@
 import type { AnalysisResult, VideoHighlight, VideoNote } from '../ports'
 
+export function resolveDeepSeekStructuredField(
+  parsed: unknown,
+  field: 'highlights' | 'note',
+): unknown {
+  if (!parsed || typeof parsed !== 'object') return undefined
+  const record = parsed as Record<string, unknown>
+  if (record[field] !== undefined) return record[field]
+  const output = record.output
+  if (output && typeof output === 'object') {
+    const nested = (output as Record<string, unknown>)[field]
+    if (nested !== undefined) return nested
+  }
+  return undefined
+}
+
 export function validateHighlights(value: unknown): readonly VideoHighlight[] {
   if (!Array.isArray(value)) throw new Error('DeepSeek 视频看点格式无效')
   return value.map((item) => {

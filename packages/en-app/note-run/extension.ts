@@ -10,7 +10,13 @@ import { obj, opt, str } from '@earendil-works/pi-schema'
 import type { ChatCompletionsClient } from './chat-client'
 import { ANALYZE_TOOL_ORDER } from './constants'
 import { EasyNoteAnalysisDoc, readAnalysisInput, storeJsonArray, storeJsonObject } from './analysis-doc'
-import { validateAnalysisResult, validateHighlights, validateVideoNote } from './validate'
+import { analysisSystemPrompt, resolveAnalysisLocale } from './analysis-prompt'
+import {
+  resolveDeepSeekStructuredField,
+  validateAnalysisResult,
+  validateHighlights,
+  validateVideoNote,
+} from './validate'
 import type { FetchTranscript } from './types'
 
 export const EasyNoteRunDoc = defineDoc<{ busy: string | null }>({
@@ -87,9 +93,10 @@ export function createEasyNoteExtension(deps: EasyNoteExtensionDeps) {
       const doc = await api.snapshot(EasyNoteAnalysisDoc, api.conversationId, context)
       if (!doc?.pendingAnalyze || !doc.transcript.trim()) failAnalysis('字幕尚未就绪，无法生成看点')
       const pending = readAnalysisInput(doc.pendingAnalyze)
+      const outputLanguage = resolveAnalysisLocale(pending.locale)
       const client = deps.getChatClient()
       const parsed = await client.completeJson([
-        { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
+        { role: 'system', content: analysisSystemPrompt(pending.locale) },
         {
           role: 'user',
           content: JSON.stringify({
@@ -99,16 +106,16 @@ export function createEasyNoteExtension(deps: EasyNoteExtensionDeps) {
               platform: pending.video.platform,
             },
             transcript: doc.transcript,
+            outputLanguage,
             output: {
               highlights: [{ startTime: 'number', title: 'string', description: 'string' }],
             },
           }),
         },
       ])
-      const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
       let highlights
       try {
-        highlights = validateHighlights(record?.highlights)
+        highlights = validateHighlights(resolveDeepSeekStructuredField(parsed, 'highlights'))
       } catch (error) {
         const message = error instanceof Error ? error.message : 'DeepSeek 视频看点格式无效'
         await api.commit(async (tx) => {
@@ -141,9 +148,10 @@ export function createEasyNoteExtension(deps: EasyNoteExtensionDeps) {
         failAnalysis('看点或字幕尚未就绪，无法生成笔记')
       }
       const pending = readAnalysisInput(doc.pendingAnalyze)
+      const outputLanguage = resolveAnalysisLocale(pending.locale)
       const client = deps.getChatClient()
       const parsed = await client.completeJson([
-        { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
+        { role: 'system', content: analysisSystemPrompt(pending.locale) },
         {
           role: 'user',
           content: JSON.stringify({
@@ -154,6 +162,7 @@ export function createEasyNoteExtension(deps: EasyNoteExtensionDeps) {
             },
             transcript: doc.transcript,
             highlights: doc.highlights,
+            outputLanguage,
             output: {
               note: {
                 overview: 'string',
@@ -165,8 +174,7 @@ export function createEasyNoteExtension(deps: EasyNoteExtensionDeps) {
           }),
         },
       ])
-      const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
-      const note = validateVideoNote(record?.note)
+      const note = validateVideoNote(resolveDeepSeekStructuredField(parsed, 'note'))
       const result = validateAnalysisResult({ highlights: doc.highlights, note })
       await api.commit(async (tx) => {
         const doc = await tx.doc(EasyNoteAnalysisDoc, api.conversationId)

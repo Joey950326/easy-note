@@ -48,7 +48,13 @@ export function readAnalysisInput(value: JsonObject): AnalysisInput {
     ...(typeof video.platformContentId === 'string' ? { platformContentId: video.platformContentId } : {}),
     ...(typeof video.platformArchiveId === 'string' ? { platformArchiveId: video.platformArchiveId } : {}),
   }
-  return { video: stored, transcript }
+  const localeValue = value.locale
+  const locale = localeValue === 'en' || localeValue === 'zh-CN' ? localeValue : undefined
+  return {
+    video: stored,
+    transcript,
+    ...(locale ? { locale } : {}),
+  }
 }
 
 export const EasyNoteAnalysisDoc = defineDoc<AnalysisDocState>({

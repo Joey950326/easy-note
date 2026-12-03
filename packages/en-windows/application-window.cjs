@@ -62,7 +62,7 @@ function createApplicationWindowController({
       width: 1440,
       height: 900,
       icon: applicationIcon,
-      backgroundColor: '#141414',
+      backgroundColor: '#000000',
       autoHideMenuBar: true,
       webPreferences: {
         contextIsolation: true,

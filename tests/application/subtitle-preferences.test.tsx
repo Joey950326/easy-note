@@ -2,10 +2,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, expect, it, vi } from 'vitest'
 import { EasyNoteApp } from '@en-ui/renderer/App'
 import { BilibiliPublicPlatform } from '@en-platform/bilibili/bilibili'
+import { PublicVideoPlatform } from '@en-platform/common/video-platform'
+import { YouTubePublicPlatform } from '@en-platform/youtube/youtube'
 import { LocalStorageSubtitlePreferences } from '@en-app/subtitle-preferences'
 import { LocalStorageWorkspacePersistence } from '@en-ui/persistence'
 import type { ApplicationServices, SubtitlePreference, SubtitlePreferences } from '@en-app/ports'
-import { loadWorkspaceVideo } from './workspace-load-helpers'
+import { loadWorkspaceVideo, waitForVideoLoadIdle } from './workspace-load-helpers'
 
 const json = (data: unknown) => new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })
 const WBI_NAV = { code: 0, data: { wbi_img: { img_url: 'https://i0.hdslb.com/bfs/wbi/7cd08494.png', sub_url: 'https://i0.hdslb.com/bfs/wbi/4932caff.png' } } }
@@ -36,7 +38,7 @@ function login() {
 
 async function load() {
   loadWorkspaceVideo('https://www.bilibili.com/video/BVfixture')
-  await waitFor(() => expect(screen.getByRole('button', { name: '加载视频' })).toBeEnabled())
+  await waitForVideoLoadIdle()
 }
 
 function settings() {
@@ -168,6 +170,61 @@ it('跟随平台目录默认保存后，下次加载使用首个可用轨道', a
   expect(screen.getByText('字幕语言：English')).toBeVisible()
 })
 
+
+it.each([['platform-default', 200], ['zh-CN', 200], ['platform-default', 429]] as const)('YouTube 英文视频字幕偏好 %s，自动翻译接口返回 %i', async (preference, translationStatus) => {
+  const preferences = new LocalStorageSubtitlePreferences(localStorage)
+  await preferences.save(preference)
+  const services = servicesFor()
+  let translationRequests = 0
+  const youtube = new YouTubePublicPlatform({ fetch: async (input) => {
+    const url = new URL(input)
+    if (url.pathname === '/oembed') return json({ title: 'YouTube fixture' })
+    if (url.pathname === '/watch') return json({
+      videoDetails: { title: 'YouTube fixture', lengthSeconds: '60' },
+      captions: { playerCaptionsTracklistRenderer: { captionTracks: [{
+        baseUrl: 'https://www.youtube.com/api/timedtext?lang=en',
+        languageCode: 'en', name: { simpleText: 'English' }, isTranslatable: true,
+      }] } },
+    })
+    if (url.pathname === '/api/timedtext') {
+      if (url.searchParams.get('tlang') === 'zh-Hans') {
+        translationRequests++
+        if (translationStatus === 429) return new Response('Too Many Requests', { status: 429 })
+        return new Response('<text start="0" dur="1">自动翻译字幕</text>')
+      }
+      return new Response('<text start="0" dur="1">English subtitle</text>')
+    }
+    throw new Error('未预期的 YouTube 请求')
+  } })
+  render(<EasyNoteApp services={{ ...services, platform: new PublicVideoPlatform(services.platform, youtube), subtitlePreferences: preferences }} />)
+  login()
+  loadWorkspaceVideo('https://www.youtube.com/watch?v=fixture1234')
+  await waitForVideoLoadIdle()
+  expect(screen.getByRole('option', { name: 'English' })).toBeVisible()
+  if (preference === 'zh-CN') {
+    expect(screen.getByRole('alert')).toHaveTextContent('字幕正文为空')
+    expect(screen.getByRole('button', { name: '刷新字幕' })).toBeEnabled()
+    fireEvent.change(screen.getByRole('combobox', { name: '字幕语言' }), { target: { value: 'en' } })
+  }
+  expect(await screen.findByText('字幕语言：English')).toBeVisible()
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+  const selector = screen.getByRole('combobox', { name: '字幕语言' })
+  const translated = screen.getByRole('option', { name: '中文（自动翻译）' }) as HTMLOptionElement
+  fireEvent.change(selector, { target: { value: translated.value } })
+  if (translationStatus === 429) {
+    expect(await screen.findByRole('alert')).toHaveTextContent('YouTube 暂时限制字幕请求')
+    expect(selector).toHaveValue(translated.value)
+    expect(screen.getByRole('button', { name: '刷新字幕' })).toBeEnabled()
+    fireEvent.change(selector, { target: { value: 'en' } })
+    expect(await screen.findByText('字幕语言：English')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  } else {
+    expect(await screen.findByText('自动翻译字幕')).toBeVisible()
+    expect(selector).toHaveValue(translated.value)
+  }
+  expect(translationRequests).toBe(1)
+})
 
 it('一次视频加载只读取一次选择时的偏好，加载中保存只影响后续加载', async () => {
   const preferences = new LocalStorageSubtitlePreferences(localStorage)

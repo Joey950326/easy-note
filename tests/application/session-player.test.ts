@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ElectronSessionPlayer } from '@en-platform/common/electron-session-player'
 import { BilibiliPublicPlayer } from '@en-platform/bilibili/bilibili-player'
 import { YouTubePublicPlayer } from '@en-platform/youtube/youtube-player'
@@ -191,6 +191,111 @@ describe('Electron 平台会话播放器边界', () => {
     const player = new ElectronSessionPlayer({ document })
 
     await expect(player.load(video)).rejects.toThrow('绑定平台视频需要 Electron 会话播放器，未提供平台会话上下文')
+  })
+
+  it('挂起浏览时不再向隐藏的观看页发指令', async () => {
+    const stop = vi.fn()
+    const loadURL = vi.fn(async () => undefined)
+    const executeJavaScript = vi.fn(async () => 0)
+    const webview = document.createElement('div') as unknown as HTMLElement & {
+      src: string
+      partition?: string
+      stop?: () => void
+      loadURL?: (url: string) => Promise<void>
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    webview.stop = stop
+    webview.loadURL = loadURL
+    webview.executeJavaScript = executeJavaScript
+    const youtubeVideo = {
+      url: 'https://www.youtube.com/watch?v=still-playing',
+      title: '仍在播放的 YouTube',
+      platform: 'YouTube' as const,
+    }
+    const youtubeSession = {
+      platform: 'YouTube' as const,
+      partition: 'persist:easy-note-platform-youtube',
+    }
+    const player = new ElectronSessionPlayer({ document: { createElement: () => webview as unknown as HTMLElement } })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+
+    await player.load(youtubeVideo, youtubeSession)
+    const unmount = player.mount(container)
+    webview.dispatchEvent(new Event('dom-ready'))
+    webview.dispatchEvent(new Event('did-start-loading'))
+
+    await player.suspendForBrowse?.()
+
+    expect(container.contains(webview)).toBe(true)
+    expect(stop).not.toHaveBeenCalled()
+    expect(loadURL).not.toHaveBeenCalled()
+    expect(executeJavaScript).not.toHaveBeenCalled()
+    await expect(player.play()).resolves.toBeUndefined()
+    expect(executeJavaScript).not.toHaveBeenCalled()
+
+    unmount()
+    container.remove()
+  })
+
+  it('挂起浏览后再次 load 仍加载观看页', async () => {
+    const executed: string[] = []
+  const stop = vi.fn()
+  const webview = document.createElement('div') as unknown as HTMLElement & {
+      src: string
+      partition?: string
+      stop?: () => void
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    webview.stop = stop
+    webview.executeJavaScript = async (code) => {
+      executed.push(code)
+      return 0
+    }
+    const youtubeVideo = {
+      url: 'https://www.youtube.com/watch?v=suspend-browse',
+      title: 'YouTube 挂起测试',
+      platform: 'YouTube' as const,
+    }
+    const youtubeSession = {
+      platform: 'YouTube' as const,
+      partition: 'persist:easy-note-platform-youtube',
+    }
+    const player = new ElectronSessionPlayer({ document: { createElement: () => webview as unknown as HTMLElement } })
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+
+    await player.load(youtubeVideo, youtubeSession)
+    const unmount = player.mount(container)
+    expect(stop).not.toHaveBeenCalled()
+    webview.dispatchEvent(new Event('dom-ready'))
+
+    await player.suspendForBrowse?.()
+    expect(container.contains(webview)).toBe(true)
+    expect(stop).not.toHaveBeenCalled()
+    expect(executed).toEqual([])
+
+    await player.load(youtubeVideo, youtubeSession)
+    expect(webview.src).toBe(youtubeVideo.url)
+
+    unmount()
+    container.remove()
+  })
+
+  it('挂起浏览时 WebView 没有 stop 也不抛错', async () => {
+    const webview = document.createElement('div') as unknown as HTMLElement & {
+      src: string
+      partition?: string
+      executeJavaScript: (code: string) => Promise<unknown>
+    }
+    webview.executeJavaScript = async () => 0
+    const player = new ElectronSessionPlayer({ document: { createElement: () => webview as unknown as HTMLElement } })
+
+    await player.load({ ...video, platform: 'YouTube', url: 'https://www.youtube.com/watch?v=no-stop' }, {
+      platform: 'YouTube',
+      partition: 'persist:easy-note-platform-youtube',
+    })
+    await expect(player.suspendForBrowse?.()).resolves.toBeUndefined()
   })
 
   it('公共 Bilibili 和 YouTube 播放器不会吞掉绑定会话上下文', async () => {

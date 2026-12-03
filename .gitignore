@@ -25,8 +25,18 @@ coverage/
 npm-debug.log*
 .scratch/**/*.log
 .scratch/tmp-*
+.scratch/tmp-*.*
 .scratch/debug-*/
+.scratch/diag-*/
 .scratch/verify-easy-note/
+
+# 本地一次性探针（长期保留请移入 scripts 并配套测试）
+scripts/verify-youtube-transcript-zh.mjs
+
+# 编辑器本地状态（团队共享路径时可单独提交 settings.json）
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
 
 # 本机代理与工具状态
 .pi/

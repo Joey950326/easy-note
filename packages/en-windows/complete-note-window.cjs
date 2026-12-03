@@ -1,3 +1,11 @@
+function resolveCompleteNoteLocale(locale) {
+  return locale === 'en' ? 'en' : 'zh-CN'
+}
+
+function completeNoteWindowTitle(locale, videoTitle) {
+  return locale === 'en' ? `Full note - ${videoTitle}` : `完整笔记 - ${videoTitle}`
+}
+
 function assertCompleteNoteInput(input) {
   if (
     !input
@@ -30,10 +38,13 @@ function createCompleteNoteWindowHost(deps) {
       return currentWindow
     }
 
+    const locale = resolveCompleteNoteLocale(input.locale)
+
     const snapshot = {
       video: { title: input.video.title },
       markdown: input.markdown,
       filename: input.filename,
+      locale,
     }
 
     const noteWindow = new BrowserWindow({
@@ -41,7 +52,7 @@ function createCompleteNoteWindowHost(deps) {
       height: 760,
       minWidth: 720,
       minHeight: 520,
-      title: `完整笔记 - ${input.video.title}`,
+      title: completeNoteWindowTitle(locale, input.video.title),
       backgroundColor: '#141414',
       autoHideMenuBar: true,
       webPreferences: {

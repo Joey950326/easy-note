@@ -13,8 +13,13 @@ function resolveApplicationIconPath(repoRoot) {
   return resolveIconPath(repoRoot, 'png')
 }
 
+function resolveTrayIconPath(repoRoot) {
+  return resolveIconPath(repoRoot, 'tray16')
+}
+
 module.exports = {
   ICON_PATHS,
   resolveIconPath,
   resolveApplicationIconPath,
+  resolveTrayIconPath,
 }

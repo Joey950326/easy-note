@@ -46,6 +46,7 @@ function createNoteRunBridge({ getEffectiveConfig, fetchTranscript }) {
     analyze: async (input) => (await getService(getEffectiveConfig, fetchTranscript)).analyze(input),
     ask: async (input) => (await getService(getEffectiveConfig, fetchTranscript)).ask(input),
     tidyNote: async (input) => (await getService(getEffectiveConfig, fetchTranscript)).tidyNote(input),
+    translateSubtitles: async (input) => (await loadNoteRunModule()).translateSubtitleBatch(input, getEffectiveConfig()),
     cancel: async (videoUrl) => (await getService(getEffectiveConfig, fetchTranscript)).cancel(videoUrl),
   }
 }

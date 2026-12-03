@@ -157,9 +157,7 @@ describe('本地用户登录用户旅程', () => {
     for (const name of ['笔记工作区', '设置', '账户：user']) {
       const button = screen.getByRole('button', { name })
       expect(button).toBeVisible()
-      expect(button.className).toContain('h-[36px]')
-      expect(button.className).toContain('w-[36px]')
-      expect(button.className).not.toContain('h-9')
+      expect(button.className).toContain('app-rail-btn')
     }
     expect(screen.getByRole('region', { name: '视频区域' })).toBeVisible()
     expect(screen.getByRole('region', { name: 'AI 助手区域' })).toBeVisible()
@@ -460,7 +458,7 @@ describe('本地用户登录用户旅程', () => {
     loadWorkspaceVideo('https://www.youtube.com/watch?v=time-sync')
     expect(await screen.findByRole('heading', { name: '时间同步视频' })).toBeVisible()
 
-    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'infoDelivery', id: 1, channel: 'easy-note-1', info: { currentTime: 37, duration: 125 } }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'infoDelivery', id: 1, channel: 'widget', info: { currentTime: 37, duration: 125 } }) } as unknown as MessageEvent))
     await waitFor(() => expect(screen.getByText('当前时间：00:37')).toBeVisible())
   })
 
@@ -490,7 +488,7 @@ describe('本地用户登录用户旅程', () => {
     expect(await screen.findByRole('heading', { name: '保留数据的 YouTube 视频' })).toBeVisible()
     expect(screen.getByText('已有字幕')).toBeVisible()
 
-    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', id: 1, channel: 'easy-note-1', info: 150 }) } as unknown as MessageEvent))
+    listeners.forEach((listener) => listener({ source: iframeWindow, origin: 'https://www.youtube.com', data: JSON.stringify({ event: 'onError', id: 1, channel: 'widget', info: 150 }) } as unknown as MessageEvent))
     expect(await screen.findByRole('alert')).toHaveTextContent('YouTube 视频加载失败，请检查视频是否可播放')
     expect(screen.getByRole('heading', { name: '保留数据的 YouTube 视频' })).toBeVisible()
     expect(screen.getByText('已有字幕')).toBeVisible()
@@ -737,7 +735,15 @@ describe('本地用户登录用户旅程', () => {
     fireEvent.click(screen.getByRole('tab', { name: '视频笔记' }))
 
     expect(screen.getByRole('tabpanel')).toHaveClass('note-tab-viewport')
-    expect(screen.getByRole('textbox', { name: '向 AI 提问' }).closest('.note-conversation')).toHaveClass('note-conversation-docked')
+    const thread = screen.getByRole('list', { name: '视频笔记线程' })
+    const entry = screen.getByRole('article', { name: '笔记条目' })
+    const dock = screen.getByRole('region', { name: '笔记对话' })
+    expect(thread.firstElementChild).toContainElement(entry)
+    expect(within(entry).getByText('AI 摘要')).toBeVisible()
+    expect(within(entry).getByRole('button', { expanded: false })).toBeVisible()
+    expect(within(entry).getByRole('button', { name: '查看完整内容' })).toBeVisible()
+    expect(within(dock).getByRole('textbox', { name: '向 AI 提问' })).not.toHaveAttribute('maxlength')
+    expect(thread.nextElementSibling).toBe(dock)
   })
 
   it('视频笔记默认折叠概览，Enter 发送且 Shift+Enter 不换行发送', async () => {
@@ -807,7 +813,8 @@ describe('本地用户登录用户旅程', () => {
 
     const answer = await screen.findByText('回答：这个方法如何实践？')
     expect(answer).toBeVisible()
-    expect(answer).toHaveClass('rounded-2xl', 'border', 'w-fit')
+    expect(within(answer.closest('li')!).getByText('AI', { exact: true })).toBeVisible()
+    expect(within(screen.getByText('这个方法如何实践？').closest('li')!).getByText('你', { exact: true })).toBeVisible()
     expandNoteEntry()
     expect(screen.getByText('原始概览')).toBeVisible()
     expect(screen.getByText('原始总结')).toBeVisible()

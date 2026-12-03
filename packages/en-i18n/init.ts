@@ -4,8 +4,6 @@ import zhTranslation from './locales/zh-CN/translation.json'
 import enTranslation from './locales/en/translation.json'
 import { detectInitialLocale, readStoredUiLocale, type UiLocale, writeStoredUiLocale } from './locale'
 
-export { UI_LOCALE_STORAGE_KEY, detectInitialLocale, readStoredUiLocale, writeStoredUiLocale, type UiLocale }
-
 export async function initI18n(options?: { readonly lng?: UiLocale }): Promise<typeof i18n> {
   const lng = options?.lng ?? readStoredUiLocale() ?? detectInitialLocale()
 

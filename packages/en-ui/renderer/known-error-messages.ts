@@ -11,6 +11,12 @@ const KNOWN_MESSAGE_KEYS: Record<string, string> = {
   'AI 配置无效': 'errors.aiConfigInvalid',
   'AI 服务暂时不可用': 'workspace.errors.aiUnavailable',
   'DeepSeek API Key 未配置': 'errors.deepseekApiKeyMissing',
+  'DeepSeek 视频笔记格式无效': 'errors.deepseekVideoNoteInvalid',
+  'DeepSeek 视频看点格式无效': 'errors.deepseekVideoHighlightsInvalid',
+  'DeepSeek 核心观点格式无效': 'errors.deepseekKeyPointInvalid',
+  'DeepSeek 行动清单格式无效': 'errors.deepseekActionItemInvalid',
+  'DeepSeek 分析结果格式无效': 'errors.deepseekAnalysisResultInvalid',
+  'DeepSeek 返回内容不是有效 JSON': 'errors.deepseekInvalidJson',
 }
 
 export function translateKnownErrorMessage(message: string, t: TFunction): string {

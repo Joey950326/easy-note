@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="320" viewBox="0 0 1280 320" fill="none" role="img" aria-label="Easy Note wordmark">
+  <g transform="translate(40,36) scale(0.242)">
+    <rect width="1024" height="1024" rx="220" fill="#000000"/>
+    <rect x="236" y="196" width="552" height="632" rx="56" fill="#F0F0FA"/>
+    <path d="M456 392v240l208-120-208-120Z" fill="#000000"/>
+  </g>
+  <text x="340" y="198" fill="#F0F0FA" font-family="DIN Alternate, Helvetica Neue, Arial, sans-serif" font-size="92" font-weight="700" letter-spacing="10">EASY NOTE</text>
+</svg>

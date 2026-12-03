@@ -10,6 +10,12 @@ const {
   session,
   shell,
 } = require('electron')
+
+// 浏览用的 webview 在独立进程里。窗口不在最前时，Chromium 会把它当成被挡住，
+// YouTube 用来把页面壳升级成可见内容的定时器就几乎不跑，点击后会空等十几秒。
+app.commandLine.appendSwitch('disable-background-timer-throttling')
+app.commandLine.appendSwitch('disable-renderer-backgrounding')
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 const fs = require('node:fs')
 const path = require('node:path')
 const { randomUUID } = require('node:crypto')
@@ -17,6 +23,7 @@ const { loadExternalEnvironment } = require('../../electron/config.cjs')
 const { createMediaBridge } = require('../en-core/media-bridge.cjs')
 const { createPlatformRequestPolicy } = require('../en-core/platform-request-policy.cjs')
 const { createYouTubeProxyController } = require('../en-core/youtube-proxy.cjs')
+const { configureYouTubePlatformSession } = require('../en-core/youtube-platform-session.cjs')
 const { createAiConfigController } = require('../en-core/ai-config.cjs')
 const { createNoteRunBridge } = require('../en-core/note-run-bridge.cjs')
 const { EVENT_CHANNELS } = require('../en-core/generated/invoke-channels.cjs')
@@ -24,7 +31,8 @@ const { createPrismaDatabase } = require('../en-core/prisma/database.cjs')
 const { createPlatformSessionStore } = require('../en-core/platform-session-store.cjs')
 const { createPlatformSessionRuntime } = require('../en-core/platform-session-runtime.cjs')
 const { registerMediaProtocol } = require('../en-core/media-protocol-register.cjs')
-const { resolveApplicationIconPath } = require('../en-envs/icon-paths.cjs')
+const { resolveApplicationIconPath, resolveTrayIconPath } = require('../en-envs/icon-paths.cjs')
+const { createSystemTray } = require('./system-tray.cjs')
 const { createCompleteNoteWindowHost } = require('./complete-note-window.cjs')
 const { createPlatformBrowserWindowsController } = require('./platform-browser-windows.cjs')
 const { createApplicationWindowController } = require('./application-window.cjs')
@@ -64,6 +72,7 @@ let youtubeProxyController = null
 let aiConfigController = null
 let noteRunBridge = null
 let mainApplicationWindowRef = null
+let systemTray = null
 
 const platformSessionStore = createPlatformSessionStore({
   app,
@@ -115,6 +124,7 @@ const applicationWindow = createApplicationWindowController({
   mediaHandleOwners,
   onMainWindowChanged: (window) => {
     mainApplicationWindowRef = window
+    if (systemTray && window) systemTray.attachWindowCloseToTray(window)
   },
 })
 
@@ -251,10 +261,23 @@ app.whenReady().then(async () => {
     platformPartition: platformBrowser.platformPartition,
   })
   await youtubeProxyController.applyToYouTubeSessions()
+  configureYouTubePlatformSession(session.fromPartition(platformBrowser.platformPartition('YouTube')))
   setupMediaProtocol()
   applicationWindow.createWindow(resolveMainLoadTarget())
+  try {
+    systemTray = createSystemTray({
+      app,
+      trayIconPath: resolveTrayIconPath(repoRoot),
+      getMainWindow: () => applicationWindow.getMainApplicationWindow(),
+    })
+    systemTray.init()
+  } catch (cause) {
+    systemTray = null
+    console.warn('系统托盘未启用', cause)
+  }
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) applicationWindow.createWindow(resolveMainLoadTarget())
+    else systemTray?.showMainWindow?.()
   })
   try {
     await database()

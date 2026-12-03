@@ -13,3 +13,7 @@ export function resolveIconPath(repoRoot: string, key: IconPathKey): string {
 export function resolveApplicationIconPath(repoRoot: string): string {
   return resolveIconPath(repoRoot, 'png')
 }
+
+export function resolveTrayIconPath(repoRoot: string): string {
+  return resolveIconPath(repoRoot, 'tray16')
+}

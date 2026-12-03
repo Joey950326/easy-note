@@ -26,9 +26,22 @@ export interface SubtitleOption {
   readonly label: string
 }
 
+export type SubtitleTranslationLanguage = 'zh-CN' | 'en'
+
+export interface SubtitleTranslationLine {
+  readonly id: number
+  readonly text: string
+}
+
+export interface SubtitleTranslationInput {
+  readonly targetLanguage: SubtitleTranslationLanguage
+  readonly cues: readonly SubtitleTranslationLine[]
+}
+
 export interface AnalysisInput {
   readonly video: VideoReference
   readonly transcript: string
+  readonly locale?: 'en' | 'zh-CN'
 }
 
 export interface VideoHighlight {
@@ -156,6 +169,8 @@ export interface PlayerBoundary {
   exitFullscreen?(): Promise<void>
   /** 释放当前媒体句柄和播放器资源；切换视频或卸载工作区时调用。 */
   close?(): Promise<void>
+  /** 工作区切到网页浏览时挂起播放器加载，避免与同分区浏览页争用网络。 */
+  suspendForBrowse?(): Promise<void>
   /** 播放器从实际媒体/iframe 收到当前位置事件时通知工作区。 */
   onTimeUpdate?(listener: (seconds: number) => void): () => void
   /** 将底层事件映射为统一的用户可见播放状态。 */
@@ -171,17 +186,21 @@ export interface AiServiceBoundary {
   readonly name: string
   analyze(input: AnalysisInput): Promise<AnalysisResult>
   ask?(input: NoteConversationInput): Promise<string>
+  translateSubtitles?(input: SubtitleTranslationInput): Promise<readonly SubtitleTranslationLine[]>
 }
 
 export interface ClipboardBoundary {
   writeText(text: string): Promise<void>
 }
 
+export type CompleteNoteWindowLocale = 'en' | 'zh-CN'
+
 export interface CompleteNoteWindowInput {
   readonly video: VideoReference
   readonly note: VideoNote
   readonly markdown: string
   readonly filename: string
+  readonly locale: CompleteNoteWindowLocale
 }
 
 /** 完整笔记必须在独立窗口边界中展示，而不是当前页面的 modal。 */

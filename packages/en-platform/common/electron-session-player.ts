@@ -3,6 +3,8 @@ import type { PlatformSessionContext, PlayerBoundary, PlayerPlaybackState, Suppo
 interface SessionWebviewLike extends HTMLElement {
   src: string
   partition?: string
+  stop?(): void
+  loadURL?(url: string): Promise<void> | void
   executeJavaScript?(code: string): Promise<unknown>
 }
 
@@ -43,6 +45,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   private sessionContext: PlatformSessionContext | null = null
   private pollingHandle: SessionTimerHandle | null = null
   private domReady = false
+  private suspendedForBrowse = false
   private playbackIntent: 'playing' | 'paused' = 'paused'
 
   private static readonly pollingIntervalMs = 250
@@ -60,6 +63,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   async load(video: VideoReference, sessionContext?: PlatformSessionContext): Promise<void> {
+    this.suspendedForBrowse = false
     this.emitState('loading')
     if (!sessionContext) throw new Error('绑定平台视频需要 Electron 会话播放器，未提供平台会话上下文')
     if (sessionContext.platform !== video.platform) throw new Error('播放器平台会话与当前视频不匹配')
@@ -75,6 +79,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   async play(): Promise<void> {
+    if (this.suspendedForBrowse) return
     this.playbackIntent = 'playing'
     await this.evaluate("document.querySelector('video')?.play()")
     this.emitState('playing')
@@ -160,6 +165,17 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     this.releaseWebview()
     this.video = null
     this.sessionContext = null
+    this.suspendedForBrowse = false
+  }
+
+  async suspendForBrowse(): Promise<void> {
+    this.playbackIntent = 'paused'
+    this.suspendedForBrowse = true
+    this.stopPolling()
+    this.domReady = false
+    // 播放器在浏览和卡片页里被 hidden 藏起来，Chromium 会冻住这个访客。
+    // 此时再 stop、执行脚本或 loadURL('about:blank')，调用会卡大约 20 秒，
+    // 同一次点击里打开 YouTube 的导航也要等它返回。观看页留在原地，不再跟它通信。
   }
 
   mount(container: HTMLElement): () => void {
@@ -183,7 +199,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
     const element = this.document.createElement('webview') as unknown as SessionWebviewLike
     this.webview = element
     element.addEventListener('dom-ready', () => {
-      if (this.webview !== element || !element.isConnected) return
+      if (this.webview !== element || !element.isConnected || this.suspendedForBrowse) return
       this.domReady = true
       this.startPolling()
     })
@@ -209,7 +225,7 @@ export class ElectronSessionPlayer implements PlayerBoundary {
   }
 
   private startPolling(): void {
-    if (!this.canEvaluate() || !this.timeUpdateListeners.size || this.pollingHandle !== null) return
+    if (this.suspendedForBrowse || !this.canEvaluate() || !this.timeUpdateListeners.size || this.pollingHandle !== null) return
     this.pollingHandle = this.timer.setInterval(() => { void this.pollTime() }, ElectronSessionPlayer.pollingIntervalMs)
   }
 

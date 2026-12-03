@@ -3,10 +3,11 @@ import type { AnalysisResult, ApplicationServices, NoteConversationMessage, Plat
 import { formatVideoNoteMarkdown, noteExportFilename } from '@en-app/note-export'
 import { ElectronPlatformSessionStore, ElectronWorkspacePersistence, LocalStoragePlatformSessionStore } from '@en-ui/persistence'
 import { loadSubtitlePreference } from '@en-app/subtitle-preferences'
+import { aiSubtitleTracks, translateTranscript } from '@en-app/subtitle-translation'
 import { defaultYouTubeProxySettings, type YouTubeProxySettings, type YouTubeProxyProtocol } from '@en-app/youtube-proxy-settings'
-import { canLoadVideoFromBrowseAddress, partitionForBrowseUrl, platformHomepage } from '@en-app/browse-address'
+import { canLoadVideoFromBrowseAddress, isYouTubeHomepage, partitionForBrowseUrl, platformHomepage } from '@en-app/browse-address'
 import { BilibiliSubtitleError, isBilibiliVideoUrl } from '@en-platform/bilibili/bilibili'
-import { isYouTubeVideoUrl } from '@en-platform/youtube/youtube'
+import { isYouTubeVideoUrl, youtubeChineseAutoTranslation, YouTubeSubtitleError } from '@en-platform/youtube/youtube'
 import type { TFunction } from 'i18next'
 import { useTranslation } from 'react-i18next'
 import { subscribeUiLocaleSync } from '@en-i18n'
@@ -21,6 +22,8 @@ import {
 import { platformBrowserFor } from './platform-browser-for'
 import './globals.css'
 import './player-chrome.css'
+import './workspace-shell.css'
+import './workspace-note.css'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -31,9 +34,9 @@ import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { cn } from '@/lib/utils'
 import {
-  AccountNavIcon,
   AppLogoIcon,
   AssistantEmptyIcon,
+  BilibiliShortcutIcon,
   BrowseBackIcon,
   BrowseForwardIcon,
   BrowseHomeIcon,
@@ -48,8 +51,8 @@ import {
   PlayerSkipForwardIcon,
   PlayerVolumeIcon,
   SettingsNavIcon,
-  VideoEmptyIcon,
   WorkspaceNavIcon,
+  YouTubeShortcutIcon,
 } from './icons'
 
 const rememberedSessionKey = 'easy-note.local-session'
@@ -208,9 +211,9 @@ function resolveTidyNote(ai: ApplicationServices['ai']): TidyNoteHandler | undef
   return typeof candidate === 'function' ? candidate as TidyNoteHandler : undefined
 }
 
-function formatTidyNoteReply(video: VideoReference, note: VideoNote): string {
-  const markdown = formatVideoNoteMarkdown(video, note)
-  const marker = '## 内容概览'
+function formatTidyNoteReply(video: VideoReference, note: VideoNote, locale: 'en' | 'zh-CN'): string {
+  const markdown = formatVideoNoteMarkdown(video, note, locale)
+  const marker = locale === 'en' ? '## Overview' : '## 内容概览'
   const index = markdown.indexOf(marker)
   return index >= 0 ? markdown.slice(index).trimEnd() : markdown.trim()
 }
@@ -224,16 +227,24 @@ function showNoteSkillMenu(value: string): boolean {
 }
 
 function formatSubtitleError(cause: unknown, t: TFunction): string {
-  if (!(cause instanceof BilibiliSubtitleError)) {
-    return cause instanceof Error && cause.message ? cause.message : t('workspace.subtitles.errors.default')
+  if (cause instanceof BilibiliSubtitleError) {
+    switch (cause.kind) {
+      case 'login-required': return t('workspace.subtitles.errors.login-required')
+      case 'permission-denied': return t('workspace.subtitles.errors.permission-denied')
+      case 'unavailable': return t('workspace.subtitles.errors.unavailable')
+      case 'empty': return t('workspace.subtitles.errors.empty')
+      case 'network': return t('workspace.subtitles.errors.network')
+    }
   }
-  switch (cause.kind) {
-    case 'login-required': return t('workspace.subtitles.errors.login-required')
-    case 'permission-denied': return t('workspace.subtitles.errors.permission-denied')
-    case 'unavailable': return t('workspace.subtitles.errors.unavailable')
-    case 'empty': return t('workspace.subtitles.errors.empty')
-    case 'network': return t('workspace.subtitles.errors.network')
+  if (cause instanceof YouTubeSubtitleError) {
+    switch (cause.kind) {
+      case 'rate-limited': return t('workspace.subtitles.errors.rate-limited')
+      case 'unavailable': return t('workspace.subtitles.errors.unavailable')
+      case 'empty': return t('workspace.subtitles.errors.empty')
+      case 'network': return t('workspace.subtitles.errors.network')
+    }
   }
+  return cause instanceof Error && cause.message ? cause.message : t('workspace.subtitles.errors.default')
 }
 
 function analysisFailureMessage(cause: unknown, t: TFunction): string {
@@ -248,7 +259,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   readonly onConsumeBrowseRequest: () => void
   readonly onRegisterInvalidate: (invalidate: () => void) => void
 }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const analysisTabs = useMemo(
     () => [
       { id: 'subtitle' as const, label: t('workspace.analysis.tabs.subtitle') },
@@ -262,8 +273,13 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     [t],
   )
   const [mainView, setMainView] = useState<WorkspaceMainView>(initialVideo ? 'player' : 'cards')
+  const [sidePanelOpen, setSidePanelOpen] = useState(false)
   const [browseAddress, setBrowseAddress] = useState(initialVideo?.url ?? '')
   const [committedBrowseAddress, setCommittedBrowseAddress] = useState('')
+  const [browseDocumentAddress, setBrowseDocumentAddress] = useState('')
+  const [retainBrowseOnCards, setRetainBrowseOnCards] = useState(false)
+  const keepYouTubeHomepage = isYouTubeHomepage(committedBrowseAddress)
+    && (!browseDocumentAddress || isYouTubeHomepage(browseDocumentAddress))
   const [browseHistory, setBrowseHistory] = useState<WorkspaceBrowseHistory>({ canGoBack: false, canGoForward: false })
   const browseControlsRef = useRef<WorkspaceBrowseControls | null>(null)
   const [video, setVideo] = useState<VideoReference | null>(initialVideo)
@@ -271,6 +287,8 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   const [subtitleOptions, setSubtitleOptions] = useState<readonly SubtitleOption[]>([])
   const [subtitleSelection, setSubtitleSelection] = useState('')
   const [subtitleRefreshing, setSubtitleRefreshing] = useState(false)
+  const [subtitleTranslating, setSubtitleTranslating] = useState(false)
+  const originalSubtitle = useRef<TranscriptText | null>(null)
   const [duration, setDuration] = useState(0)
   const [durationReliable, setDurationReliable] = useState(false)
   const durationReliableRef = useRef(false)
@@ -369,6 +387,9 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     setTranscript(null)
     setSubtitleOptions([])
     setSubtitleSelection('')
+    originalSubtitle.current = null
+    setSubtitleTranslating(false)
+    setSubtitleRefreshing(false)
     setSubtitleError('')
     clearAnalysisContent()
   }
@@ -407,6 +428,8 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     analysisGeneration.current += 1
     conversationGeneration.current += 1
     finishMediaReplacement(generation.current)
+    setSubtitleTranslating(false)
+    setSubtitleRefreshing(false)
     generation.current += 1
     analysisRequest.current = null
     waitingForTranscript.current = null
@@ -440,6 +463,8 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   const [playerRevision, setPlayerRevision] = useState(0)
   const mediaOperation = useRef<Promise<void>>(Promise.resolve())
   const playback = useRef<{ video: VideoReference; sessionContext?: PlatformSession['sessionContext'] } | null>(null)
+  const playerSuspendedForBrowse = useRef(false)
+  const suspendedPlaybackTimeRef = useRef<number | null>(null)
 
   useEffect(() => () => {
     if (ownsPlayer()) {
@@ -583,40 +608,75 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     }
   }
 
-  async function fetchTranscript(nextVideo: VideoReference, languagePreference: string, sessionContext?: PlatformSession['sessionContext']): Promise<{ transcript: TranscriptText; options: readonly SubtitleOption[] }> {
-    if (!services.platform.getTranscript) throw new Error(t('workspace.subtitles.errors.default'))
-    let options: readonly SubtitleOption[] = []
-    if (services.platform.getSubtitleOptions) {
-      try {
-        options = await services.platform.getSubtitleOptions(nextVideo, sessionContext)
-      } catch {
-        // getTranscript below remains the authoritative error classification.
-      }
+  async function readSubtitleOptions(nextVideo: VideoReference, sessionContext?: PlatformSession['sessionContext']) {
+    try {
+      return await services.platform.getSubtitleOptions?.(nextVideo, sessionContext)
+    } catch {
+      // A catalog failure should not mask the subtitle request's own error.
+      return undefined
     }
-    const nextTranscript = await services.platform.getTranscript(nextVideo, languagePreference, sessionContext)
-    if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error(t('workspace.subtitles.errors.default'))
-    const fallbackOptions = [{ value: nextTranscript.language, label: nextTranscript.language }]
-    return { transcript: nextTranscript, options: options.length > 0 ? options : fallbackOptions }
   }
 
-  async function refreshSubtitle(languagePreference = subtitleSelection || transcript?.language || 'zh-CN') {
-    if (!video || !services.platform.getTranscript || subtitleRefreshing || replacingMedia || !confirmContentReset(t('workspace.confirm.subtitleRefresh'))) return
+  async function fetchTranscript(nextVideo: VideoReference, languagePreference: string, requestGeneration: number, sessionContext?: PlatformSession['sessionContext']): Promise<TranscriptText | null> {
+    if (!services.platform.getTranscript) throw new Error(t('workspace.subtitles.errors.default'))
+    const options = await readSubtitleOptions(nextVideo, sessionContext)
+    if (requestGeneration !== generation.current) return null
+    // Keep the track catalog even when the request for subtitle text fails.
+    if (options) setSubtitleOptions(options)
+    const nextTranscript = await services.platform.getTranscript(nextVideo, languagePreference, sessionContext)
+    if (requestGeneration !== generation.current) return null
+    if (!nextTranscript || nextTranscript.cues.length === 0 || !nextTranscript.text.trim()) throw new Error(t('workspace.subtitles.errors.default'))
+    if (!options?.length) {
+      setSubtitleOptions((current) => current.length ? current : [{ value: nextTranscript.language, label: nextTranscript.language }])
+    }
+    if (languagePreference !== youtubeChineseAutoTranslation.value) originalSubtitle.current = nextTranscript
+    return nextTranscript
+  }
+
+  async function translateCurrentSubtitle(track: (typeof aiSubtitleTracks)[number]) {
+    const translate = services.ai.translateSubtitles
+    if (!video || !translate || !services.platform.getTranscript || !confirmContentReset(t('workspace.confirm.aiSubtitleReplace'))) return
+    const requestGeneration = generation.current
+    const isCurrent = () => requestGeneration === generation.current
+    setSubtitleTranslating(true)
+    setSubtitleError('')
+    try {
+      const source = originalSubtitle.current ?? await fetchTranscript(video, 'platform-default', requestGeneration, playback.current?.sessionContext)
+      if (!isCurrent() || !source) return
+      const result = await translateTranscript(source, track.targetLanguage, (input) => translate.call(services.ai, input), isCurrent)
+      if (!isCurrent() || !result) return
+      await services.persistence?.saveWorkspace(video, result)
+      if (!isCurrent()) return
+      analysisGeneration.current += 1
+      waitingForTranscript.current = null
+      clearAnalysisContent()
+      setTranscript(result)
+      setSubtitleSelection(track.value)
+    } catch (cause) {
+      if (isCurrent()) setSubtitleError(originalSubtitle.current ? t('workspace.subtitles.aiTranslationFailed') : formatSubtitleError(cause, t))
+    } finally {
+      if (isCurrent()) setSubtitleTranslating(false)
+    }
+  }
+
+  async function refreshSubtitle(languagePreference = subtitleSelection || 'platform-default') {
+    if (!video || !services.platform.getTranscript || loading || subtitleRefreshing || subtitleTranslating || replacingMedia) return
+    const aiTrack = aiSubtitleTracks.find((track) => track.value === languagePreference)
+    if (aiTrack) return translateCurrentSubtitle(aiTrack)
+    if (!confirmContentReset(t('workspace.confirm.subtitleRefresh'))) return
     const requestGeneration = generation.current
     analysisGeneration.current += 1
     const sessionContext = playback.current?.sessionContext
     setSubtitleRefreshing(true)
     setSubtitleError('')
     setTranscript(null)
-    setSubtitleOptions([])
-    setSubtitleSelection('')
+    setSubtitleSelection(languagePreference)
     clearAnalysisContent()
     try {
-      const result = await fetchTranscript(video, languagePreference, sessionContext)
-      if (requestGeneration !== generation.current) return
-      setTranscript(result.transcript)
-      setSubtitleOptions(result.options)
-      setSubtitleSelection(result.options.find((option) => option.value === languagePreference || option.label === result.transcript.language)?.value ?? result.transcript.language)
-      if (services.persistence) await services.persistence.saveWorkspace(video, result.transcript)
+      const nextTranscript = await fetchTranscript(video, languagePreference, requestGeneration, sessionContext)
+      if (requestGeneration !== generation.current || !nextTranscript) return
+      setTranscript(nextTranscript)
+      if (services.persistence) await services.persistence.saveWorkspace(video, nextTranscript)
     } catch (cause) {
       if (requestGeneration !== generation.current) return
       setSubtitleError(formatSubtitleError(cause, t))
@@ -738,6 +798,8 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       setAnalysisPhase('idle')
       setConversationLoading(false)
       playback.current = { video: nextVideo, sessionContext }
+      playerSuspendedForBrowse.current = false
+      suspendedPlaybackTimeRef.current = null
       failedVideoLoad.current = null
       setSubtitleError('')
       resetLoadedVideoContent()
@@ -746,7 +808,6 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       setVideo(nextVideo)
       onVideoLoaded(nextVideo)
       setBrowseAddress(nextVideo.url)
-      setCommittedBrowseAddress(nextVideo.url)
       setMainView('player')
       setDuration(Math.max(0, nextDuration))
       durationReliableRef.current = hasReliableDuration
@@ -755,24 +816,20 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       recoveryAttempt.current = 0
       setPlaybackState(hasReliableDuration ? 'ready' : 'limited')
 
-      let nextTranscript: TranscriptText | null = null
-      let nextSubtitleOptions: readonly SubtitleOption[] = []
+      let nextTranscript: TranscriptText | null
       try {
         const preference = await selectedPreference
         if (requestGeneration !== generation.current) return
-        const result = await fetchTranscript(nextVideo, preference, sessionContext)
-        nextTranscript = result.transcript
-        nextSubtitleOptions = result.options
+        setSubtitleSelection(preference)
+        nextTranscript = await fetchTranscript(nextVideo, preference, requestGeneration, sessionContext)
       } catch (cause) {
         if (requestGeneration !== generation.current) return
         setSubtitleError(formatSubtitleError(cause, t))
         return
       }
 
-      if (requestGeneration !== generation.current) return
+      if (requestGeneration !== generation.current || !nextTranscript) return
       setTranscript(nextTranscript)
-      setSubtitleOptions(nextSubtitleOptions)
-      setSubtitleSelection(nextSubtitleOptions.find((option) => option.label === nextTranscript?.language)?.value ?? nextTranscript?.language ?? '')
       setLoading(false)
       if (waitingForTranscript.current === requestGeneration) {
         waitingForTranscript.current = null
@@ -797,12 +854,19 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   useEffect(() => {
     if (!browseRequest) return
     const nextUrl = browseRequest.url ?? (browseRequest.platform ? platformHomepage(browseRequest.platform) : '')
+    let active = true
     if (nextUrl) {
       setBrowseAddress(nextUrl)
       setCommittedBrowseAddress(nextUrl)
+      setBrowseDocumentAddress('')
       setMainView('browse')
     }
-    onConsumeBrowseRequest()
+    void (async () => {
+      await suspendPlayerForBrowse()
+      if (!active) return
+      onConsumeBrowseRequest()
+    })()
+    return () => { active = false }
   }, [browseRequest, onConsumeBrowseRequest])
 
   useEffect(() => {
@@ -815,6 +879,14 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       setBrowseAddress(snapshot.video.url)
       setMainView('player')
       setTranscript(snapshot.transcript)
+      const aiTrack = aiSubtitleTracks.find((track) => track.language === snapshot.transcript.language)
+      if (aiTrack) {
+        setSubtitleSelection(aiTrack.value)
+      } else if (snapshot.video.platform === 'YouTube' && snapshot.transcript.language === youtubeChineseAutoTranslation.label) {
+        setSubtitleSelection(youtubeChineseAutoTranslation.value)
+      } else {
+        originalSubtitle.current = snapshot.transcript
+      }
       setAnalysisResult(snapshot.analysisResult ?? null)
       setConversation(snapshot.conversation ?? [])
       setAnalysisPhase(snapshot.analysisResult ? 'complete' : 'idle')
@@ -869,6 +941,10 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
         recoveryAttempt.current = 0
         setPlaybackState(restoredDurationReliable ? 'ready' : 'limited')
         onVideoLoaded(snapshot.video)
+        void readSubtitleOptions(snapshot.video, restoredSessionContext).then((options) => {
+          if (!options?.length || !active || snapshotGeneration !== generation.current) return
+          setSubtitleOptions((current) => current.length ? current : options)
+        })
       } catch (cause) {
         if (active && snapshotGeneration === generation.current) {
           failedVideoLoad.current = { video: snapshot.video, sessionContext: restoredSessionContext }
@@ -885,6 +961,38 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     return () => { active = false }
   }, [initialVideo, onVideoLoaded, services.persistence, services.player, t])
 
+  async function suspendPlayerForBrowse(): Promise<void> {
+    if (!services.player.suspendForBrowse || !playback.current) return
+    if (!playerSuspendedForBrowse.current) {
+      const seconds = currentTimeRef.current
+      suspendedPlaybackTimeRef.current = Number.isFinite(seconds) && seconds > 0 ? seconds : null
+    }
+    playerSuspendedForBrowse.current = true
+    try {
+      await services.player.suspendForBrowse()
+    } catch {
+      // 挂起失败不阻断进入浏览。
+    }
+  }
+
+  async function resumePlayerAfterBrowse(): Promise<void> {
+    if (!playerSuspendedForBrowse.current || !playback.current) return
+    playerSuspendedForBrowse.current = false
+    const { video: resumeVideo, sessionContext } = playback.current
+    const seekTarget = suspendedPlaybackTimeRef.current
+    suspendedPlaybackTimeRef.current = null
+    try {
+      await services.player.load(resumeVideo, sessionContext)
+      setPlayerRevision((revision) => revision + 1)
+      if (seekTarget !== null && seekTarget > 0) {
+        await services.player.seek(seekTarget)
+        setCurrentTime(seekTarget)
+      }
+    } catch {
+      // 恢复失败时保留已有视频元数据，用户可重试播放。
+    }
+  }
+
   function openBrowseUrl(url: string) {
     const next = url.trim()
     if (!next) {
@@ -892,9 +1000,16 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       return
     }
     setError('')
-    setBrowseAddress(next)
-    setCommittedBrowseAddress(next)
+    const reuseHomepage = mainView === 'cards' && retainBrowseOnCards && keepYouTubeHomepage && next === committedBrowseAddress
+    const reuseDocument = next === browseDocumentAddress && browseControlsRef.current !== null
+    setBrowseAddress(reuseHomepage && browseDocumentAddress ? browseDocumentAddress : next)
+    if (!reuseDocument && !reuseHomepage) {
+      setBrowseDocumentAddress('')
+      if (next === committedBrowseAddress) browseControlsRef.current?.navigate(next)
+      else setCommittedBrowseAddress(next)
+    }
     setMainView('browse')
+    void suspendPlayerForBrowse()
   }
 
   function navigateBrowse(event: FormEvent<HTMLFormElement>) {
@@ -904,21 +1019,18 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       setError(t('workspace.errors.browseAddressRequired'))
       return
     }
-    if (mainView === 'browse' && next === committedBrowseAddress.trim()) return
-    setError('')
-    setBrowseAddress(next)
-    setCommittedBrowseAddress(next)
-    setMainView('browse')
+    if (mainView === 'browse' && (next === browseDocumentAddress || next === committedBrowseAddress.trim())) return
+    openBrowseUrl(next)
   }
 
-  function reloadCommittedBrowse() {
-    setBrowseAddress(committedBrowseAddress)
+  function reloadBrowsePage() {
+    if (browseDocumentAddress) setBrowseAddress(browseDocumentAddress)
     browseControlsRef.current?.reload()
   }
 
   async function loadFromBrowseAddress(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const url = committedBrowseAddress.trim()
+    const url = mainView === 'browse' ? browseDocumentAddress : ''
     if (!url) {
       setError(t('workspace.errors.openBrowseFirst'))
       return
@@ -1127,7 +1239,11 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     setAnalysisPhase('analyzing')
     const request = (async () => {
       try {
-        const result = await services.ai.analyze({ video: inputVideo, transcript: inputTranscript.text })
+        const result = await services.ai.analyze({
+          video: inputVideo,
+          transcript: inputTranscript.text,
+          locale: i18n.language === 'en' ? 'en' : 'zh-CN',
+        })
         if (requestGeneration !== analysisGeneration.current) return
         setAnalysisResult(result)
         setAnalysisPhase('complete')
@@ -1192,7 +1308,8 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
       const nextResult: AnalysisResult = { highlights: analysisResult.highlights, note: tidiedNote }
       setAnalysisResult(nextResult)
       if (services.persistence?.saveAnalysis && transcript) await services.persistence.saveAnalysis(video, transcript, nextResult)
-      const reply = formatTidyNoteReply(video, tidiedNote)
+      const uiLocale = i18n.language === 'en' ? 'en' : 'zh-CN'
+      const reply = formatTidyNoteReply(video, tidiedNote, uiLocale)
       const nextConversation: readonly NoteConversationMessage[] = [
         ...conversation,
         { role: 'user', content: tidyNoteSkillCommand },
@@ -1324,39 +1441,55 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     }
     try {
       setAnalysisError('')
-      const markdown = formatVideoNoteMarkdown(video, completeNote)
-      await services.completeNoteWindow.open({ video, note: completeNote, markdown, filename: noteExportFilename(video.title) })
+      const uiLocale = i18n.language === 'en' ? 'en' : 'zh-CN'
+      const markdown = formatVideoNoteMarkdown(video, completeNote, uiLocale)
+      await services.completeNoteWindow.open({
+        video,
+        note: completeNote,
+        markdown,
+        filename: noteExportFilename(video.title, uiLocale),
+        locale: uiLocale,
+      })
     } catch (cause) {
       setAnalysisError(t('completeNote.openFailed', { message: cause instanceof Error && cause.message ? cause.message : t('completeNote.openFailedDefault') }))
     }
   }
 
   function renderTranscript() {
-    return <section className="grid gap-2.5" aria-label={t('workspace.subtitles.section')}>
+    const selection = subtitleSelection || 'platform-default'
+    const aiSubtitleOptions = services.ai.translateSubtitles ? aiSubtitleTracks : []
+    const subtitleBusy = loading || replacingMedia || subtitleRefreshing || subtitleTranslating
+    const translatedTrack = aiSubtitleTracks.find((track) => track.language === transcript?.language)
+    const trackOptions = subtitleOptions.length ? subtitleOptions : [
+      { value: 'zh-CN', label: t('settings.subtitlesPrefs.optionZh') },
+      { value: 'en', label: t('settings.subtitlesPrefs.optionEn') },
+    ]
+    return <section className="workspace-subtitles" aria-label={t('workspace.subtitles.section')}>
+      {video && <div className="workspace-subtitle-toolbar">
+        <h4>{t('workspace.subtitles.section')}</h4>
+        <select className="workspace-subtitle-select" aria-label={t('workspace.subtitles.languageSelect')} value={selection} disabled={subtitleBusy || !services.platform.getTranscript} onChange={(event) => { void refreshSubtitle(event.target.value) }}>
+          <option value="platform-default">{t('settings.subtitlesPrefs.optionPlatformDefault')}</option>
+          {selection !== 'platform-default' && !trackOptions.some((option) => option.value === selection) && !aiSubtitleOptions.some((option) => option.value === selection) && <option value={selection}>
+            {selection === 'zh-CN' ? t('settings.subtitlesPrefs.optionZh') : selection === 'en' ? t('settings.subtitlesPrefs.optionEn') : selection}
+          </option>}
+          {trackOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {aiSubtitleOptions.map((option) => <option key={option.value} value={option.value}>{t(option.labelKey)}</option>)}
+        </select>
+        <Button className="workspace-subtitle-refresh" type="button" variant="secondary" size="sm" disabled={subtitleBusy || !services.platform.getTranscript} onClick={() => { void refreshSubtitle() }}>{t('workspace.subtitles.refresh')}</Button>
+        {transcript && <p className="workspace-subtitle-language">{t('workspace.subtitles.language', { language: translatedTrack ? t(translatedTrack.labelKey) : transcript.language })}</p>}
+      </div>}
+      {subtitleTranslating && <p className="workspace-subtitle-status" role="status">{t('workspace.subtitles.aiTranslating')}</p>}
       {transcript ? <>
-        {subtitleError && <p role="alert">{t('workspace.subtitles.refreshFailedBanner', { message: subtitleError })}</p>}
-        <div className="flex items-center justify-between gap-2.5">
-          <h4 className="m-0 text-base font-semibold">{t('workspace.subtitles.section')}</h4>
-          <div className="flex items-center gap-2">
-            <span className="text-xs text-muted-foreground">{t('workspace.subtitles.language', { language: transcript.language })}</span>
-            {subtitleOptions.length > 1 && <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-              <span className="sr-only">{t('workspace.subtitles.switchTrack')}</span>
-              <select className="rounded-md border border-border bg-input px-1.5 py-1 text-xs text-foreground" aria-label={t('workspace.subtitles.languageSelect')} value={subtitleSelection} disabled={replacingMedia || subtitleRefreshing} onChange={(event) => { setSubtitleSelection(event.target.value); void refreshSubtitle(event.target.value) }}>
-                {subtitleOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>}
-            <Button type="button" variant="secondary" size="sm" disabled={replacingMedia || subtitleRefreshing} onClick={() => { void refreshSubtitle() }}>{t('workspace.subtitles.refresh')}</Button>
-          </div>
-        </div>
-        <ol className="transcript-cues m-0 grid list-none gap-0.5 p-0">
+        {subtitleError && <p className="workspace-subtitle-status" role="alert">{subtitleError}</p>}
+        <ol className="transcript-cues">
           {transcript.cues.map((cue) => <li key={`${cue.startTime}-${cue.endTime}-${cue.text}`}>
-            <button type="button" className="transcript-cue" disabled={replacingMedia} onClick={() => { void seekTo(cue.startTime) }}>
+            <button type="button" className="transcript-cue" aria-current={currentTime >= cue.startTime && currentTime < cue.endTime ? 'true' : undefined} disabled={replacingMedia} onClick={() => { void seekTo(cue.startTime) }}>
               <span>{formatTime(cue.startTime)}</span>
               <span>{cue.text}</span>
             </button>
           </li>)}
         </ol>
-      </> : <p role={subtitleError ? 'alert' : undefined}>{loading ? t('workspace.subtitles.loading') : subtitleError || (video ? t('workspace.subtitles.noTranscript') : t('workspace.subtitles.waitingVideo'))}</p>}
+      </> : !subtitleTranslating && <p className="workspace-subtitle-status" role={subtitleError ? 'alert' : undefined}>{loading || subtitleRefreshing ? t('workspace.subtitles.loading') : subtitleError || (video ? t('workspace.subtitles.noTranscript') : t('workspace.subtitles.waitingVideo'))}</p>}
     </section>
   }
 
@@ -1364,9 +1497,9 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
     const trimmedQuestion = question.trim()
     const skillMenuVisible = showNoteSkillMenu(question)
     const submitDisabled = isConversationInputLocked() || !trimmedQuestion || trimmedQuestion === '/'
-    return <section className="note-conversation note-conversation-docked grid shrink-0 gap-2 border-t border-border bg-card pt-3" aria-label={t('workspace.conversation.dock')}>
-      <form className="conversation-form grid gap-2" onSubmit={submitQuestion}>
-        {skillMenuVisible ? <ul className="note-skill-menu m-0 grid list-none gap-1 p-0" aria-label={t('workspace.conversation.skills')}>
+    return <section className="note-conversation note-conversation-docked" aria-label={t('workspace.conversation.dock')}>
+      <form className="note-composer" onSubmit={submitQuestion}>
+        {skillMenuVisible ? <ul className="note-skill-menu" aria-label={t('workspace.conversation.skills')}>
           {builtInNoteSkills.map((skill) => <li key={skill.id} className="list-none">
             <button type="button" className="note-skill-option" onClick={() => selectNoteSkill(skill.command)}>{skill.label}</button>
           </li>)}
@@ -1374,7 +1507,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
         <Textarea
           id="conversation-question"
           ref={conversationQuestionRef}
-          className="note-conversation-input min-h-[2.25rem] max-h-[9rem] resize-none overflow-y-auto"
+          className="note-conversation-input"
           aria-label={t('workspace.conversation.questionLabel')}
           rows={1}
           value={question}
@@ -1383,11 +1516,11 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
           placeholder={t('workspace.conversation.placeholder')}
           disabled={isConversationInputLocked()}
         />
-        <Button type="submit" variant="secondary" size="sm" className="justify-self-end" disabled={submitDisabled} aria-label={t('workspace.conversation.send')}>{t('workspace.conversation.send')}</Button>
+        <Button type="submit" variant="secondary" size="sm" className="note-composer-send" disabled={submitDisabled} aria-label={t('workspace.conversation.send')}>{t('workspace.conversation.send')}</Button>
       </form>
-      {conversationError ? <div className="flex items-center justify-between gap-2.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">
+      {conversationError ? <div className="note-panel-error" role="alert">
         {conversationError}
-        {lastQuestion && conversationBusyMode !== 'tidy' ? <Button type="button" variant="secondary" size="sm" onClick={() => { void askQuestion(lastQuestion, { retry: true }) }}>{t('workspace.conversation.retryQuestion')}</Button> : null}
+        {lastQuestion && conversationBusyMode !== 'tidy' ? <Button type="button" variant="secondary" size="sm" className="note-action-chip" onClick={() => { void askQuestion(lastQuestion, { retry: true }) }}>{t('workspace.conversation.retryQuestion')}</Button> : null}
       </div> : null}
     </section>
   }
@@ -1395,31 +1528,39 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   function renderNoteEntry(note: VideoNote) {
     const summaryText = note.summary.trim()
     return <li className="note-entry list-none">
-      <article aria-label={t('workspace.note.entry')} className="rounded-md border border-border bg-card p-3">
-        <button type="button" className="note-entry-summary grid w-full cursor-pointer gap-0.5 border-0 bg-transparent p-0 text-left" aria-expanded={noteEntryExpanded} onClick={toggleNoteEntryExpanded} onKeyDown={handleNoteEntrySummaryKeyDown}>
-          <span className="text-sm font-semibold text-foreground">{video?.title ?? t('workspace.note.fallbackTitle')}</span>
-          {summaryText ? <span className="text-xs leading-relaxed text-muted-foreground">{note.summary}</span> : null}
+      <article aria-label={t('workspace.note.entry')} className="note-summary-card">
+        <button type="button" className="note-entry-summary" aria-expanded={noteEntryExpanded} onClick={toggleNoteEntryExpanded} onKeyDown={handleNoteEntrySummaryKeyDown}>
+          <span className="note-summary-kicker">{t('workspace.note.summaryKicker')}</span>
+          <span className="note-summary-title">{video?.title ?? t('workspace.note.fallbackTitle')}</span>
+          {summaryText ? <span className="note-summary-preview">{note.summary}</span> : null}
         </button>
-        {noteEntryExpanded ? <div className="note-entry-body mt-3 grid gap-2 border-t border-border pt-3">
+        {noteEntryExpanded ? <div className="note-entry-body">
           <div>
-            <h4 className="my-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('workspace.note.overviewHeading')}</h4>
-            <p className="my-1.5 text-xs leading-relaxed text-muted-foreground">{note.overview.trim() ? note.overview : t('workspace.note.noOverview')}</p>
+            <h4>{t('workspace.note.overviewHeading')}</h4>
+            <p>{note.overview.trim() ? note.overview : t('workspace.note.noOverview')}</p>
           </div>
           <div>
-            <h4 className="my-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('workspace.note.keyPointsHeading')}</h4>
-            {note.keyPoints.length ? <ul className="my-1.5 grid list-disc gap-1 pl-[18px] text-xs leading-relaxed text-muted-foreground">{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={(event) => { event.stopPropagation(); void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p className="my-1.5 text-xs text-muted-foreground">{t('workspace.note.noKeyPoints')}</p>}
+            <h4>{t('workspace.note.keyPointsHeading')}</h4>
+            {note.keyPoints.length ? <ul>{note.keyPoints.map((point, index) => <li key={`${point.timestamp ?? 'point'}-${index}`}>{point.timestamp !== undefined && <button type="button" className="note-timestamp" disabled={replacingMedia} onClick={(event) => { event.stopPropagation(); void seekTo(point.timestamp!) }}>{formatTime(point.timestamp)}</button>} {point.text}</li>)}</ul> : <p>{t('workspace.note.noKeyPoints')}</p>}
           </div>
           <div>
-            <h4 className="my-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('workspace.note.actionItemsHeading')}</h4>
-            {note.actionItems.length ? <ul className="my-1.5 grid list-disc gap-1 pl-[18px] text-xs leading-relaxed text-muted-foreground">{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p className="my-1.5 text-xs text-muted-foreground">{t('workspace.note.noActionItems')}</p>}
+            <h4>{t('workspace.note.actionItemsHeading')}</h4>
+            {note.actionItems.length ? <ul>{note.actionItems.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{t('workspace.note.noActionItems')}</p>}
           </div>
         </div> : null}
-        <div className="note-entry-actions mt-3 flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" size="sm" onClick={() => { void openCompleteNote() }}>{t('workspace.note.viewComplete')}</Button>
-          <Button type="button" variant="secondary" size="sm" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>{t('workspace.analysis.regenerateNote')}</Button>
+        <div className="note-entry-actions">
+          <Button type="button" variant="secondary" size="sm" className="note-action-chip" onClick={() => { void openCompleteNote() }}>{t('workspace.note.viewComplete')}</Button>
+          <Button type="button" variant="secondary" size="sm" className="note-action-chip" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>{t('workspace.analysis.regenerateNote')}</Button>
         </div>
       </article>
     </li>
+  }
+
+  function renderNoteBubble(role: NoteConversationMessage['role'], content: string, pending = false) {
+    return <div className={cn('note-bubble', role === 'user' && 'note-bubble--user')}>
+      <span className="note-bubble-role">{role === 'user' ? t('workspace.conversation.userRole') : 'AI'}</span>
+      <p className="note-bubble-text" role={pending ? 'status' : undefined}>{content}</p>
+    </div>
   }
 
   function renderAnalysis() {
@@ -1432,27 +1573,25 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
         {analysisError && <div className="flex items-center justify-between gap-2.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">{analysisError}<Button type="button" variant="secondary" size="sm" onClick={() => { void retryAnalysis() }}>{t('workspace.analysis.retry')}</Button></div>}
         {analysisResult && note ? <section aria-label={t('workspace.analysis.highlightsSection')} className="rounded-md border border-border bg-card p-3">
           <div className="flex items-center justify-between gap-2.5"><h3 className="mb-2.5 text-sm font-semibold">{t('workspace.analysis.highlightsTitle')}</h3><Button type="button" variant="secondary" size="sm" disabled={analysisPhase === 'analyzing'} onClick={() => { void analyzeVideo(true) }}>{t('workspace.analysis.refreshHighlights')}</Button></div>
-          {analysisResult.highlights.length === 0 ? <p className="m-1.5 text-xs leading-relaxed text-muted-foreground">{t('workspace.analysis.noHighlightsGenerated')}</p> : <ol className="m-0 list-none p-0 pl-2.5">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`} className="relative border-l border-border pb-3.5 pl-[18px] last:border-l-transparent last:pb-0 before:absolute before:left-[-4px] before:top-3 before:h-[7px] before:w-[7px] before:rounded-full before:border before:border-accent before:bg-card"><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong className="text-foreground">{highlight.title}</strong><small className="mt-0.5 block leading-snug text-muted-foreground">{highlight.description}</small></span></button></li>)}</ol>}
+          {analysisResult.highlights.length === 0 ? <p className="m-1.5 text-xs leading-relaxed text-muted-foreground">{t('workspace.analysis.noHighlightsGenerated')}</p> : <ol className="workspace-highlights">{[...analysisResult.highlights].sort((left, right) => left.startTime - right.startTime).slice(0, 10).map((highlight, index) => <li key={`${highlight.startTime}-${index}`}><button type="button" className="highlight-item" disabled={replacingMedia} onClick={() => { void seekAndPlay(highlight.startTime) }}><span className="highlight-time">{formatTime(clampTime(highlight.startTime))}</span><span><strong>{highlight.title}</strong><small>{highlight.description}</small></span></button></li>)}</ol>}
         </section> : null}
       </div>
     }
-    return <div className={cn('note-analysis-panel h-full min-h-0')} inert={analysisPhase === 'analyzing' ? true : undefined}>
-      <div className="mb-2 shrink-0 text-xs text-muted-foreground">{t('workspace.analysis.transcriptInUse', { language: transcript.language })}</div>
-      {!analysisResult && analysisPhase === 'failed' && analysisError ? <div className="flex shrink-0 items-center justify-between gap-2.5 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">{analysisError}<Button type="button" variant="secondary" size="sm" onClick={() => { void retryAnalysis() }}>{t('workspace.analysis.retry')}</Button></div> : null}
-      {analysisResult && analysisError ? <div className="mb-2 shrink-0 rounded-md border border-destructive/35 bg-destructive/10 px-2.5 py-2 text-xs text-destructive" role="alert">{analysisError}</div> : null}
-      <ol ref={conversationThreadRef} className="note-thread conversation-messages m-0 grid list-none gap-3 p-0" aria-label={t('workspace.analysis.noteThread')}>
+    return <div className="note-analysis-panel" inert={analysisPhase === 'analyzing' ? true : undefined}>
+      <div className="note-subtitle-source">{t('workspace.analysis.transcriptInUse', { language: transcript.language })}</div>
+      {!analysisResult && analysisPhase === 'failed' && analysisError ? <div className="note-panel-error" role="alert">{analysisError}<Button type="button" variant="secondary" size="sm" className="note-action-chip" onClick={() => { void retryAnalysis() }}>{t('workspace.analysis.retry')}</Button></div> : null}
+      {analysisResult && analysisError ? <div className="note-panel-error" role="alert">{analysisError}</div> : null}
+      <ol ref={conversationThreadRef} className="note-thread conversation-messages" aria-label={t('workspace.analysis.noteThread')}>
         {analysisResult && note ? renderNoteEntry(note) : null}
-        {conversation.map((message, index) => <li key={`${message.role}-${index}`} className={cn('list-none', message.role === 'user' ? 'flex items-start justify-end' : 'flex items-start justify-start')} ref={index === conversation.length - 1 && !pendingUserMessage && !conversationLoading ? scrollConversationEndRef : undefined}>
-          {message.role === 'user'
-            ? <p className="note-thread-user m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-foreground">{message.content}</p>
-            : <p className="note-thread-assistant m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-foreground">{message.content}</p>}
+        {conversation.map((message, index) => <li key={`${message.role}-${index}`} className={cn('note-message-row', message.role === 'user' && 'note-message-row--user')} ref={index === conversation.length - 1 && !pendingUserMessage && !conversationLoading ? scrollConversationEndRef : undefined}>
+          {renderNoteBubble(message.role, message.content)}
         </li>)}
-        {pendingUserMessage ? <li className="flex list-none items-start justify-end" ref={conversationLoading ? scrollConversationEndRef : undefined}><p className="note-thread-user m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-foreground">{pendingUserMessage}</p></li> : null}
-        {conversationLoading && conversationBusyMode === 'tidy' ? <li className="flex list-none flex-wrap items-start gap-2" ref={scrollConversationEndRef}>
-          <p className="note-thread-assistant m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-muted-foreground" role="status">{t('workspace.conversation.tidying')}</p>
-          <Button type="button" variant="secondary" size="sm" onClick={cancelTidyConversation} aria-label={t('workspace.conversation.cancelTidy')}>{t('workspace.conversation.cancel')}</Button>
+        {pendingUserMessage ? <li className="note-message-row note-message-row--user" ref={conversationLoading ? scrollConversationEndRef : undefined}>{renderNoteBubble('user', pendingUserMessage)}</li> : null}
+        {conversationLoading && conversationBusyMode === 'tidy' ? <li className="note-message-row" ref={scrollConversationEndRef}>
+          {renderNoteBubble('assistant', t('workspace.conversation.tidying'), true)}
+          <Button type="button" variant="secondary" size="sm" className="note-action-chip" onClick={cancelTidyConversation} aria-label={t('workspace.conversation.cancelTidy')}>{t('workspace.conversation.cancel')}</Button>
         </li> : null}
-        {conversationLoading && conversationBusyMode !== 'tidy' ? <li className="flex list-none items-start justify-start" ref={scrollConversationEndRef}><p className="note-thread-assistant m-0 w-fit max-w-[min(85%,28rem)] whitespace-pre-wrap rounded-2xl border border-border bg-input px-3 py-2 text-xs leading-relaxed text-muted-foreground" role="status">{t('workspace.conversation.answering')}</p></li> : null}
+        {conversationLoading && conversationBusyMode !== 'tidy' ? <li className="note-message-row" ref={scrollConversationEndRef}>{renderNoteBubble('assistant', t('workspace.conversation.answering'), true)}</li> : null}
         {!conversationLoading && conversation.length > 0 && !pendingUserMessage ? <li ref={scrollConversationEndRef} className="list-none" aria-hidden="true" /> : null}
       </ol>
       {renderNoteConversationDock()}
@@ -1608,19 +1747,29 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
   }
 
   return (
-    <section className="flex h-full min-h-0 flex-col gap-0 overflow-hidden" aria-label={t('workspace.region')}>
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_clamp(360px,30vw,480px)] gap-0 overflow-hidden">
-        <section className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-hidden border-r border-border p-3" aria-label={t('workspace.videoRegion')}>
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <div className="flex shrink-0 items-center gap-0.5">
+    <section className={cn('workspace-shell h-full min-h-0', sidePanelOpen && 'workspace-shell--side-open')} aria-label={t('workspace.region')}>
+      <div className="workspace-main" role="region" aria-label={t('workspace.videoRegion')}>
+        <header className="workspace-toolbar">
+          <div className="workspace-tool-group" role="group" aria-label={t('workspace.browse.addressLabel')}>
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 shrink-0"
+                  className="workspace-tool-icon shrink-0"
                   aria-label={t('workspace.browse.cardsHome')}
-                  onClick={() => { setError(''); setMainView('cards') }}
+                  onClick={() => {
+                    setError('')
+                    if (mainView !== 'cards') {
+                      const retain = mainView === 'player' || keepYouTubeHomepage
+                      setRetainBrowseOnCards(retain)
+                      if (!retain) {
+                        setCommittedBrowseAddress('')
+                        setBrowseDocumentAddress('')
+                      }
+                    }
+                    setMainView('cards')
+                    void suspendPlayerForBrowse()
+                  }}
                 >
                   <BrowseHomeIcon />
                 </Button>
@@ -1628,19 +1777,29 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 shrink-0"
+                  className="workspace-tool-icon shrink-0"
                   aria-label={t('workspace.browse.back')}
                   disabled={
                     mainView === 'browse'
                       ? !browseHistory.canGoBack
                       : mainView === 'cards'
                         ? !video
-                        : true
+                        : replacingMedia || !browseDocumentAddress
                   }
                   onClick={() => {
+                    if (mainView === 'player' && browseDocumentAddress) {
+                      setError('')
+                      setBrowseAddress(browseDocumentAddress)
+                      setMainView('browse')
+                      void suspendPlayerForBrowse()
+                      return
+                    }
                     if (mainView === 'cards' && video) {
                       setError('')
-                      setMainView('player')
+                      void (async () => {
+                        await resumePlayerAfterBrowse()
+                        setMainView('player')
+                      })()
                       return
                     }
                     browseControlsRef.current?.goBack()
@@ -1652,7 +1811,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 shrink-0"
+                  className="workspace-tool-icon shrink-0"
                   aria-label={t('workspace.browse.forward')}
                   disabled={mainView !== 'browse' || !browseHistory.canGoForward}
                   onClick={() => browseControlsRef.current?.goForward()}
@@ -1663,18 +1822,18 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                   type="button"
                   variant="ghost"
                   size="icon"
-                  className="h-9 w-9 shrink-0"
+                  className="workspace-tool-icon shrink-0"
                   aria-label={t('workspace.browse.reload')}
                   disabled={mainView !== 'browse'}
-                  onClick={reloadCommittedBrowse}
+                  onClick={reloadBrowsePage}
                 >
                   <BrowseReloadIcon />
                 </Button>
               </div>
-              <form className="m-0 flex min-w-0 flex-[1_1_240px] items-center" onSubmit={navigateBrowse}>
+              <form className="workspace-url-field m-0" onSubmit={navigateBrowse}>
                 <Input
                   id="browse-address"
-                  className="min-w-0"
+                  className="h-full min-h-0 border-0 bg-transparent shadow-none focus-visible:ring-0"
                   type="url"
                   aria-label={t('workspace.browse.addressLabel')}
                   placeholder={t('workspace.browse.addressPlaceholder')}
@@ -1685,20 +1844,26 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
               <form className="workspace-load-form m-0 shrink-0" onSubmit={(event) => { void loadFromBrowseAddress(event) }}>
                 <Button
                   type="submit"
-                  disabled={!canLoadVideoFromBrowseAddress(committedBrowseAddress)}
+                  className="workspace-btn-load"
+                  disabled={mainView !== 'browse' || !canLoadVideoFromBrowseAddress(browseDocumentAddress)}
                   aria-busy={loading}
                 >
                   {loading ? t('workspace.browse.loading') : t('workspace.browse.loadVideo')}
                 </Button>
               </form>
-            </div>
+        </header>
             {video && mainView === 'browse' && (
-              <div>
-                <Button type="button" variant="secondary" size="sm" onClick={() => { setError(''); setMainView('player') }}>{t('workspace.browse.returnToPlayback')}</Button>
+              <div className="workspace-return-playback">
+                <Button type="button" variant="secondary" size="sm" onClick={() => {
+                  setError('')
+                  void (async () => {
+                    await resumePlayerAfterBrowse()
+                    setMainView('player')
+                  })()
+                }}>{t('workspace.browse.returnToPlayback')}</Button>
               </div>
             )}
-          </div>
-          {error && <p className="mt-2.5 text-xs text-destructive" role="alert">{error}{playbackState === 'error' && mainView === 'player' && (playback.current || failedVideoLoad.current) && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={() => {
+          {error && <p className="px-6 text-xs text-destructive" role="alert">{error}{playbackState === 'error' && mainView === 'player' && (playback.current || failedVideoLoad.current) && <Button type="button" variant="secondary" size="sm" className="ml-2" onClick={() => {
             const failedLoad = failedVideoLoad.current
             if (failedLoad) {
               failedVideoLoad.current = null
@@ -1708,45 +1873,62 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
             recoveryAttempt.current = 0
             void recoverPlayback(false)
           }}>{t('workspace.browse.retryPlayback')}</Button>}</p>}
-          {mainView === 'cards' && (
-            <div className="grid flex-1 place-content-center justify-items-center p-6 text-center" aria-label={t('workspace.startBrowse')}>
-              <span className="mb-3.5 grid h-12 w-12 place-items-center rounded-md border border-border bg-muted text-muted-foreground"><VideoEmptyIcon /></span>
-              <h3 className="mb-1.5 text-[15px] font-semibold">{t('workspace.browse.title')}</h3>
-              <p className="m-0 mb-3 max-w-80 text-xs leading-relaxed text-muted-foreground">{t('workspace.browse.hint')}</p>
-              <div className="mt-3 grid w-full max-w-md gap-2">
-                {supportedPlatforms.map((platform) => (
-                  <Card key={platform} className="text-left transition-colors hover:border-accent">
-                    <button type="button" className="w-full cursor-pointer border-0 bg-transparent p-0 text-left font-[inherit] text-inherit" onClick={() => { openBrowseUrl(platformHomepage(platform)) }}>
-                      <CardHeader className="p-3 pb-1">
-                        <CardTitle className="text-base">{platform}</CardTitle>
-                        <CardDescription>{t('workspace.browse.openPlatformHome', { platform })}</CardDescription>
-                      </CardHeader>
-                    </button>
-                  </Card>
-                ))}
+          {video && mainView === 'player' && (
+            <div className="workspace-title-bar">
+              <h3 className="od-truncate">{video.title}</h3>
+              <div className="workspace-title-details">
+                <p className="workspace-title-meta">{t('workspace.videoMeta.source', { value: video.platform })}</p>
+                <p className="workspace-title-meta">{t('workspace.videoMeta.author', { value: video.author ?? t('workspace.videoMeta.unknownAuthor') })}</p>
+                <p className="workspace-title-meta">
+                  {t('workspace.videoMeta.duration', {
+                    value: durationReliable ? formatTime(duration) : t('workspace.videoMeta.unavailableDuration'),
+                  })}
+                </p>
               </div>
             </div>
           )}
-          {mainView === 'browse' && committedBrowseAddress && (
+          <div className="workspace-stage min-h-0 flex-1">
+          {mainView === 'cards' && (
+            <div className="workspace-home-stage" aria-label={t('workspace.startBrowse')}>
+              <div className="workspace-home-center">
+                <h2 className="sr-only">{t('workspace.browse.title')}</h2>
+                <h1 className="workspace-home-brand"><span>Easy Note</span>{t('workspace.browse.homeTitle')}</h1>
+                <div className="workspace-shortcuts" role="list">
+                {supportedPlatforms.map((platform) => (
+                  <button
+                    key={platform}
+                    type="button"
+                    className="workspace-shortcut"
+                    aria-label={t('workspace.browse.openPlatformHome', { platform })}
+                    title={t('workspace.browse.openPlatformHome', { platform })}
+                    onClick={() => { openBrowseUrl(platformHomepage(platform)) }}
+                  >
+                    <span className={cn('workspace-shortcut-icon', platform === 'Bilibili' ? 'platform-bilibili' : 'platform-youtube')} aria-hidden>
+                      {platform === 'Bilibili' ? <BilibiliShortcutIcon /> : <YouTubeShortcutIcon />}
+                    </span>
+                    <span className="workspace-shortcut-name">{platform}</span>
+                  </button>
+                ))}
+                </div>
+                <p className="workspace-home-hint">{t('workspace.browse.hint')}</p>
+              </div>
+            </div>
+          )}
+          {/* Keep the source page and its native history while playback is visible. */}
+          {committedBrowseAddress && (mainView !== 'cards' || retainBrowseOnCards) && (
             <WorkspaceWebBrowse
               url={committedBrowseAddress}
+              hidden={mainView !== 'browse'}
               onNavigate={(nextUrl) => {
-                setBrowseAddress(nextUrl)
-                setCommittedBrowseAddress(nextUrl)
+                setBrowseDocumentAddress(nextUrl)
+                if (mainView === 'browse') setBrowseAddress(nextUrl)
               }}
               onHistoryChange={setBrowseHistory}
               controlsRef={browseControlsRef}
             />
           )}
           {video ? (
-            <section className="grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-2.5 p-0" aria-label={t('workspace.currentVideo')} hidden={mainView !== 'player'}>
-              <div className="flex flex-wrap gap-x-3 gap-y-1">
-                <h3 className="mb-0 line-clamp-2 w-full basis-full text-[15px] font-semibold">{video.title}</h3>
-                <p className="my-1 text-xs text-muted-foreground">{t('workspace.videoMeta.source', { value: video.platform })}</p>
-                <p className="my-1 text-xs text-muted-foreground">{t('workspace.videoMeta.author', { value: video.author ?? t('workspace.videoMeta.unknownAuthor') })}</p>
-                <p className="my-1 text-xs text-muted-foreground">{t('workspace.videoMeta.duration', { value: durationReliable ? formatTime(duration) : t('workspace.videoMeta.unavailableDuration') })}</p>
-              </div>
-
+            <section className="grid min-h-0 h-full flex-1 grid-rows-[minmax(0,1fr)] gap-0 p-0" aria-label={t('workspace.currentVideo')} hidden={mainView !== 'player'}>
               <div
                 className="controlled-player"
                 aria-label={t('workspace.player.controlled')}
@@ -1764,6 +1946,9 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                     onClick={() => { if (!playerSeekBusy) togglePlayback() }}
                     onDoubleClick={() => { void toggleFullscreen() }}
                   />
+                  {!isPlaying && !isFullscreen && !replacingMedia && !playerSeekBusy && (playbackState === 'ready' || playbackState === 'paused' || playbackState === 'ended') && (
+                    <span className="player-stage-play" aria-hidden="true"><PlayerPlayIcon /></span>
+                  )}
                 </div>
                 {playerSeekBusy && (
                   <div
@@ -1779,7 +1964,7 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
                 <div className="player-controls player-controls-primary" aria-label={t('workspace.player.primaryControls')}>
                   <div className="player-time">
                     <span>{t('workspace.player.playbackState', { state: playbackStateLabels[playbackState] })}</span>
-                    <span>{t('workspace.player.currentTime', { time: formatTime(progressScrub ?? currentTime) })}</span>
+                    <strong>{t('workspace.player.currentTime', { time: formatTime(progressScrub ?? currentTime) })}</strong>
                     <span>{t('workspace.player.totalDuration', { value: durationReliable ? formatTime(duration) : t('workspace.videoMeta.unavailableDuration') })}</span>
                   </div>
                   <label className="progress-field">
@@ -1951,11 +2136,12 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
               </div>
             </section>
           ) : null}
-        </section>
+          </div>
+      </div>
 
-        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden bg-card p-0" aria-label={t('workspace.assistantRegion')}>
-          <div className="flex shrink-0 gap-0 border-b border-border bg-card px-2" role="tablist" aria-label={t('workspace.videoContentTabs')}>
-            {analysisTabs.map((tab, index) => <button key={tab.id} id={`tab-${tab.id}`} type="button" role="tab" aria-controls={`panel-${tab.id}`} aria-selected={analysisTab === tab.id} tabIndex={analysisTab === tab.id ? 0 : -1} className={cn('mb-[-1px] cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-3 py-2.5 text-xs text-muted-foreground hover:text-foreground/80', analysisTab === tab.id && 'border-accent font-medium text-foreground')} onClick={() => activateTab(tab.id)} onKeyDown={(event) => {
+        <section className="workspace-side" aria-label={t('workspace.assistantRegion')}>
+          <div className="workspace-side-tabs" role="tablist" aria-label={t('workspace.videoContentTabs')}>
+            {analysisTabs.map((tab, index) => <button key={tab.id} id={`tab-${tab.id}`} type="button" role="tab" aria-controls={`panel-${tab.id}`} aria-selected={analysisTab === tab.id} tabIndex={analysisTab === tab.id ? 0 : -1} className="workspace-side-tab" onClick={() => activateTab(tab.id)} onKeyDown={(event) => {
               const next = event.key === 'ArrowRight' ? (index + 1) % 3 : event.key === 'ArrowLeft' ? (index + 2) % 3 : event.key === 'Home' ? 0 : event.key === 'End' ? 2 : null
               if (next === null) return
               event.preventDefault()
@@ -1963,13 +2149,20 @@ function WorkspacePage({ services, initialVideo, onVideoLoaded, browseRequest, o
             }}>{tab.label}</button>)}
           </div>
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {analysisTabs.map((tab) => <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} aria-busy={tab.id !== 'subtitle' && analysisPhase === 'analyzing'} tabIndex={0} hidden={analysisTab !== tab.id} className={cn('tab-viewport min-h-0 flex-1 overflow-x-hidden overscroll-y-contain p-3 [scrollbar-gutter:stable]', tab.id === 'note' ? 'note-tab-viewport flex flex-col overflow-hidden' : 'overflow-y-auto')}>
+            {analysisTabs.map((tab) => <div key={tab.id} id={`panel-${tab.id}`} role="tabpanel" aria-labelledby={`tab-${tab.id}`} aria-busy={tab.id !== 'subtitle' && analysisPhase === 'analyzing'} tabIndex={0} hidden={analysisTab !== tab.id} className={cn('tab-viewport min-h-0 flex-1 overflow-x-hidden overscroll-y-contain [scrollbar-gutter:stable]', tab.id === 'note' ? 'note-tab-viewport flex flex-col overflow-hidden' : 'overflow-y-auto', tab.id === 'highlights' && 'p-3')}>
               {analysisTab === tab.id && (tab.id === 'subtitle' ? renderTranscript() : renderAnalysis())}
             </div>)}
-            {analysisTab !== 'subtitle' && analysisPhase === 'analyzing' && <div className="absolute inset-0 z-[1] grid place-items-center bg-[rgb(24_24_24/88%)] text-xs text-muted-foreground" role="status">{t('workspace.analysis.analyzing')}</div>}
+            {analysisTab !== 'subtitle' && analysisPhase === 'analyzing' && <div className="absolute inset-0 z-[1] grid place-items-center bg-[rgb(0_0_0/88%)] text-xs text-muted-foreground" role="status">{t('workspace.analysis.analyzing')}</div>}
           </div>
         </section>
-      </div>
+      <button
+        type="button"
+        className="workspace-side-toggle"
+        aria-expanded={sidePanelOpen}
+        onClick={() => setSidePanelOpen((open) => !open)}
+      >
+        {t('workspace.videoContentTabs')}
+      </button>
     </section>
   )
 }
@@ -2351,14 +2544,14 @@ function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings,
     document.addEventListener('click', closeOutside)
     return () => document.removeEventListener('click', closeOutside)
   }, [])
-  return <aside className="relative z-[2] flex flex-col items-center border-r border-border bg-card px-0 py-2" aria-label="应用导航">
+  return <aside className="app-rail relative z-[2]" aria-label="应用导航">
     <AppLogoIcon />
-    <nav className="mt-2 flex w-full flex-col items-center" aria-label="应用导航">
-      <Button type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', workspaceActive && 'bg-muted text-foreground')} aria-label={t('nav.workspace')} title={t('nav.workspace')} onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
+    <nav className="app-rail-nav" aria-label="应用导航">
+      <Button type="button" variant="ghost" size="icon" className={cn('app-rail-btn [&_svg]:size-[18px]', workspaceActive && 'is-active')} aria-label={t('nav.workspace')} title={t('nav.workspace')} onClick={() => { onWorkspace(); setExpanded(false) }}><WorkspaceNavIcon /></Button>
       <div ref={disclosure} className="relative flex w-full justify-center" onKeyDown={(event) => {
         if (event.key === 'Escape') { setExpanded(false); settingsButton.current?.focus() }
       }}>
-        <Button ref={settingsButton} type="button" variant="ghost" size="icon" className={cn('my-0.5 h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground hover:bg-muted hover:text-muted-foreground', settingsActive && 'bg-muted text-foreground')} aria-label={t('nav.settings')} title={t('nav.settings')} aria-expanded={expanded} aria-controls="settings-submenu" onClick={(event) => { event.stopPropagation(); setExpanded((open) => !open) }}><SettingsNavIcon /></Button>
+        <Button ref={settingsButton} type="button" variant="ghost" size="icon" className={cn('app-rail-btn [&_svg]:size-[18px]', settingsActive && 'is-active')} aria-label={t('nav.settings')} title={t('nav.settings')} aria-expanded={expanded} aria-controls="settings-submenu" onClick={(event) => { event.stopPropagation(); setExpanded((open) => !open) }}><SettingsNavIcon /></Button>
         {expanded && <div id="settings-submenu" className="absolute left-11 top-0 z-10 grid w-[148px] gap-0.5 rounded-md border border-border bg-popover p-1 shadow-xl" aria-label={t('settings.submenu')}>
           {settingsSections.map((item) => (
             <Button type="button" variant="ghost" key={item.id} className="h-auto w-full justify-start px-2.5 py-2 text-xs" onClick={() => { onOpenSettings(item.id); setExpanded(false); settingsButton.current?.focus() }}>{item.label}</Button>
@@ -2366,7 +2559,11 @@ function Sidebar({ workspaceActive, settingsActive, onWorkspace, onOpenSettings,
         </div>}
       </div>
     </nav>
-    <Button type="button" variant="ghost" size="icon" className="mt-auto h-[36px] w-[36px] [&_svg]:size-[18px] text-muted-foreground" aria-label={`账户：${username}`} title={`账户：${username}`} onClick={() => { onOpenAccount(); setExpanded(false) }}><AccountNavIcon /></Button>
+    <div className="app-rail-foot">
+      <Button type="button" variant="ghost" size="icon" className="app-rail-btn" aria-label={`账户：${username}`} title={`账户：${username}`} onClick={() => { onOpenAccount(); setExpanded(false) }}>
+        <span className="app-rail-avatar" aria-hidden />
+      </Button>
+    </div>
   </aside>
 }
 
@@ -2426,8 +2623,8 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
   if (!session) return <LoginPage onLogin={login} />
 
   return (
-    <main className="flex h-dvh min-h-0 flex-col overflow-hidden bg-background p-0">
-      <div className="grid min-h-0 flex-1 grid-cols-[48px_minmax(0,1fr)] gap-0">
+    <main className="easy-note-app flex h-dvh min-h-0 flex-col overflow-hidden p-0">
+      <div className="app-grid min-h-0 flex-1">
         <Sidebar
           workspaceActive={workspaceActive}
           settingsActive={settingsActive}
@@ -2436,7 +2633,7 @@ export function EasyNoteApp({ services }: EasyNoteAppProps) {
           onOpenAccount={() => openSettings('account')}
           username={session.username}
         />
-        <div className="relative min-h-0 min-w-0 overflow-hidden bg-background">
+        <div className="app-workspace-host relative bg-background">
           <WorkspacePage
             services={resolvedServices}
             initialVideo={workspaceVideo}

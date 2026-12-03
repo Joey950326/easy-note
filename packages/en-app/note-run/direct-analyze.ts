@@ -4,7 +4,13 @@ import type { AnalysisInput } from '../ports'
 import { ANALYZE_TOOL_ORDER } from './constants'
 import { EasyNoteAnalysisDoc, readAnalysisInput, storeJsonArray, storeJsonObject } from './analysis-doc'
 import type { EasyNoteExtensionDeps } from './extension'
-import { validateAnalysisResult, validateHighlights, validateVideoNote } from './validate'
+import { analysisSystemPrompt, resolveAnalysisLocale } from './analysis-prompt'
+import {
+  resolveDeepSeekStructuredField,
+  validateAnalysisResult,
+  validateHighlights,
+  validateVideoNote,
+} from './validate'
 
 export async function directAnalyzeSteps(
   deps: EasyNoteExtensionDeps,
@@ -32,22 +38,23 @@ export async function directAnalyzeSteps(
   }, context)
 
   const client = deps.getChatClient()
+  const outputLanguage = resolveAnalysisLocale(input.locale)
   const highlightsParsed = await client.completeJson([
-    { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
+    { role: 'system', content: analysisSystemPrompt(input.locale) },
     {
       role: 'user',
       content: JSON.stringify({
         task: '根据带时间字幕生成约 5–8 条视频看点（最多 10 条）',
         video: { title: input.video.title, platform: input.video.platform },
         transcript,
+        outputLanguage,
         output: { highlights: [{ startTime: 'number', title: 'string', description: 'string' }] },
       }),
     },
   ])
   let highlights
   try {
-    const record = highlightsParsed && typeof highlightsParsed === 'object' ? highlightsParsed as Record<string, unknown> : null
-    highlights = validateHighlights(record?.highlights)
+    highlights = validateHighlights(resolveDeepSeekStructuredField(highlightsParsed, 'highlights'))
   } catch (error) {
     await harness.commit(async (tx) => {
       const current = await tx.doc(EasyNoteAnalysisDoc, conversationId)
@@ -62,7 +69,7 @@ export async function directAnalyzeSteps(
   }, context)
 
   const noteParsed = await client.completeJson([
-    { role: 'system', content: '你是视频笔记助手。请默认使用中文，保留必要原文和专有名词。只返回 JSON。' },
+    { role: 'system', content: analysisSystemPrompt(input.locale) },
     {
       role: 'user',
       content: JSON.stringify({
@@ -70,6 +77,7 @@ export async function directAnalyzeSteps(
         video: { title: input.video.title, platform: input.video.platform },
         transcript,
         highlights,
+        outputLanguage,
         output: {
           note: {
             overview: 'string',
@@ -81,8 +89,7 @@ export async function directAnalyzeSteps(
       }),
     },
   ])
-  const record = noteParsed && typeof noteParsed === 'object' ? noteParsed as Record<string, unknown> : null
-  const note = validateVideoNote(record?.note)
+  const note = validateVideoNote(resolveDeepSeekStructuredField(noteParsed, 'note'))
   const result = validateAnalysisResult({ highlights, note })
   await harness.commit(async (tx) => {
     const current = await tx.doc(EasyNoteAnalysisDoc, conversationId)

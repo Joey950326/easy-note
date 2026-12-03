@@ -13,7 +13,10 @@ import { createAskTask, createTidyTask } from './tasks'
 import { createEasyNoteRegistry, EasyNoteRunDoc, type EasyNoteExtensionDeps } from './extension'
 import { directAnalyzeSteps } from './direct-analyze'
 import type { NoteRunBoundary, NoteRunServiceOptions, TidyNoteInput } from './types'
+import { resolveAnalysisLocale } from './analysis-prompt'
 import { validateAnalysisResult } from './validate'
+
+export { translateSubtitleBatch } from './subtitle-translation-client'
 
 const context = BACKGROUND_CONTEXT
 
@@ -206,7 +209,8 @@ class VideoNoteRunSession {
     }
     const pending = existing?.pendingAnalyze ? readAnalysisInput(existing.pendingAnalyze) : null
     if (existing?.status === 'completed' && existing.result && pending?.video.url === input.video.url
-      && pending.transcript === input.transcript) {
+      && pending.transcript === input.transcript
+      && resolveAnalysisLocale(pending.locale) === resolveAnalysisLocale(input.locale)) {
       return validateAnalysisResult(existing.result)
     }
     await this.setBusy('analyze')

@@ -41,8 +41,22 @@ describe('工作区浏览的新窗口留在当前网页', () => {
     expect(loaded).toEqual([])
   })
 
+  it('网页进程在窗口看起来被挡住时仍然继续跑定时器', () => {
+    const host = new EventEmitter()
+    attachWorkspaceGuestNavigation(host)
+    const throttling: boolean[] = []
+    host.emit('did-attach-webview', {}, {
+      setBackgroundThrottling(enabled: boolean) { throttling.push(enabled) },
+      setWindowOpenHandler() { /* 本例不关心弹窗 */ },
+    })
+
+    expect(throttling).toEqual([false])
+  })
+
   it('主窗口在 webview 挂上后安装同一套跳转', () => {
     const source = readFileSync(path.join(process.cwd(), 'packages/en-windows/application-window.cjs'), 'utf8')
     expect(source).toContain('attachWorkspaceGuestNavigation(windowWebContents)')
+    const main = readFileSync(path.join(process.cwd(), 'packages/en-windows/app.cjs'), 'utf8')
+    expect(main).toContain("appendSwitch('disable-backgrounding-occluded-windows')")
   })
 })

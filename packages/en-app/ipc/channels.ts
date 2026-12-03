@@ -10,6 +10,7 @@ export const IPC_INVOKE_CHANNELS = [
   { channel: 'easy-note:deepseek-analyze', domain: 'ai' },
   { channel: 'easy-note:deepseek-ask', domain: 'ai' },
   { channel: 'easy-note:note-tidy', domain: 'ai' },
+  { channel: 'easy-note:subtitle-translate', domain: 'ai' },
   { channel: 'easy-note:note-run-cancel', domain: 'ai' },
   { channel: 'easy-note:platform-session:get', domain: 'platform' },
   { channel: 'easy-note:platform-session:save', domain: 'platform' },

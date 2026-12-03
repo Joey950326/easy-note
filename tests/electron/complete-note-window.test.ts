@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url)
 const { createCompleteNoteWindowHost } = require('../../electron/complete-note-window.cjs') as {
   createCompleteNoteWindowHost: (deps: Record<string, unknown>) => {
     open: (input: unknown) => Promise<TestBrowserWindow>
-    read: (sender: unknown) => { video: { title: string }; markdown: string; filename: string }
+    read: (sender: unknown) => { video: { title: string }; markdown: string; filename: string; locale: 'en' | 'zh-CN' }
     openLink: (url: string) => Promise<void>
   }
 }
@@ -46,6 +46,7 @@ const validInput = {
   video: { title: '示例视频' },
   markdown: '# 标题\n\n正文',
   filename: 'note.md',
+  locale: 'zh-CN' as const,
 }
 
 function createTestHost(overrides: Record<string, unknown> = {}) {
@@ -80,6 +81,18 @@ describe('createCompleteNoteWindowHost', () => {
     expect(webPreferences.partition).toBe('easy-note-complete-note')
     expect(webPreferences.partition).not.toBe('persist:easy-note-app')
     expect(noteWindow.options.backgroundColor).toBe('#141414')
+    expect(noteWindow.options.title).toBe('完整笔记 - 示例视频')
+  })
+
+  it('locale 为 en 时窗口标题为 Full note - 视频名', async () => {
+    const { host } = createTestHost()
+    const noteWindow = await host.open({ ...validInput, locale: 'en' })
+    expect(noteWindow.options.title).toBe('Full note - 示例视频')
+  })
+
+  it('locale 为 zh-CN 时窗口标题仍为中文', async () => {
+    const { host } = createTestHost()
+    const noteWindow = await host.open({ ...validInput, locale: 'zh-CN' })
     expect(noteWindow.options.title).toBe('完整笔记 - 示例视频')
   })
 
@@ -121,6 +134,7 @@ describe('createCompleteNoteWindowHost', () => {
       video: { title: '示例视频' },
       markdown: '# 标题\n\n正文',
       filename: 'note.md',
+      locale: 'zh-CN',
     })
   })
 
@@ -138,6 +152,7 @@ describe('createCompleteNoteWindowHost', () => {
       video: { title: '另一集' },
       markdown: '另一份正文',
       filename: 'note.md',
+      locale: 'zh-CN',
     })
     expect(() => host.read(first.webContents)).toThrow('完整笔记窗口内容无效')
   })

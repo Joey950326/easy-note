@@ -121,7 +121,13 @@
     "aiConfigInvalidBaseUrl": "Invalid service base URL. Use http:// or https:// with no query string or credentials in the URL.",
     "aiConfigInvalidBaseUrlShort": "Invalid service base URL",
     "aiConfigInvalid": "Invalid AI configuration",
-    "deepseekApiKeyMissing": "DeepSeek API key is not configured"
+    "deepseekApiKeyMissing": "DeepSeek API key is not configured",
+    "deepseekVideoNoteInvalid": "DeepSeek video note format is invalid",
+    "deepseekVideoHighlightsInvalid": "DeepSeek video highlights format is invalid",
+    "deepseekKeyPointInvalid": "DeepSeek key point format is invalid",
+    "deepseekActionItemInvalid": "DeepSeek action item format is invalid",
+    "deepseekAnalysisResultInvalid": "DeepSeek analysis result format is invalid",
+    "deepseekInvalidJson": "DeepSeek response is not valid JSON"
   },
   "completeNote": {
     "eyebrow": "Full note",
@@ -145,12 +151,15 @@
     "startBrowse": "Start browsing",
     "browse": {
       "title": "Web browse",
+      "homeTitle": "Pick a platform to begin",
       "hint": "Open pages in the workspace, then load a video from the detail page.",
       "openPlatformHome": "Open {{platform}} home",
       "addressLabel": "Browse address",
       "addressPlaceholder": "Enter a URL and press Enter",
       "loadVideo": "Load video",
       "loading": "Loading…",
+      "pageLoading": "Loading page…",
+      "pageLoadFailed": "Page failed to load. Check your network or YouTube proxy settings, then reload.",
       "cardsHome": "Card home",
       "back": "Back",
       "forward": "Forward",
@@ -200,6 +209,10 @@
       "languageSelect": "Subtitle language",
       "refresh": "Refresh subtitles",
       "loading": "Loading subtitles…",
+      "aiChinese": "Chinese (AI translation)",
+      "aiEnglish": "English (AI translation)",
+      "aiTranslating": "Translating subtitles…",
+      "aiTranslationFailed": "AI subtitle translation failed. Check your AI settings or try again later.",
       "refreshFailedBanner": "Subtitle refresh failed: {{message}}. Showing previous subtitles.",
       "noTranscript": "No subtitles available",
       "waitingVideo": "Waiting for video",
@@ -209,7 +222,8 @@
         "permission-denied": "Your account cannot access subtitles",
         "unavailable": "No subtitle track catalog for this video",
         "empty": "Subtitle content is empty",
-        "network": "Failed to load subtitles; check your network"
+        "network": "Failed to load subtitles; check your network",
+        "rate-limited": "YouTube is rate-limiting subtitle requests. Try again later or choose another subtitle track."
       }
     },
     "analysis": {
@@ -235,6 +249,7 @@
       "regenerateNote": "Regenerate video notes"
     },
     "note": {
+      "summaryKicker": "AI summary",
       "entry": "Note entry",
       "fallbackTitle": "Video notes",
       "overviewHeading": "Overview",
@@ -249,6 +264,7 @@
       "dock": "Note chat",
       "skills": "Note skills",
       "questionLabel": "Ask AI",
+      "userRole": "You",
       "placeholder": "Ask a follow-up about this video",
       "send": "Send",
       "retryQuestion": "Retry question",
@@ -273,6 +289,7 @@
     "confirm": {
       "regenerate": "Regenerating will replace highlights and notes and clear the chat. In-progress replies will be cancelled. Continue?",
       "subtitleRefresh": "Continuing will clear notes and chat and reload subtitles. Continue?",
+      "aiSubtitleReplace": "The original subtitle text will be sent to your configured AI service. A successful translation will clear this video's highlights, notes, and chat. Continue?",
       "loadVideo": "Loading will clear subtitles, highlights, notes, and chat. In-progress replies will be cancelled. Continue?"
     },
     "errors": {
