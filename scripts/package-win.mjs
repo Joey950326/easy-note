@@ -96,7 +96,13 @@ export async function packageWindows({
   output.write(`开始打包 Easy Note ${version}（Windows x64）。\n`)
   run('npm', ['run', 'build'])
   // electron-builder merges extraMetadata before deriving the app and NSIS versions.
-  run('electron-builder', ['--win', '--x64', `--config.extraMetadata.version=${version}`])
+  run('electron-builder', [
+    '--win',
+    '--x64',
+    `--config.extraMetadata.version=${version}`,
+    '--publish',
+    'never',
+  ])
   run('npm', ['run', 'check:packaged-prisma'])
 }
 

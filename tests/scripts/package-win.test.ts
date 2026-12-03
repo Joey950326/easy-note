@@ -32,7 +32,7 @@ describe('Windows 打包版本确认', () => {
     expect(task.output()).toContain(`默认 ${version}`)
     expect(task.run.mock.calls).toEqual([
       ['npm', ['run', 'build']],
-      ['electron-builder', ['--win', '--x64', `--config.extraMetadata.version=${version}`]],
+      ['electron-builder', ['--win', '--x64', `--config.extraMetadata.version=${version}`, '--publish', 'never']],
       ['npm', ['run', 'check:packaged-prisma']],
     ])
   })
@@ -41,7 +41,7 @@ describe('Windows 打包版本确认', () => {
     const task = start('release/v1.1', '2.5.8\n')
     await task.pending
     expect(task.output()).toContain('默认 1.1.0')
-    expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=2.5.8'])
+    expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=2.5.8', '--publish', 'never'])
   })
 
   it.each(['main', '', 'release/v1.1-beta', 'release/v1.01', 'release/v1.65536'])('分支 %s 不提供合法默认版本，空输入后重新询问', async (branch) => {
@@ -49,7 +49,7 @@ describe('Windows 打包版本确认', () => {
     await task.pending
     expect(task.output()).not.toContain('默认')
     expect(task.output()).toContain('请输入有效版本号')
-    expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=2.5.0'])
+    expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=2.5.0', '--publish', 'never'])
   })
 
   it('非法输入不能触发打包，重新询问直至合法', async () => {
@@ -57,7 +57,7 @@ describe('Windows 打包版本确认', () => {
     await task.pending
     expect(task.output().match(/请输入有效版本号/g)).toHaveLength(4)
     expect(task.run).toHaveBeenCalledTimes(3)
-    expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=1.2.3'])
+    expect(task.run).toHaveBeenNthCalledWith(2, 'electron-builder', ['--win', '--x64', '--config.extraMetadata.version=1.2.3', '--publish', 'never'])
   })
 
   it('非交互且未提供版本时失败，即使有 release 分支默认值', async () => {
@@ -72,7 +72,7 @@ describe('Windows 打包版本确认', () => {
     expect(task.run).toHaveBeenNthCalledWith(
       2,
       'electron-builder',
-      ['--win', '--x64', '--config.extraMetadata.version=1.1.0'],
+      ['--win', '--x64', '--config.extraMetadata.version=1.1.0', '--publish', 'never'],
     )
   })
 
@@ -82,7 +82,7 @@ describe('Windows 打包版本确认', () => {
     expect(task.run).toHaveBeenNthCalledWith(
       2,
       'electron-builder',
-      ['--win', '--x64', '--config.extraMetadata.version=2.0.1'],
+      ['--win', '--x64', '--config.extraMetadata.version=2.0.1', '--publish', 'never'],
     )
   })
 
